@@ -1,23 +1,17 @@
 // Search CW4's IL2CPP interop assembly for a member by name, without launching
 // the game.
 //
-//     dotnet run --project tools/reflect -- GetEff
-//     dotnet run --project tools/reflect -- MYRANGE
-//     dotnet run --project tools/reflect -- Cannon type
+//     dotnet run --project tools/reflect -- <needle> [mode]
 //
-// Reads the game location from CW4_DIR, the same variable the shell harnesses
-// use, and falls back to the maintainer's path.
+//   (default)  methods, fields and properties whose name contains <needle>,
+//              with the DECLARING TYPE and whether each is static
+//   type       type names containing <needle>
+//   ctor       constructors of types whose name contains <needle>
+//   members    everything one type (named <needle>, any case) declares
 //
-// Prints the DECLARING TYPE and whether each hit is static, which is the part
-// guesswork gets wrong. Two real examples, both of which had resisted an
-// afternoon of guessing and fell out of one command here:
-//
-//   - ERNInterface has BOTH GetEff(int) (instance, feeds the UI) and
-//     GetEfficiency(int) (STATIC, what the sim reads). Patching only the first
-//     produced an upgrade that moved every number a probe could read and
-//     nothing in the game.
-//   - MYRANGE is declared per weapon type (Cannon, Mortar, Sniper, ...) and not
-//     on UnitManager, so there is no base-class property to read.
+// Reads the game location from CW4_DIR, the same variable tools/lib.sh uses,
+// and falls back to the maintainer's path. Example findings:
+// docs/ern-upgrade-measurements.md (GetEff vs static GetEfficiency).
 //
 // Metadata-only via MetadataLoadContext: nothing is executed, so the interop
 // assemblies' dependency cascade is irrelevant. Do not reach for
@@ -29,15 +23,7 @@ using System.Linq;
 using System.Reflection;
 
 class P {
-    // The game directory, from CW4_DIR - the same override every shell harness
-    // reads, so there is one variable to set rather than two conventions.
-    //
-    // THIS PATH USED TO BE HARD-CODED, twice, with no override at all: the
-    // maintainer's own G: drive, written into the source. The tool compiled
-    // everywhere and died at runtime on every other machine, and adding it to
-    // the solution in this audit made that worse by building it for people who
-    // then could not run it. The fallback keeps the maintainer's setup working
-    // untouched; anyone else sets CW4_DIR.
+    // CW4_DIR, else the maintainer's install.
     static string GameDir() {
         var dir = Environment.GetEnvironmentVariable("CW4_DIR");
         if (string.IsNullOrWhiteSpace(dir))

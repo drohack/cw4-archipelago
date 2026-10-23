@@ -8,7 +8,14 @@ script that already works.**
 
 Do not write a new harness from memory. Start from `tools/cmod-traptest.sh` or
 `tools/trapboon-test.sh` - between them they already encode most of this - and
-change what the new test needs.
+change what the new test needs. Neither asserts its spawns (step 5) or clears
+the A.D.A. panels after starting (step 7); add those.
+
+Two command files, two plugins, both installed beside the mod:
+`BepInEx/cw4ap-commands.txt` is read by the debug plugin
+(`src/CW4Archipelago.Debug`, deployed to `BepInEx/plugins/CW4ApDebug`), and
+`BepInEx/cw4dev-commands.txt` by CW4DevTools (`src/CW4DevTools`). Results of
+both land in `LogOutput.log`.
 
     1. taskkill the game, write a known BepInEx config, empty the command file
     2. launch, and WAIT for "SCENE: 'Galaxy'" in the log
@@ -32,6 +39,10 @@ Written to a SEPARATE file, `cw4dev-commands.txt`, not the Archipelago one:
 real UnitManager with a real MAX_AMMO that is not a weapon. An ammo-refill effect
 once reported "filled 5 weapons, 54 ammo added" against five of them.
 
+Leave off any cheat that would mask the effect under test. `trapboon-test.sh`
+pins every cheat OFF except instant build: infinite resources would refill what
+a drain takes, and indestructible would pre-empt the shield.
+
 ### 5. Spawning uses DATA NAMES, not build-pane keys
 
 This project has four name spaces and this is the one that keeps biting:
@@ -41,7 +52,10 @@ This project has four name spaces and this is the one that keeps biting:
 | rift lab | `riftlab` | **`commandbase`** |
 | ERN port | `ernportal` | **`erninterface`** |
 
-`spawn:riftlab` reports `0/1 placed` and carries on. Always assert:
+On the debug channel `spawn:riftlab` reports `SPAWN riftlab: 0/1 placed` and
+carries on; the dev channel's `spawn:` says `0/1 - is that the REAL unit name?`.
+Only the debug channel's `spawnat:` aliases `riftlab`, `pylon`, `miner` and
+`ernportal`. Always assert:
 
     case "$line" in
       *"$want/$want placed"*) ;;
@@ -50,6 +64,12 @@ This project has four name spaces and this is the one that keeps biting:
 
 A silent 0/1 on the rift lab is what invalidated an entire ERN measurement run:
 no base means the mission never starts.
+
+A placed unit is still not one the simulation adopts: it claims no land, joins
+no network, produces no energy and collects nothing (proven:
+spawned-units-not-adopted, `docs/proven-requirements.json`). Anything that needs
+a REAL unit wants CW4DevTools' `build:`, which drives the game's own build
+ghost.
 
 ### 6. Placing a base is not starting the mission
 
@@ -69,7 +89,8 @@ pauses the sim, and a mission keeps firing story messages that open it, so a run
 that unpauses at the start drifts back into being paused partway through. Two
 attempts were lost to reordering `sim:run` against `clear_ui` before the real fix
 landed: `sim:hold on` force-clears the pause owners every frame and holds until
-`sim:hold off` or `sim:pause`.
+`sim:hold off` or `sim:pause`. It is a debug-channel command; the dev channel's
+`sim:` knows only run and pause, so `sim:hold on` written there unpauses once.
 
 The symptom is deliberately hard to spot - `tickCount` kept advancing while
 `GameSpace.paused` read true - so print both, and trust the flag.
@@ -80,7 +101,8 @@ The symptom is deliberately hard to spot - `tickCount` kept advancing while
 mission is under way. Clear them AFTER starting, and again before any screenshot:
 
     ada:close        closes the A.D.A. Log window
-    ada:clear        ClearAllRevealedMessages
+    ada:clear        ClearAllRevealedMessages, then hides the story panels
+                     already on screen (ADATextBlockRow, MessageArea)
     ui:hide <text>   disables the object owning a piece of on-screen text
 
 `ui:text [filter]` lists every visible UI string with its object path, which is
@@ -119,7 +141,10 @@ and confirm no other task is alive that could rewrite it.
 
 ## Take screenshots
 
-`shot:` writes a PNG (default `<game>/ap_shot.png`), and it costs one command.
+`shot:` writes a PNG (debug channel default `<game>/ap_shot.png`; the dev
+channel's `shot:` needs a path), and it costs one command. Give it a Windows
+path: on the MSYS form `pwd` produces it logs a SHOT line and writes nothing
+(`tools/span-e2e-test.sh` converts with `cygpath -w`).
 
 An hour of ERN measurement ran behind a full-screen A.D.A. Log modal - no map, no
 units, nothing visible - while the log output read like a plausible slow ramp. One
@@ -160,10 +185,16 @@ port, and the message box filled with "connecting... timed out... disconnected"
 while no items arrived - until they noticed and retyped their own server. The
 mod was working perfectly; the test rig had repointed it.
 
-`tools/offline-test.sh` and `tools/objective-backfill-test.sh` now snapshot the
-config and the slot cache in step 0 and restore both from an EXIT trap, so an
-interrupted run restores too. Copy
-that block into any new harness that writes either.
+`tools/offline-test.sh`, `tools/objective-backfill-test.sh`,
+`tools/instance-dump.sh`, `tools/instance-identity.sh`, `tools/msgbox.sh` and
+`tools/retry-interval.sh` snapshot the config and the slot cache (`slots/` and
+`last-session.json`) before touching either and restore both from an EXIT
+trap, so an interrupted run restores too. `tools/span-e2e-test.sh` does the
+same for the config and `slots/`, and `tools/span-data-check.sh` for the config
+alone. Copy the block from `tools/offline-test.sh` into any new harness that
+writes either. Several harnesses that write the config still do not restore
+it, among them `apbattery.sh`, `apbattery2.sh`, `eventdriven-test.sh`,
+`msgfilter.sh`, `objective-complete-test.sh` and `trapboon-test.sh`.
 
 The same rule covers a subtler one: a harness that deletes `slots/` is deleting
 a player's offline cache. It is recoverable - the server is authoritative for
@@ -200,11 +231,13 @@ measuring a state it had not set up.
 
 `apbattery.sh`, `apbattery2.sh`, `eventdriven-test.sh`, `instance-dump.sh`,
 `instance-identity.sh`, `msgbox.sh`, `msgfilter.sh`,
-`objective-backfill-test.sh`, `offline-test.sh`, `retry-interval.sh`,
-`span-e2e-test.sh` and `trapboon-test.sh` clear it. **The other harnesses that
-reach no server do not yet**, including `cache-handtest.sh`,
-`story15-handtest.sh` and `cmod-traptest.sh`. If one of those starts reporting an item or
-an unlock nobody granted, this is the first thing to check.
+`objective-backfill-test.sh`, `objective-complete-test.sh`, `offline-test.sh`,
+`retry-interval.sh`, `span-e2e-test.sh` and `trapboon-test.sh` clear it. **The
+other harnesses that load the randomizer and reach no server do not yet**:
+`cache-handtest.sh`, `cache_autotest.sh`, `cmod-traptest.sh`,
+`map-visual-check.sh`, `names-probe.sh`, `span-data-check.sh` and
+`story15-handtest.sh`. If one of those starts reporting an item or an unlock
+nobody granted, this is the first thing to check.
 
 ## Two ways a run silently corrupts itself
 
@@ -241,8 +274,10 @@ an unlock nobody granted, this is the first thing to check.
   one of those had its evidence sitting in `LogOutput.log` in the right order,
   which is the signature: **when several unrelated assertions fail and the log
   contains what each was looking for, suspect the command file before the
-  product.** A clean re-run was 21 of 21. `apbattery.sh`, `apbattery2.sh`,
-  `msgbox.sh` and `offline-test.sh` still lack the guard.
+  product.** A clean re-run was 21 of 21. Only `span-e2e-test.sh` and
+  `span-data-check.sh` have the guard; every other harness, `apbattery.sh`
+  included, still lacks it. (`tools/cache_autotest.sh` takes a `mkdir` lock,
+  which stops only a second run of itself.)
 
   To audit by hand:
 
@@ -250,6 +285,8 @@ an unlock nobody granted, this is the first thing to check.
         Select-Object ProcessId, CommandLine
 
 ## Reading state back
+
+All on the debug channel (`cw4ap-commands.txt`):
 
 | command | reports |
 |---|---|
@@ -297,7 +334,8 @@ prints both.
 
 `UnitManager.RANGE` is the BASE range and is constant by design. The effective
 value is `MYRANGE`, and it is declared separately on `Cannon`, `Mortar`,
-`Sniper`, `MissileLauncher`, `Sprayer`, `Terp`, `Nullifier` - there is no shared
+`Sniper`, `MissileLauncher`, `Sprayer`, `Terp`, `Nullifier`, `Chronat` and
+`CModUnitManager` (and on a few non-player types) - there is no shared
 base-class property, so one `TryCast` finds nothing and a probe written against
 `CModUnitManager` silently reports `n/a` for a cannon.
 
@@ -345,7 +383,8 @@ observable read `n/a`.
 A trap that whiffs feels broken. The player spends a check, receives a
 punishment, nothing happens, and the whole trap pool starts to feel suspect -
 which is why Emitter Overdrive was pulled from the pool for being dead on
-roughly a third of the campaign.
+"roughly a quarter to a third of missions"
+([design/2026-08-26-traps-spike.md](design/2026-08-26-traps-spike.md)).
 
 A boon that whiffs is a shrug. Designer's ruling, verbatim: *"needs a factory
 down, but if they don't have one it just wiffs, which is fine."*
@@ -410,7 +449,8 @@ unrun harness rots silently, and rereads as coverage it no longer provides.
 **`msgbox.sh` could not pass.** It waited on `MSGBOX: anchored to minimap`, a
 string the mod does not emit - the real line is `MSGBOX: built on '<canvas>'` -
 so four of its ten assertions were unsatisfiable whatever the box did. It also
-called `mark` in four places without DEFINING it (every other harness here does),
+called `mark` in four places without DEFINING it (every other harness had one;
+`mark` now lives in `tools/lib.sh`, which every harness sources),
 which left `MARK` at 0 so `since` returned the whole log and each assertion could
 be satisfied by an earlier step's output. Note the direction: the missing helper
 made it fail LOOSE, and only the stderr - `mark: command not found`, four times -
@@ -419,8 +459,10 @@ said so. **Read the harness's stderr, not only its verdict lines.**
 **Assert the mechanism, not an aggregate other inputs also move.** apbattery2
 asserted a mission unlock had applied by checking the mission's tracker COLOUR.
 Colour comes from `MissionStatus`, which aggregates every location's status, and
-all 18 of Sequence's checks need Terp or Nullifier - so the mission correctly
-stays `Locked` when its unlock arrives, and the assertion failed on a working
+all 18 of Sequence's checks needed Terp or Nullifier under that day's rules
+(the rules have changed since: its free cache no longer needs Terp) - so the
+mission correctly stays `Locked` when its unlock arrives, and the assertion
+failed on a working
 product. It had passed on the previous seed purely because that run held
 different items by then. The fix is to measure the two things the step is about:
 `TRACKER: reconciled <mission> icons` for the repaint, and `gatecheck:` for the
@@ -434,7 +476,8 @@ in the server log), so no unusable-premise case existed to pick from. It reporte
 a product failure for a state the harness had created. Two habits: **assert the
 premise explicitly** so it fails in its own words, and **make the debug command
 report which outcome happened** - `check:` printed "(queued)" whenever offline,
-including when it had queued nothing, which is what made this unreadable.
+including when it had queued nothing, which is what made this unreadable. It now
+prints `sent`, `queued` or `already checked, nothing queued`.
 
 **On Windows, a value read back out of a file carries a carriage return.**
 `span-e2e-test.sh` wrote its expected mission list with python's `print()`, which
@@ -496,10 +539,11 @@ wrong answer coincide is not a fixture.
 
 ## A cross-side check can go blind exactly where it matters
 
-`audit.py` compares the apworld's trap names against the mod's `TrapRules.cs`,
-and matched the C# side by name PREFIX. Renaming a trap to `Rift Breach Trap` -
+`tools/audit/audit.py` compares the apworld's trap names against the mod's
+`TrapRules.cs`, and matched the C# side by name PREFIX. Renaming a trap to `Rift Breach Trap` -
 outside the prefix list - made it report a failure for a correct rename,
 indistinguishable from the half-done rename it exists to catch. Bind such a
 check to the DECLARATION
 (`const string ... = "..."`) rather than to the shape of today's values, and
-assert both directions plus the count.
+assert both directions plus the count. `audit.py` now does all three, against
+`POOL_TRAP_ITEMS`.

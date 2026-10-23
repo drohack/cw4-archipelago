@@ -2,8 +2,10 @@
 # A SPAN seed, end to end, with the randomizer installed and a real server.
 #
 # tools/span-swap-test.sh proved the SWAP is POSSIBLE with the randomizer
-# disabled - it drives CW4DevTools directly. This is the other half: does the
-# shipped mod actually do it, off a seed the generator produced?
+# disabled - it drives CW4DevTools directly (proven:
+# span-map-launches-from-farsite-planet, docs/proven-requirements.json). This
+# is the other half: does the shipped mod actually do it, off a seed the
+# generator produced?
 #
 # Eight things, in order, because each depends on the last:
 #
@@ -21,9 +23,8 @@
 #   7. SWEEP     up to six OTHER SPAN maps in the roster: gate, resolve, check
 #   8. RESUME    the step 6 save loads back through the gate without re-sending
 #
-# SCREENSHOTS ARE TAKEN AND KEPT. Every icon bug found in this area was
-# invisible in the log and obvious in a picture: map_objectives was written
-# correctly and the icons on screen did not move, twice.
+# SCREENSHOTS ARE TAKEN AND KEPT: icon bugs are invisible in the log (e.g.
+# proven: span-icons-need-rebuild, docs/proven-requirements.json).
 #
 # Usage: tools/span-e2e-test.sh       (game must be CLOSED)
 set -u
@@ -35,21 +36,20 @@ require_game
 CMD="$AP_CMD"
 # CW4DevTools' own channel, used for one thing only: forcing an autosave in step
 # 6. That plugin is dev-only and not part of a release; if it is not installed,
-# step 6 degrades to a SKIP rather than a failure.
+# step 6 prints SKIP - but SAVED is then never set, and step 8 reads it under
+# `set -u`, which stops the run there.
 DEVCMD="$DEV_CMD"
 CFG="$AP_CFG"
 STORE="$HOME/Documents/My Games/creeperworld4/archipelago"
 SAVES="$HOME/Documents/My Games/creeperworld4/saves"
 GENDIR="$REPO/.aptest/span-e2e"
 SHOTS="$GENDIR/shots"; LOGDIR="$GENDIR/logs"
-# UNITY NEEDS A WINDOWS PATH. ScreenCapture.CaptureScreenshot takes whatever
-# string it is handed and fails silently on the MSYS form that `pwd` produces,
-# so "shot:/c/Users/..." logs a cheerful SHOT line and writes nothing at all.
+# shot: needs a WINDOWS path: ScreenCapture.CaptureScreenshot fails silently on
+# the MSYS form `pwd` produces (it logs a SHOT line and writes nothing).
 SHOTS_WIN="$(cygpath -w "$SHOTS" 2>/dev/null || echo "$SHOTS")"
-# PER-PROCESS, not per-directory. The server reads its console from SRV_IN, and
-# two overlapping runs sharing one path means the older run's cleanup writes
-# "/exit" into the NEWER run's server: it shut down mid-test and every assertion
-# after it failed with "cannot reach server", which reads as a product bug.
+# Per-process SRV_IN: the server reads its console from it, and overlapping
+# runs sharing one path would let an older run's cleanup /exit this run's
+# server.
 SRV_IN="$GENDIR/srv-in.$$"; SRV_LOG="$GENDIR/srv.log"
 SLOT="SpanTester"
 PORT=""; SRV_PID=""; MULTIDATA=""
@@ -71,9 +71,8 @@ save_log() { mkdir -p "$LOGDIR"; [ -f "$GAME_LOG" ] && cp "$GAME_LOG" "$LOGDIR/$
 kill_game() { save_log "${1:-phase}"; taskkill //IM CW4.exe //F >/dev/null 2>&1; sleep 3; }
 
 # --- restore the player's environment on exit --------------------------------
-# The config and the slot cache belong to whoever plays this install next. A
-# test config left behind points a real session at a dead localhost port, which
-# reads in game as "connecting... timed out" and no items.
+# See docs/in-game-testing.md "Put the player's environment back when the
+# harness exits".
 CFG_BAK=""; STORE_BAK=""
 save_env() {
   [ -f "$CFG" ] && { CFG_BAK="$(mktemp)"; cp "$CFG" "$CFG_BAK"; }
@@ -109,13 +108,9 @@ write_cfg() {
 }
 launch() { ( cd "$GAME_DIR" && ./CW4.exe > /dev/null 2>&1 & ); sleep 16; MARK=0; }
 
-# A STRAY HARNESS IS THE MOST EXPENSIVE FAILURE HERE, and it does not announce
-# itself: another run still writing to the command file clobbers ours, the game
-# executes whichever line survived, and our assertions find nothing while the log
-# plainly shows the feature working. That reads as a product regression and costs
-# an afternoon. TaskStop does NOT reliably kill a bash child, so this is a direct
-# test of the actual hazard rather than a hope. See docs/in-game-testing.md,
-# "Two ways a run silently corrupts itself".
+# Abort if another run is writing to the command file: write a sentinel, wait,
+# check it survived. A stray run clobbers ours silently. See
+# docs/in-game-testing.md "Two ways a run silently corrupts itself".
 guard_command_file() {
   local target="$1" sentinel="guard-$$-$RANDOM"
   printf '%s
@@ -149,10 +144,8 @@ MULTIDATA="$(ls -t "$GENDIR/out/"*.archipelago 2>/dev/null | head -1)"
 # plugin retargets nothing and every assertion below would pass or fail for the
 # wrong reason. The reader also writes the roster out as "specifier<TAB>title",
 # which is what the assertions compare against.
-# tr -d '\r', because python's print() on Windows writes CRLF. Without it every
-# title read back out of this file carries a trailing carriage return, and every
-# grep for one fails against a log that plainly contains it - which read as "all
-# 20 missions missing" from a map that had all 20 of them.
+# tr -d '\r', because python's print() on Windows writes CRLF, and a trailing
+# CR on every title would break every title grep.
 ( cd "$AP" && SKIP_REQUIREMENTS_UPDATE=1 python "$REPO/tools/span_roster.py" \
     "$MULTIDATA" ) 2>&1 | tr -d '\r' > "$GENDIR/roster.txt"
 grep -q "knucracker\|demobonus" "$GENDIR/roster.txt"; verdict $? "the roster drew at least one SPAN map"
@@ -188,7 +181,7 @@ since | grep -E "DEBUG GLYPH" > "$GENDIR/glyphs.txt" 2>/dev/null
 MISSING=""
 # cut, not `while IFS=$(printf '\t') read`: command substitution strips the tab
 # it was asked to produce, so IFS ends up empty and the split silently does not
-# happen. That read as "all 20 missions missing" on a map that had all 20.
+# happen.
 cut -f2 "$GENDIR/roster.txt" | while read -r title; do
   [ -n "$title" ] || continue
   grep -qF "$title" "$GENDIR/glyphs.txt" || echo "$title"
@@ -202,9 +195,8 @@ mark; send "gatecheck:$SPAN_SPEC" 3
 since | grep -q "GATECHECK: '$SPAN_SPEC' allowed=False"
 verdict $? "a SPAN map in the seed with no unlock is refused"
 
-# A SPAN map the seed does NOT contain must stay launchable. MissionGate used to
-# fail open for every non-storyN specifier, which made the opposite mistake, and
-# a naive fix would make this one.
+# A SPAN map the seed does NOT contain is the game's own content and must stay
+# launchable.
 OUTSIDE=""
 for guid in knucracker1 knucracker2 knucracker3 demobonus demobonus2 demobonus3; do
   cut -f1 "$GENDIR/roster.txt" | grep -qx "$guid" || { OUTSIDE="$guid"; break; }
@@ -250,20 +242,22 @@ send "shot:$SHOTS_WIN\2-inmission.png" 5
 # ------------------------------------------------------------------- 5
 echo "step 5/8: an objective on it sends a check"
 mark; send "objective:0" 10
-wait_since "LOCATION CHECK" 30; verdict $? "a check was sent from a SPAN map"
+# Both verdicts below are weaker than the step title, and are listed as test
+# bugs in docs/backlog.md. The first takes ANY check: the win's Mission Complete
+# is usually the line it matches, not the objective's own checks.
+wait_since "LOCATION CHECK" 30; verdict $? "some LOCATION CHECK followed objective:0"
 since | grep -E "LOCATION CHECK" | head -5 | sed 's/^/        /'
-# The name has to be one the SERVER knows, or it is silently dropped there.
+# The second looks for the bare map title, which step 4's /send cheat already
+# wrote to the server log, so it cannot fail. Whether the server knows the
+# location name is not checked here.
 grep -q "$SPAN_TITLE" "$SRV_LOG" 2>/dev/null
-verdict $? "the server recognised a location from that map"
+verdict $? "the map title is in the server log (step 4's /send wrote it too)"
 
 # ------------------------------------------------------------------- 6
 echo "step 6/8: the autosave lands where SaveArchiver isolates it"
-# FORCE THE SAVE, do not wait for one. Waiting measured the harness's patience
-# rather than the save path: a 25-second wait at 4x reported a missing autosave
-# on a run where everything else worked, and the screenshot showed why - the
-# mission was still sitting on its landing prompt, so no time had passed in it
-# at all. CW4DevTools' save:auto calls GameSpace.AutoSave() directly, which is
-# what the swap test uses for exactly this reason.
+# FORCE THE SAVE, do not wait for one: a mission still at its landing prompt
+# accrues no time, so waiting proves nothing. CW4DevTools' save:auto calls
+# GameSpace.AutoSave() directly, as the swap test does.
 send "sim:run 4" 4
 if [ -f "$DEVCMD" ] || [ -d "$GAME_DIR/BepInEx/plugins/CW4DevTools" ]; then
   printf '%s
@@ -325,12 +319,13 @@ done
 
 # ------------------------------------------------------------------- 8
 echo "step 8/8: the SPAN save loads back, through the gate"
-# THE RESUMED CASE IS ITS OWN PATH and has hidden two bugs before (see
-# docs/in-game-testing.md): boot: always starts a mission FRESH, so nothing that
-# only ever launches can reach it. A resumed SPAN map has to be recognised by the
-# same guid, which means MissionGate's save-load prefix and the watcher both have
-# to resolve it - and the watcher must NOT re-send the checks it already sent,
-# because the structures it reads are already marked done.
+# THE RESUMED CASE IS ITS OWN PATH (docs/research-findings.md "Nullification is
+# a fourth removal path, and `impervious` does not stop it"): boot: always
+# starts a mission FRESH, so nothing that only ever launches can reach it. A
+# resumed SPAN map has to be recognised by the same guid, which means
+# MissionGate's save-load prefix and the watcher both have to resolve it - and
+# the watcher must NOT re-send the checks it already sent, because the
+# structures it reads are already marked done.
 if [ "$SAVED" = 0 ] 2>/dev/null; then
   # RELAUNCH FIRST. The mission panel only exists on the Galaxy, and by this
   # point the sweep has left the game inside a mission - clickplanet finds no
@@ -352,9 +347,7 @@ if [ "$SAVED" = 0 ] 2>/dev/null; then
   verdict "$RESUMED" "the resumed map loaded"
   since | grep -E "DEBUG loadsave|LocationWatcher: mission" | head -3 | sed 's/^/        /'
   # CONDITIONAL ON THE LOAD, because "no mission 0 line" is also true when
-  # nothing loaded at all. This passed vacuously on a run where the resume had
-  # plainly failed - the exact shape of loose pass that makes a log-reading
-  # assertion worthless.
+  # nothing loaded at all.
   if [ "$RESUMED" != 0 ]; then
     verdict 1 "the resumed map resolved to a real mission (nothing loaded)"
   elif since | grep -q "LocationWatcher: mission 0 "; then
@@ -362,8 +355,9 @@ if [ "$SAVED" = 0 ] 2>/dev/null; then
   else
     verdict 0 "the resumed map resolved to a real mission"
   fi
-  # Re-sending is not merely noise: MarkChecked dedupes locally, so a resend that
-  # DID happen would show here and nowhere else.
+  # MarkChecked drops an already-checked location before it is logged, so this
+  # catches a check for this map that was NOT sent before the save being sent on
+  # resume.
   mark; sleep 6
   if since | grep -q "LOCATION CHECK: $SPAN_TITLE"; then
     verdict 1 "no already-sent check is re-sent on resume"

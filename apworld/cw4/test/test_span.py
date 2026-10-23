@@ -5,7 +5,9 @@ never what EXISTS. Archipelago computes `location_name_to_id` and
 `item_name_to_id` once per class, not once per yaml, so every SPAN location and
 item name is present whether or not anybody turns this on. Anything that made
 those tables depend on the option would break every existing seed the moment
-somebody flipped it - see TestLocationIdsNeverMove, which pins the other half.
+somebody flipped it - test_the_names_still_all_exist pins that, and
+TestLocationIdsNeverMove (test_options.py) pins that the campaign ids never
+move.
 """
 from . import bases
 
@@ -64,11 +66,8 @@ class TestSpanOn(bases.CW4TestBase):
         self.assertTrue(spanned, "no SPAN mission was drawn - the option did nothing")
 
     def test_at_least_one_starter_is_a_campaign_mission(self) -> None:
-        # The whole SPAN roster holds ONE cache, so it cannot reliably supply an
-        # opening. A seed whose only starter has a creep-covered cache has
-        # nothing reachable, and creep coverage is exactly what the SPAN survey
-        # cannot see. Anchoring the first starter in the campaign makes that
-        # impossible rather than merely unlikely.
+        # The first starter is always drawn from the campaign; why is on
+        # roster.starter_missions.
         campaign = [n for n in self.world.starter_missions if n <= 20]
         self.assertTrue(campaign,
                         f"every starter is a SPAN map: {self.world.starter_missions}")
@@ -93,11 +92,9 @@ class TestSpanOn(bases.CW4TestBase):
         starters = set(self.world.starter_missions)
         want = {f"Mission Unlock: {ALL_MISSION_TITLES[n]}"
                 for n in self.world.mission_roster if n not in starters}
-        # THE POOL IS NOT THE WHOLE STORY. bootstrap_opening and
-        # place_own_progression both PLACE items and remove them from the pool,
-        # so an unlock that has already been put somewhere is absent from
-        # itempool and entirely present in the seed. Reading the pool alone
-        # reported two missing unlocks on a seed that had neither problem.
+        # The pool is not the whole seed: bootstrap_opening and
+        # place_own_progression PLACE items and remove them from the pool, so
+        # unlocks already placed in a location are counted too.
         got = {item.name for item in self.multiworld.itempool
                if item.name.startswith("Mission Unlock: ")}
         got |= {loc.item.name
@@ -111,9 +108,10 @@ class TestSpanOn(bases.CW4TestBase):
         data = self.world.fill_slot_data()
         self.assertEqual([mission_specifier(n) for n in self.world.mission_roster],
                          data["mission_roster"])
-        # Every specifier in the roster says which objectives win it, or the
-        # plugin cannot send that mission's checks on completion. Its title
-        # the plugin reads from its own generated table, not from here.
+        # Every specifier in the roster has a required_objectives entry, the
+        # slots whose checks the plugin sends on completion - empty on every
+        # SPAN map but Chanson. Its title the plugin reads from its own
+        # generated table, not from here.
         for specifier in data["mission_roster"]:
             self.assertIn(specifier, data["required_objectives"])
 
@@ -127,6 +125,24 @@ class TestSpanOn(bases.CW4TestBase):
         for name in data["location_requirements"]:
             self.assertIn(name.split(" - ", 1)[0], titles,
                           f"{name} is not in this seed's roster")
+
+    def test_only_chanson_has_a_required_objective(self) -> None:
+        # A SPAN map is won by any one of its objectives, so slot data lists
+        # only the slots the game itself flags required: Chanson's Custom.
+        # Every map is asked for, not just this seed's draw.
+        from ..locations import (ALL_MISSION_NUMBERS, REQUIRED_OBJECTIVES,
+                                 SPAN_MISSION_NUMBERS, mission_specifier)
+        real_roster = list(self.world.mission_roster)
+        try:
+            self.world.mission_roster = list(ALL_MISSION_NUMBERS)
+            required = self.world.fill_slot_data()["required_objectives"]
+        finally:
+            self.world.mission_roster = real_roster
+        for n in SPAN_MISSION_NUMBERS:
+            self.assertEqual([5] if n == 39 else [],
+                             required[mission_specifier(n)], f"mission {n}")
+        for n in range(1, 21):
+            self.assertEqual(REQUIRED_OBJECTIVES[n], required[f"story{n}"])
 
 
 class TestSpanSpecifiers(bases.CW4TestBase):
@@ -174,24 +190,40 @@ class TestSpanSpecifiers(bases.CW4TestBase):
             self.assertEqual(needs, has_factory,
                              f"mission {n} totems: factory={has_factory}, measured {needs}")
 
+    def test_forgotten_fortress_is_won_by_any_one_objective(self) -> None:
+        # All totems (Factory), all nullify targets or the reclaim (Nullifier):
+        # one OR group, and neither item on its own.
+        from ..rules import mission_complete_requirements
+        for casual in (False, True):
+            for physical in (False, True):
+                groups = mission_complete_requirements(21, casual, physical)
+                either = [g for g in groups if set(g) == {"Factory", "Nullifier"}]
+                self.assertEqual(1, len(either), groups)
+                self.assertNotIn(["Factory"], groups)
+                self.assertNotIn(["Nullifier"], groups)
+
+    def test_a_map_with_a_free_objective_adds_nothing(self) -> None:
+        # Mark V Sample's totems need nothing beyond the map's own
+        # requirements, so finishing them wins it with nothing extra. Chanson
+        # is the same through its required Custom.
+        from ..rules import mission_complete_requirements, mission_requirements
+        for n in (43, 39):
+            for casual in (False, True):
+                for physical in (False, True):
+                    self.assertEqual(
+                        mission_requirements(n, casual, physical),
+                        mission_complete_requirements(n, casual, physical),
+                        f"mission {n}")
+
 
 class TestSpanRosterBreadth(bases.CW4TestBase):
     """A mixed roster must not open narrower than the campaign does.
 
-    THIS IS THE FIX FOR A MEASURED FAILURE, not a precaution. Over 10,000 SPAN
-    seeds with the retry cap raised to 25 so the real tail was visible, one seed
-    needed SEVEN attempts - it would have failed at the shipped cap of 5, where
-    the campaign's worst in 20,000 is 4. Correlating depth against seed shape
-    over 4,000 more seeds found exactly one driver: weapon breadth, how many of
-    the roster's checks the first weapon opens.
-
-        depth 1  3888 seeds  mean breadth 10.5
-        depth 2    98 seeds  mean breadth  8.9
-        depth 3    13 seeds  mean breadth  8.0
-        depth 4     1 seed   mean breadth  5.0
-
-    Opening width and early-mission candidate count barely moved. Six of the
-    4,000 seeds had ZERO breadth - the first weapon opened nothing anywhere.
+    On SPAN seeds the own fill's retry depth tracks weapon breadth (how many of
+    the roster's checks the first weapon opens). See roster.MIN_ROSTER_BREADTH
+    and docs/design/2026-09-14-fill-reliability.md "Once the ROSTER varies,
+    weapon breadth is the driver instead (2026-09-16)"; re-measure with
+    tools/seed_battery.py.
     """
     options = {"span_missions": 1}
 
@@ -209,11 +241,10 @@ class TestSpanRosterBreadth(bases.CW4TestBase):
         self.assertEqual(roster_breadth(range(1, 21)), MIN_ROSTER_BREADTH)
 
     def test_the_early_mission_is_always_granted(self) -> None:
-        # It used to draw only from STARTER_ELIGIBLE inside the roster, and on
-        # 1.1 percent of mixed seeds that set was empty, so it silently granted
-        # nothing. The bootstrap path owns the narrow openings; outside it there
-        # must always be a grant. needs_bootstrap is the guard force_early_mission
-        # itself uses, so the skip matches the code rather than restating it.
+        # The bootstrap path owns the narrow openings; outside it there must
+        # always be a grant, even when no starter-eligible mission is in the
+        # roster (force_early_mission's fallback). needs_bootstrap is the guard
+        # force_early_mission itself uses, so the skip matches the code.
         if self.world.needs_bootstrap():
             self.skipTest("bootstrap_opening owns this seed's opening")
         early = self.multiworld.local_early_items[self.player]
@@ -225,14 +256,10 @@ class TestSpanRosterBreadth(bases.CW4TestBase):
 class TestEarlyMissionFallback(bases.CW4TestBase):
     """The fallback path in force_early_mission, forced rather than waited for.
 
-    IT SHIPPED BROKEN ONCE. The fallback picks from the whole roster, which can
-    hold a SPAN mission, and the name was still being built from the campaign's
-    own title table - a KeyError on 2.5 percent of mixed seeds. The suite passed
-    anyway, because whether a seed reaches the fallback at all depends on its
-    draw, and none of the fixture seeds did. A bulk generation run found it in
-    200 seeds.
-
-    So this constructs the condition instead of hoping for it.
+    Whether a seed reaches the fallback depends on its draw, and no fixture
+    seed does, so this constructs the condition. The fallback picks from the
+    whole roster, which can hold a SPAN mission, so the grant must be named from
+    ALL_MISSION_TITLES rather than the campaign-only table.
     """
     options = {"span_missions": 1}
 
@@ -253,16 +280,10 @@ class TestEarlyMissionFallback(bases.CW4TestBase):
                 set(), set(world.mission_roster) & set(STARTER_ELIGIBLE),
                 "the premise failed: this roster has a starter-eligible mission")
 
-            # THE OTHER HALF OF THE PREMISE, and leaving it to chance made this
-            # test FLAKY - 2 failures in 20 runs, measured 2026-09-17, and it
-            # had been so since it was written. force_early_mission returns
-            # EARLY when world.needs_bootstrap() is true, because
-            # bootstrap_opening owns those slots - on a solo seed, whenever
-            # opening_width is below bootstrap_threshold. opening_width sums over
-            # world.starter_missions, which this test did not substitute - so it
-            # was whatever that seed happened to draw, and on the draws that came
-            # out narrow the function correctly did nothing and the assertion
-            # below blamed the fallback for it.
+            # The other half of the premise. force_early_mission returns early
+            # when world.needs_bootstrap() is true, and opening_width sums over
+            # world.starter_missions, so the starters are pinned too - left to
+            # the seed's draw, a narrow opening skips the fallback.
             #
             # Missions 2 and 3 each carry exactly one cache collectable with a
             # rift lab and a single tower, so this is a width of two, which
@@ -283,10 +304,8 @@ class TestEarlyMissionFallback(bases.CW4TestBase):
             granted = [name for name in early if name.startswith("Mission Unlock: ")]
             self.assertTrue(granted, "the fallback granted nothing")
         finally:
-            # RESTORED, because the other tests on this class share the world.
-            # Leaving a SPAN-only roster behind broke the inherited reachability
-            # test, which passed in isolation and failed in a full run - the
-            # worst shape a test failure can take.
+            # Restored so the world is left as generated. (Each test method
+            # builds its own world in WorldTestBase.setUp.)
             world.mission_roster = real_roster
             world.starter_missions = real_starters
             early.clear()
@@ -294,14 +313,8 @@ class TestEarlyMissionFallback(bases.CW4TestBase):
 
 
 class TestSlotOrder(bases.CW4TestBase):
-    """Where each mission sits in the level-select spiral.
-
-    Missions are OPEN, so this decides nothing about what is playable. It
-    decides whether the spiral still reads as building toward the finale. A
-    plain ascending sort loses that the moment SPAN is on: mission numbers
-    21..46 all sort after Founders, so the goal lands mid-spiral with ten maps
-    drawn after it.
-    """
+    """Where each mission sits in the level-select spiral. Why the goal is
+    pinned to slot 19 is on roster.GOAL_SLOT."""
     options = {"span_missions": 1}
 
     def test_the_goal_sits_in_slot_nineteen(self) -> None:
@@ -311,9 +324,7 @@ class TestSlotOrder(bases.CW4TestBase):
         self.assertEqual(FINAL_MISSION, roster[GOAL_SLOT - 1])
 
     def test_the_goal_is_not_in_the_stranded_slot(self) -> None:
-        # Slot 20 is the position vanilla parks off the map, and FinalePlacement
-        # moves whatever lands there onto the map as a SIDE BRANCH off slot 19.
-        # The goal hanging off its own branch would be nonsense.
+        # Slot 20 becomes a side branch (roster.GOAL_SLOT).
         from ..locations import FINAL_MISSION
         self.assertNotEqual(FINAL_MISSION, list(self.world.mission_roster)[19])
 

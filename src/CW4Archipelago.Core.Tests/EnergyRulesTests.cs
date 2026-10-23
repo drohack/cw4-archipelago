@@ -19,19 +19,8 @@ public class EnergyRulesTests
         return s;
     }
 
-    // Both curves are LINEAR AND CAPPED, replacing two shapes that were wrong in
-    // opposite directions:
-    //
-    //   storage    decayed geometrically, converging on step/(1-decay), and was
-    //              99 percent spent by copy 21 of 41 - about twenty dead items
-    //   generation ramped UP per copy, so the total grew quadratically to 313
-    //              energy/sec at 54 copies against a natural 3 to 4/sec
-    //
-    // The settings are the MAXIMUM and the COPY COUNT THAT REACHES IT, so the
-    // per-copy step is derived. That makes a dead copy impossible by
-    // construction and matches how the setting is described - "+200 when you
-    // have 8" - and it is also why the step cannot be the option: +10 over 8
-    // copies is 1.25 each, which is not an integer setting.
+    // Both curves are linear and capped; the per-copy step is derived from the
+    // maximum and the copy count (EnergyRules.StorageBonus).
 
     [Fact]
     public void NoUpgrades_NoBonus()
@@ -79,9 +68,6 @@ public class EnergyRulesTests
     [Fact]
     public void EveryCopyUpToTheMaximumIsWorthTheSame()
     {
-        // The whole point of dropping the decay: under the old curve copy 22
-        // onward granted under 0.6 energy each. Now every copy is identical and
-        // the count that reaches the cap is the count generated.
         float prev = 0f;
         for (int n = 1; n <= 8; n++)
         {

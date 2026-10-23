@@ -30,14 +30,15 @@ namespace CW4Archipelago.Appliers;
 /// leaves nothing to ask - the one that went is the one whose cell is no longer
 /// occupied (MapCells).
 ///
-/// Neither question uses MissionObjectiveData.count, and Farsite is why: its
-/// Collect slot reads enabled=False with count=0 while two caches sit on the map
-/// perfectly collectable, so checks driven off the counter would be dead there.
-/// The same doubt applies to every OPTIONAL objective, which is 104 of the 120
-/// nullify targets - far too much to rest on a field not guaranteed to move.
+/// Neither question uses MissionObjectiveData.count or .enabled: Farsite's
+/// Collect slot reads enabled=False, count=0 with two collectable caches on the
+/// map (proven: farsite-collect-slot-reads-disabled
+/// (docs/proven-requirements.json)), and most nullify targets are optional
+/// objectives the same doubt applies to.
 ///
 /// Reclaim and Custom are not counts (a percentage and a script), so they stay a
-/// single check on completion. Finishing the final mission sends the goal.
+/// single check on completion. Finishing the final mission sends the goal once
+/// the mission-count gate is met (MissionRules.FinaleCounts).
 /// </summary>
 public sealed class LocationWatcher
 {
@@ -98,39 +99,22 @@ public sealed class LocationWatcher
             }
         }
 
-        // Scan when the game tells us something happened, and once a second
-        // regardless.
-        //
-        // The patches (TotemCompletePatch, CacheDestroyedPatch) make totems and
-        // caches respond immediately. The slow poll is a SAFETY NET and is the
-        // important part of this design: a Harmony patch on a property setter or
-        // a private method can silently fail to apply under IL2CPP, and checks
-        // that stop firing altogether would be far worse than checks that arrive
-        // a second late. Nullification has no hook at all - nothing on
-        // UnitManager or GameSpace is named for it - so it relies on the poll.
+        // Scan on a patch poke (TotemCompletePatch, CacheDestroyedPatch) and
+        // once a second regardless. The poll is the safety net: a Harmony patch
+        // can apply cleanly and still never fire (IL2CPP may never call the
+        // patched method), and nullification has no hook at all.
         if (Poke || --_countdown <= 0)
         {
             Poke = false;
             _countdown = SafetyInterval;
-            // Two sources, and the higher wins. The live sets give PARTIAL
-            // progress; the game's own completion query is the only thing that
-            // is right when a set cannot be counted.
-            //
-            // Measured on a resumed save (We Were Never Alone, 2026-09-05):
-            // every one of the nine nullify targets was nullified and the game
-            // reported the objective complete, while all nine were still sitting
-            // in GameSpace.nullifiableUnits. The set does NOT shrink, so a rule
-            // that counts what is left can never notice - the player got none of
-            // the nine checks. research-findings.md said progress "is measured
-            // by that set shrinking"; it is not - see NullifyRules, which counts
-            // IsSuppressed() instead.
-            //
-            // Each of the three sends BY IDENTITY where it can, and falls back to
-            // counting where it cannot. Identity is the point: the apworld puts
-            // different requirements on different instances - Sequence's five
-            // targets under the dark tower need a Chronat, Shattered's top-left
-            // totem needs a mover - and a high-water mark attached those
-            // requirements to whichever structure happened to be finished Nth.
+            // Each objective sends BY IDENTITY where it can and falls back to
+            // counting; the game's own completion query is layered on top
+            // because it is the only signal right on a resumed save. Nullify
+            // progress is IsSuppressed(), not the set shrinking (proven:
+            // nullified-units-stay-in-nullifiable-set
+            // (docs/proven-requirements.json)). Identity matters because the
+            // apworld puts different requirements on different instances
+            // (OBJECTIVE_INSTANCE_EXTRA in apworld/cw4/rules.py).
             SendNullify(gs, world);
             SendTotems(gs, world);
             SendCaches(gs, world);
@@ -259,8 +243,9 @@ public sealed class LocationWatcher
 
     /// <summary>Caches, by identity where it is possible at all.
     ///
-    /// A collected cache is DESTROYED and leaves GameSpace.mustCollect, so the
-    /// live set names what is LEFT and can never name what was taken. The full
+    /// A collected cache is DESTROYED and leaves GameSpace.mustCollect (proven:
+    /// cache-pickup-is-destroyunit (docs/proven-requirements.json)), so the live
+    /// set names what is LEFT and can never name what was taken. The full
     /// list comes from MapCells, the generated table of every cache's cell, and
     /// a listed cell no longer present is a cache that was collected.
     ///
@@ -393,8 +378,7 @@ public sealed class LocationWatcher
     /// this slot actually having locations for the objective, so a mission that
     /// reports a disabled objective as done cannot invent checks - and
     /// deliberately NOT gated on MissionObjectiveData.enabled, which is
-    /// unreliable: Farsite's Collect slot reads enabled=False with two
-    /// collectable caches on the map (research-findings.md).</summary>
+    /// unreliable (see the class summary).</summary>
     private int AllIfObjectiveDone(World world, int index)
     {
         try
@@ -408,21 +392,19 @@ public sealed class LocationWatcher
     }
 
     /// <summary>Winning a mission means its REQUIRED objectives are done, so
-    /// send their checks even if the per-objective query never said so.
-    ///
-    /// Farsite, in a real playthrough (seed 47803770604823003263): beaten in
-    /// full, "Farsite - Mission Complete" sent, "Farsite - Custom" never sent.
-    /// Both are read in the same Tick with the objective loop running FIRST, so
-    /// IsMissionObjectiveComplete(5) was still false in the frame where
-    /// IsMissionComplete() was true - the check could never have fired, and on
-    /// a mission whose only required objective IS that one, it is also the
-    /// mission's own check.
+    /// send their checks even if the per-objective query never said so: the
+    /// query can still read false in the frame IsMissionComplete() first reads
+    /// true (proven: mission-complete-before-objective-flag
+    /// (docs/proven-requirements.json)).
     ///
     /// Deliberately narrow: only slots the apworld lists as required for this
-    /// mission, and only once the game itself says the mission is won. It never
-    /// invents a check for an optional objective, which is why it reads the
-    /// required table rather than the `enabled` flag - Farsite reports Reclaim
-    /// enabled too, and has no Reclaim check at all.
+    /// mission, never one it lists as optional, and only once the game itself
+    /// says the mission is won. It reads that table rather than the `enabled`
+    /// flag, which does not say whether an objective is required and is not
+    /// reliable either (proven: farsite-collect-slot-reads-disabled
+    /// (docs/proven-requirements.json)). On a SPAN map the table holds only what
+    /// the game itself flags required (Chanson's Custom), so a win there sends no
+    /// other objective; each is sent as it is completed.
     ///
     /// Logged as INFERRED, because this is a safety net over a query that
     /// should have worked: if these lines appear, the direct path missed.</summary>
@@ -437,12 +419,8 @@ public sealed class LocationWatcher
                 continue;   // the direct path already sent it
 
             // COUNTED objectives (nullify, totems, collect) are one location per
-            // INSTANCE - "Home - Nullify 1", not "Home - Nullify". This used to
-            // build the single-check name for every objective, so IsLocation
-            // rejected it and the loop skipped on: the safety net existed but
-            // could only ever fire for Reclaim and Custom, the two that are
-            // genuinely single checks. Winning the mission means every REQUIRED
-            // objective is done, so every instance of one is owed.
+            // INSTANCE ("Home - Nullify 1"); winning owes every instance of a
+            // required one.
             var owed = MissionRules.IsCounted(i)
                 ? MissionRules.LocationsForObjective(state, _mission, i)
                 : new System.Collections.Generic.List<string>
@@ -465,14 +443,9 @@ public sealed class LocationWatcher
 
     private bool[]? _queryFailed;
 
-    /// <summary>What every objective slot reports the moment the mission is
-    /// won, next to whether its check actually went out.
-    ///
-    /// Farsite was beaten in full and its Custom check never arrived, which
-    /// leaves several indistinguishable causes: the slot may be outside
-    /// missionObjectives, its completion query may return false or throw, or
-    /// the location may not belong to this slot. One line at the moment of
-    /// victory separates them, and costs nothing on a normal run.</summary>
+    /// <summary>One log line per objective slot at the moment of victory -
+    /// completion, count, enabled, and whether its locations were sent - so a
+    /// missing check can be traced from LogOutput.log.</summary>
     private void DumpObjectiveSlots(World world)
     {
         try
@@ -493,10 +466,7 @@ public sealed class LocationWatcher
                 try { en = slots[i].enabled; } catch { }
                 string kind = i < MissionRules.ObjectiveTypes.Length
                     ? MissionRules.ObjectiveTypes[i] : "?";
-                // Counted objectives are one location per INSTANCE. Asking
-                // AllLocations for the single-check name reported isLocation=False
-                // for every nullify, totem and collect objective in the game -
-                // a diagnostic that lied in exactly the case it exists to explain.
+                // Counted objectives are one location per INSTANCE.
                 var locs = i < MissionRules.ObjectiveTypes.Length
                     ? (MissionRules.IsCounted(i)
                         ? MissionRules.LocationsForObjective(state, _mission, i)
@@ -526,10 +496,8 @@ public sealed class LocationWatcher
         try { done = world.IsMissionObjectiveComplete(index); }
         catch (Exception e)
         {
-            // This used to be a bare catch, which made a throwing query
-            // indistinguishable from an objective that is merely not finished -
-            // the check would simply never send, with nothing in the log.
-            // Logged once per objective per mission so it cannot spam.
+            // Log a throwing query once per objective per mission, so it is not
+            // mistaken for an objective that is merely not finished.
             if (_queryFailed != null && !_queryFailed[index])
             {
                 _queryFailed[index] = true;
@@ -555,13 +523,10 @@ public sealed class LocationWatcher
 
     private static int ResolveMission(GameSpace gs)
     {
-        // gs.specifier is the live current-mission id, reliable on both the boot
-        // and resume-from-save paths. "storyN" for a campaign mission and the map
-        // guid for a SPAN Experiment - MissionRules knows both, which is what
-        // makes a swapped-in SPAN map send its checks at all. It used to
-        // recognise only storyN and returned 0 for everything else, and a mission
-        // of 0 makes Tick return immediately: the map played perfectly and sent
-        // nothing.
+        // gs.specifier is the live current-mission id on both the boot and
+        // resume-from-save paths: "storyN" for a campaign mission, the map guid
+        // for a SPAN Experiment. MissionRules parses both; 0 (unknown) makes
+        // Tick send nothing.
         try
         {
             if (MissionRules.TryParseSpecifier(gs.specifier, out var n))
@@ -576,15 +541,11 @@ public sealed class LocationWatcher
 
 /// <summary>
 /// A totem finished, so look for new checks now rather than waiting for the
-/// safety poll.
+/// safety poll. Patched on the property SETTER because there is no event.
 ///
-/// Patching the property SETTER is deliberate: there is no event, and polling
-/// gs.totems every frame was walking a set of up to eight units sixty times a
-/// second to notice something that happens a handful of times per mission.
-///
-/// If this patch fails to apply - property setters can be inlined under IL2CPP -
-/// nothing breaks: LocationWatcher's once-a-second poll still finds it, and
-/// Plugin.TryPatch logs the failure.
+/// If this patch fails to apply (Plugin.TryPatch logs it) or applies but never
+/// fires (IL2CPP may never call the setter), nothing breaks: LocationWatcher's
+/// once-a-second poll still finds the totem.
 /// </summary>
 [HarmonyPatch(typeof(Totem), nameof(Totem.totemComplete), MethodType.Setter)]
 public static class TotemCompletePatch
@@ -598,20 +559,10 @@ public static class TotemCompletePatch
 }
 
 /// <summary>
-/// A collected info cache is destroyed, so look for new checks now.
-///
-/// The hook was originally InfoCache.Retrieved, which was WRONG and was caught
-/// only by a real pickup: after a human collected the cache in story2,
-/// cachePokes was still 0 while mustCollect had gone 1 -> 0 and the Collect
-/// objective read DONE. Retrieved is never called on the pickup path at all -
-/// it sets the cache's own `retrieved` flag and nothing else, and the collected
-/// unit is simply gone from gs.units. Every cache check up to that point was
-/// being delivered by the once-a-second safety poll, which is exactly the
-/// silent failure the debug plugin's poke counters ("perf") exist to expose.
-///
-/// DestroyUnit is what the pickup actually does. It also fires if a cache dies
-/// some other way, which is harmless: the postfix only asks for a rescan, and
-/// SendCounted decides whether anything is owed.
+/// A collected info cache is destroyed, so look for new checks now. A pickup
+/// calls DestroyUnit, not Retrieved (proven: cache-pickup-is-destroyunit
+/// (docs/proven-requirements.json)). Any other cache death only triggers a
+/// rescan; SendCaches decides whether anything is owed.
 ///
 /// If this patch fails to apply the poll still finds it, a second late.
 /// </summary>

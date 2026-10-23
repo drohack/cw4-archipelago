@@ -11,27 +11,21 @@ namespace CW4Archipelago.Core;
 ///     Progressive ERN Efficiency Rate: Fire Rate    the efficiency FILLS faster
 ///     Progressive ERN Efficiency Cap:  Fire Rate    the efficiency CEILING is higher
 ///
-/// Neither is progressive and neither depends on the other. Both do nothing at
-/// all until the player owns a portal and docks an ERN, which is deliberate: the
-/// gate is the game's own, so the items need no logic entry and can be pure
-/// filler.
+/// Neither is a progression item and neither depends on the other. Both do
+/// nothing at all until the player owns a portal and docks an ERN, which is
+/// deliberate: the gate is the game's own, so the items need no logic entry and
+/// can be pure filler.
 ///
 /// WHY THE CAP LIVES HERE and not at the call site: a copy past the configured
 /// count does nothing, so every caller clamps the same way. The apworld
-/// generates exactly ern_upgrade_copies of each, so in a generated seed the
+/// generates at most ern_upgrade_copies of each, so in a generated seed the
 /// clamp only matters for a copy that arrives some other way (start_inventory,
 /// /send).
-///
-/// Pure C#, no Unity, so it is unit tested.
 /// </summary>
 public static class ErnUpgradeRules
 {
-    /// <summary>The six upgrades, in the game's own index order.
-    ///
-    /// The order matters: it is asserted against ERNInterface's static
-    /// UPGRADE_* constants at runtime rather than trusted, because a game update
-    /// that reorders them would otherwise silently apply Fire Rate items to
-    /// Move Speed.</summary>
+    /// <summary>The six upgrades, in ERNInterface's UPGRADE_* index order
+    /// (checked at runtime by ErnUpgrades.CheckIndexOrder).</summary>
     public static readonly string[] UpgradeNames =
     {
         "Energy Production",
@@ -45,67 +39,23 @@ public static class ErnUpgradeRules
     public const string RatePrefix = "Progressive ERN Efficiency Rate: ";
     public const string CapPrefix = "Progressive ERN Efficiency Cap: ";
 
-    /// <summary>The DEFAULT number of copies that reaches a maximum, used when
-    /// the slot data does not say - which means a seed generated before
-    /// SlotData.ErnUpgradeCopies existed.
-    ///
-    /// It is no longer a hard ceiling. The copy count is the player's option
-    /// and behaves like EnergyStorageCopies: the per-copy step is the maximum
-    /// divided by the count, so the last copy always lands exactly on the
-    /// maximum however many there are, and no copy is ever a no-op.
-    ///
-    /// It used to be the divisor outright, which made the count control POWER
-    /// rather than granularity - lowering the pool to 2 copies capped
-    /// efficiency at 150 percent instead of 200, and rate at 250 instead of
-    /// 400. That asymmetry with the energy knob was not intended.</summary>
+    /// <summary>Copy count the convenience overloads assume when state.Hints is
+    /// null, which SlotState's own initializer prevents in practice. A seed
+    /// without the ern_upgrade_copies key gets SlotData.ErnUpgradeCopies'
+    /// default, the same 4. Not the option default (apworld/cw4/options.py
+    /// ErnUpgradeCopies).</summary>
     public const int MaxCopies = 4;
 
-    /// <summary>Index of Build Speed, the one upgrade that needs its own
-    /// ceiling. Asserted against the game's constants at runtime by
-    /// ErnUpgrades.CheckIndexOrder.</summary>
+    /// <summary>Index of Build Speed in UpgradeNames, the one upgrade with its
+    /// own ceiling. Pinned to the name table by
+    /// ErnUpgradeRulesTests.BuildSpeedIndexMatchesTheNameTable.</summary>
     public const int BuildSpeedIndex = 2;
 
-    /// <summary>The ceiling one upgrade may reach, from the player's configured
-    /// percents.
-    ///
-    /// Almost every upgrade responds linearly to efficiency, so the same value
-    /// serves them all. BUILD SPEED DOES NOT - see
-    /// SlotData.ErnCapMaxBuildSpeedPercent - so it takes its own.</summary>
-    /// <remarks>The ceiling each upgrade is allowed to reach, BY INDEX.
-    ///
-    /// Almost every upgrade responds linearly to efficiency, so a 2.0 ceiling
-    /// delivers about twice the effect and the number a player reads (200
-    /// percent) matches what they get. Measured: Fire Range 9/11/13 cells,
-    /// Energy Production +31.25 percent per 100 percent.
-    ///
-    /// BUILD SPEED DOES NOT. The game shortens build TIME roughly linearly in
-    /// efficiency - measured 363 / 186 / 33 ticks at 0 / 100 / 200 percent,
-    /// which fits time = base * (1 - 0.4545 * eff) and would reach zero at
-    /// about eff 2.2. So feeding it 2.0 makes construction near instant (11x
-    /// base), wildly out of line with the +62.5 percent that four copies of
-    /// Energy Production buy.
-    ///
-    /// The designer's target is "double the 100 percent rate" - 93 ticks rather
-    /// than 33 - so Build Speed gets a lower ceiling. The value is MEASURED,
-    /// not derived from the fit above, and the fit is exactly why: it predicted
-    /// 1.64 for 93 ticks, and 1.7 really lands on 54.
-    ///
-    /// Swept in-game, every level twice, one session. The harness was one-shot
-    /// and has been retired; docs/ern-upgrade-measurements.md is the record:
-    ///
-    ///     eff 1.0 -> 186 ticks      the 100 percent reference
-    ///     eff 1.4 ->  99
-    ///     eff 1.5 ->  99            &lt;- chosen
-    ///     eff 1.6 ->  78
-    ///     eff 1.7 ->  54
-    ///     eff 1.8 ->  33
-    ///     eff 2.0 ->  33            the curve floors out here
-    ///
-    /// The game QUANTIZES build time, so 93 is not attainable: the choice is 99
-    /// (1.88x the 100 percent rate) or 78 (2.38x). 99 is nearest the target and
-    /// errs on the conservative side. 1.5 also gives a clean +12.5 percent per
-    /// copy, and sits on the 1.4-1.5 plateau so it is not sensitive to small
-    /// changes.</remarks>
+    /// <summary>The efficiency ceiling for one upgrade: buildSpeedMaxPercent for
+    /// Build Speed, capMaxPercent for the rest, never below 1.0. Build Speed has
+    /// its own because its build-time curve is steep and quantized - see
+    /// docs/ern-upgrade-measurements.md "Results".
+    /// proven: ern-build-speed-ceiling (docs/proven-requirements.json)</summary>
     public static float CeilingFor(int index, int capMaxPercent, int buildSpeedMaxPercent)
     {
         if (!IsValidIndex(index)) return 1f;
@@ -121,14 +71,9 @@ public static class ErnUpgradeRules
     /// <summary>How much faster this upgrade's efficiency fills. 1.0 means the
     /// game's own rate, 4.0 is four times as fast.
     ///
-    /// The default maximum (ern_rate_max 400 percent) is higher than the cap's
-    /// 200 on purpose, and safe to be: the rate only changes how long you WAIT
-    /// for an upgrade, never how strong it gets, so a generous value shortens
-    /// dead time without touching balance.
-    ///
     /// Step derived from the maximum, like the cap, so the LAST copy lands
-    /// exactly on 4.0 and no copy is ever a no-op - 1.75, 2.5, 3.25, 4.0 at
-    /// four copies, 2.5 and 4.0 at two.</summary>
+    /// exactly on it and no copy is ever a no-op - at a 400 percent maximum,
+    /// 1.75, 2.5, 3.25, 4.0 at four copies, 2.5 and 4.0 at two.</summary>
     public static float RateMultiplier(SlotState state, int index,
                                        int rateMaxPercent, int copiesForMax)
     {

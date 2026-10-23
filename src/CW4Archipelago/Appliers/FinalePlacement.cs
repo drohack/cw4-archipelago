@@ -8,33 +8,21 @@ namespace CW4Archipelago.Appliers;
 /// Brings the stranded planet - the twentieth slot of the spiral, "Ever After"
 /// in vanilla - onto the visible part of the Farsite level select.
 ///
-/// Everything here is about the SLOT, not about which mission is showing on it.
-/// The twentieth position is parked off the map by the shipped level select, and
-/// it stays parked whatever SpiralRoster has since pointed it at.
+/// Vanilla parks that slot far off the spiral with no line drawn to it, so a
+/// player never finds it; under Archipelago it holds a mission with checks.
+/// proven: ever-after-parked-off-map (docs/proven-requirements.json); see
+/// docs/research-findings.md, "Ever After (story20) is parked off the galaxy
+/// map".
 ///
-/// Vanilla parks it at local (40, 0, -80) while all twenty other missions sit
-/// inside roughly a 20x16 box - about 82 units of empty starfield away, with the
-/// line from Founders running off-screen with it. Nothing is broken: it is
-/// active, unlocked and renders correctly once the camera gets there. It is just
-/// undiscoverable, and a player who has never seen it has no reason to drag in
-/// that direction. In vanilla that hardly matters, because the story hands off
-/// to it after the Founders cutscene. Under Archipelago it matters a great deal,
-/// because beating it IS the goal.
+/// So move it onto the map and draw the connection. It hangs off the anchor
+/// (slot 18, Wallis in vanilla) rather than Founders, and to the anchor's
+/// RIGHT, because Founders is the finale and the designer asked for a side
+/// branch (docs/design/mission-requirements-worksheet.md, mission 20 notes).
 ///
-/// So move it onto the map and draw the connection. It hangs off Wallis rather
-/// than Founders, and to Wallis's RIGHT, because Ever After is no longer the
-/// finale - Founders is - and the worksheet asks for it as a side branch:
-/// "Probably don't have this connected to the final level 19, have it connected
-/// to level 18 as a new branch and it can be to the right of Wallis instead of
-/// underneath it."
-///
-/// All cosmetic - a transform write and one line object on a menu screen. It
-/// changes no unlock, no objective and no mission content; clicking the planet
-/// launches the mission on that slot exactly as before.
-///
-/// See docs/research-findings.md, "Ever After (story20) is parked off the galaxy
-/// map", for the measurements this is based on and how to re-derive them
-/// (CW4DevTools: story:open, planets:dump, span:goto story20).
+/// A transform write and one line object on a menu screen, plus hiding the
+/// tutorial planet (HideTutorial, story0). None of it changes an unlock, an
+/// objective or mission content; clicking the moved planet launches the mission
+/// on that slot exactly as before.
 /// </summary>
 public sealed class FinalePlacement
 {
@@ -52,13 +40,11 @@ public sealed class FinalePlacement
     /// <summary>How far off the cluster a planet must be before we treat it as
     /// stranded. The campaign spans about 20 units, so anything beyond this is
     /// unambiguous - and the test means a patched or modded map that already
-    /// places story20 sensibly is left alone.</summary>
+    /// places slot 20 near the spiral is left alone.</summary>
     private const float StrandedDistance = 30f;
 
-    /// <summary>Directions sampled around WALLIS - the anchor above - when
-    /// choosing the new spot. (An earlier version of this comment said Founders,
-    /// which is the goal mission, not the anchor.)
-    /// Fixed count and fixed starting angle, so the placement is deterministic:
+    /// <summary>Directions sampled around the anchor (slot 18) when choosing the
+    /// new spot. Fixed count and fixed starting angle, so the placement is deterministic:
     /// the planet must not wander between launches.</summary>
     private const int Samples = 24;
 
@@ -78,12 +64,8 @@ public sealed class FinalePlacement
         if (planets == null || planets.Length == 0)
             return;
 
-        // BY SLOT, NOT BY GUID. This is a geometry fix - the planet in the last
-        // position of the spiral is parked off the map, whatever mission is
-        // showing on it - and SpiralRoster may have rewritten every guid on the
-        // map before this runs. Asking for "story20" after a retarget finds
-        // either nothing or, worse, whichever slot happens to hold Ever After in
-        // a mixed seed, and moves the wrong planet.
+        // By slot, not by guid: SpiralRoster may already have rewritten every
+        // guid on the map (see Stranded).
         SpanNetworkPlanet? finale = null;
         SpanNetworkPlanet? anchor = null;
         var others = new List<SpanNetworkPlanet>();
@@ -155,13 +137,11 @@ public sealed class FinalePlacement
 
     /// <summary>Give the anchor a line to the moved planet.
     ///
-    /// Vanilla draws no line for this link at all: the map has 19 line objects
-    /// for 20 connections, and none of them is the ~82-unit one that Founders ->
-    /// story20 would need. (SpanNetworkPlanet.lines is also empty on every
-    /// planet - the real line objects live as children of each planet's
-    /// lineContainer, drawn in LOCAL space from the origin to the neighbour's
-    /// offset.) So the line has to be created, not just re-pointed, or the moved
-    /// planet would sit on the map with no link drawn to it.
+    /// Vanilla draws no line for this link, so one is created under the
+    /// anchor's lineContainer, in LOCAL space from the origin to the
+    /// neighbour's offset (SpanNetworkPlanet.lines is empty; the real lines
+    /// are lineContainer children). See docs/research-findings.md, "Ever After
+    /// (story20) is parked off the galaxy map".
     /// </summary>
     private static void LinkAnchorTo(SpanNetworkPlanet anchor, SpanNetworkPlanet finale)
     {
@@ -175,12 +155,9 @@ public sealed class FinalePlacement
             // Local offset, matching how every other line is built.
             var offset = Flat(finale.transform.localPosition - anchor.transform.localPosition);
 
-            // ALWAYS add a line; never re-point one that is already there.
-            // Wallis already has a line to Founders, and an earlier version of
-            // this method moved that line's far end instead of adding a second -
-            // which silently disconnected Founders from the chain. Wallis has to
-            // point at BOTH. _placed keeps this from running twice per visit to the map,
-            // so there is no risk of stacking duplicates.
+            // ALWAYS add a line; never re-point one that is already there:
+            // the anchor must keep its line to slot 19 and point at BOTH. _placed
+            // keeps this from running twice per visit, so lines do not stack.
             GameObject prefab;
             try { prefab = anchor.linePrefab; } catch { return; }
             if (prefab == null)
@@ -261,7 +238,7 @@ public sealed class FinalePlacement
     ///
     /// Only the right-hand half of the circle is considered: local +x is screen
     /// right (measured against the live map), and the branch is asked to sit to
-    /// the right of Wallis rather than wherever happens to be emptiest.</summary>
+    /// the right of the anchor rather than wherever happens to be emptiest.</summary>
     private static Vector3 FreestSpotAround(Vector3 anchor, float radius, List<SpanNetworkPlanet> others)
     {
         var best = anchor + new Vector3(radius, 0f, 0f);

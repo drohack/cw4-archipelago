@@ -8,11 +8,9 @@ REMOVED is worse: Archipelago logs a warning, ignores the line and generates
 anyway, so the player's setting silently does nothing. So it is pinned to
 CW4Options here, in both directions.
 
-It replaced the template Archipelago generates from the option docstrings
-(2026-10-06, droha: "there's way too much info in the comments"). The same
-arrangement as alttl-archipelago, whose player.yaml this follows. It lives in
-the package so this test can find it, and .apignore keeps it out of the built
-.apworld.
+It replaces the template Archipelago generates from the option docstrings,
+following alttl-archipelago's player.yaml. It lives in the package so this test
+can find it, and .apignore keeps it out of the built .apworld.
 """
 import json
 import pathlib
@@ -96,9 +94,7 @@ class TestPlayerYaml(unittest.TestCase):
         the options page and the official template are built from. It puts the
         options no group claims - progression_balancing and accessibility - in
         a "Game Options" group FIRST, then ours in option_groups order, then
-        its "Item & Location Options", which this file leaves out. The first
-        version of this file put the two Archipelago options at the bottom and
-        a test checking only our groups let it through; droha caught it.
+        its "Item & Location Options", which this file leaves out.
         """
         from Options import get_option_groups
         from .. import CW4World

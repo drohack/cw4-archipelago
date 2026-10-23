@@ -7,10 +7,11 @@ namespace CW4Archipelago.Core;
 /// The trap items and the effect each one names.
 ///
 /// Every effect is TEMPORARY and RECOVERABLE by design - a trap may sting, but
-/// nothing here may make a mission unwinnable. That rule is why terrain
-/// deformation was dropped during the feasibility spike: it is permanent.
+/// nothing here may make a mission unwinnable (so nothing permanent, such as
+/// terrain deformation).
 ///
-/// Pure C#, so the names stay in step with the apworld under test.
+/// Kept in step with the apworld's items.POOL_TRAP_ITEMS by
+/// tools/audit/audit.py, which reads the const declarations below.
 ///
 /// Only the traps the apworld GENERATES are here (items.POOL_TRAP_ITEMS).
 /// Emitter Overdrive Trap keeps its item id in the apworld, because ids are

@@ -2,7 +2,7 @@
 
 ## What to download
 
-Three files, and every step below says which one it needs.
+Four files, and every step below says which one it needs.
 
 | file | where |
 |---|---|
@@ -41,7 +41,8 @@ After unzipping, the game folder contains `winhttp.dll`,
 
 ## Step 2: First launch
 
-Start the game and wait until the main menu appears, then quit.
+Start the game - from the Steam library or by running `CW4.exe`, either loads
+BepInEx - and wait until the main menu appears, then quit.
 
 The first launch takes noticeably longer than usual (up to a few minutes):
 BepInEx is generating interop assemblies for the game. This happens once.
@@ -54,8 +55,9 @@ into the same game folder. It adds `BepInEx/plugins/CW4Archipelago/` with the mo
 libraries.
 
 Launch the game. The main menu now shows the Archipelago connection panel;
-menus not relevant to the randomizer (Chronom, Mark V, Colonies, editor) are
-hidden while the mod is active.
+menus not relevant to the randomizer (Chronom, Mark V, Colonies, editor, and
+SPAN Experiments unless ShowSpan is on - see "Configuration") are hidden while
+the mod is active.
 
 ## Step 4: Archipelago host setup
 
@@ -87,26 +89,29 @@ To check the world loaded, the generator prints a line per game; look for
 Every option has a default, so a yaml that names none of them generates a
 sensible seed. All 21 are listed below, followed by the four removed in 0.2.2.
 The yaml shipped with the release lists all 21, each with a short description,
-in the same order as the options page on the Archipelago website.
+grouped and ordered as in the template Archipelago generates from the world's
+option groups. The Options Creator in the Archipelago Launcher shows each
+option's full description.
 
 **The ones most worth setting:**
 
 | Option | Default | Range | What it does |
 |---|---|---|---|
-| `missions_for_finale` | 12 | 0 to 19 | How many other missions must be completable before the finale can be won. 0 disables the gate |
-| `logic_difficulty` | standard | standard, casual, easy | `standard` assumes only what is needed to WIN. `casual` also assumes a sniper or missile launcher from We Were Never Alone (mission 6) onward, so anti-air arrives earlier. `easy` is casual until The Experiment (mission 13), the first real spike in difficulty, and from there assumes both a sniper and a missile launcher and both a cannon and a mortar |
-| `starter_missions` | 2 | 2 to 6 | How many missions start unlocked, drawn from those whose cache needs no weapon. The minimum was 1 until 2026-09-03: one starter is a one-location opening, and about one seed in 400 failed to generate from it, so the floor is now 2 |
-| `span_missions` | off | on, off | **Experimental.** Mixes the game's 26 SPAN Experiment maps in with the campaign, so the 19 missions behind the goal are drawn from all 45. The level select still holds 20 planets and the goal is still Founders. Their requirements were derived from the game data rather than played, so the logic over-requires: expect a seed harder than it needs to be rather than one that cannot be finished |
-| `early_weapon` | random | mortar, cannon, random | Which of Cannon and Mortar is guaranteed to arrive first: it is placed in one of the checks you can reach with nothing. `mortar` is the slower opening, `cannon` the brisk one. Two exceptions. In a multiworld with other games, if only one check is reachable at the start (about 1 seed in 10 with SPAN on at 2 starters), the mission unlock gets it and the weapon is not guaranteed first. And when every player is Creeper World 4 and the opening is narrow (casual or easy logic at 2 starters, or that same SPAN draw), the world places the opening itself: the chosen weapon still arrives before the other one in all but about 1 seed in 2,000 on casual, and 1 in 150 on easy. It does not affect when the OTHER weapon arrives. Before v0.2.1 this was ignored on seeds where every player was Creeper World 4 |
+| `missions_for_finale` | 12 | 0 to 19 | How many other missions you must beat before the finale, Founders, can be won. 0 disables the gate |
+| `logic_difficulty` | standard | standard, casual, easy | `standard` assumes only what is needed to WIN. `casual` also assumes a sniper or missile launcher from We Were Never Alone (mission 6) onward, so anti-air arrives earlier. `easy` is casual until The Experiment (mission 13), where the campaign starts to get harder, and from there assumes both a sniper and a missile launcher and both a cannon and a mortar |
+| `starter_missions` | 2 | 2 to 6 | How many missions start unlocked, drawn from those whose cache needs no item at all (with `span_missions` on, one of them may instead be the SPAN map Far York Farm). The minimum was 1 until 2026-09-03: one starter is a one-location opening, and about one seed in 400 failed to generate from it, so the floor is now 2 |
+| `span_missions` | off | on, off | **Experimental.** Mixes the game's 26 SPAN Experiment maps in with the campaign, so the 19 missions behind the goal are drawn from all 45. The level select still holds 20 planets and the goal is still Founders. Their requirements were derived from the game data rather than played, and no one has finished a seed with them yet, so a SPAN mission may need more than its logic says. A SPAN map is beaten by completing any one of its objectives in full (on Chanson, the game also marks its Custom objective required) |
+| `early_weapon` | random | mortar, cannon, random | Which of Cannon and Mortar you usually get first: it is placed in one of the checks you can reach with nothing. `mortar` is the slower opening, `cannon` the brisk one. Two exceptions. In a multiworld with other games, if only one check is reachable at the start (about 1 seed in 10 with SPAN on at 2 starters), the mission unlock gets it and the weapon may not come first. And when every player is Creeper World 4 and the opening is narrow (casual or easy logic at 2 starters, or that same SPAN draw), the world places the opening itself: the chosen weapon still arrives before the other one in 99.9 percent of seeds on casual, and 99.3 to 99.7 percent on easy. It barely changes when the OTHER weapon arrives - about two thirds of the way in either way (docs/randomizer-design.md "Which weapon opens the seed"). Before v0.2.1 this was ignored on seeds where every player was Creeper World 4 |
 | `trap_percentage` | 50 | 0 to 100 | Share of the filler slots - those left after every unlock, unit, ERN and upgrade item is placed - that are traps. **50 is a lot in a solo game** - lower it if they grate. 0 removes them |
 | `progressive_erns` | 4 | 0 to 40 | How many Progressive ERN items go in the pool. ERNs are never required, so this is purely pool budget |
 
-**ERN port upgrades.** Percentages are whole percents. The defaults are
-measured values, not guesses - see `docs/ern-upgrade-measurements.md`.
+**ERN port upgrades.** Percentages are whole percents. What the upgrades do
+at these settings was measured in game, not guessed - see
+`docs/ern-upgrade-measurements.md`.
 
 | Option | Default | Range | What it does |
 |---|---|---|---|
-| `ern_upgrade_copies` | 2 | 0 to 4 | Copies of each of the twelve ERN port upgrade items (a Rate and a Cap for each of six upgrades), so the default puts 24 in the pool. 4 is the ceiling, not a preference: at 4 copies the fourth is the one that lands on the maximum. The default is 2 because 45 percent of these were arriving before the ERN Portal that makes them work |
+| `ern_upgrade_copies` | 2 | 0 to 4 | Copies of each of the twelve ERN port upgrade items (a Rate and a Cap for each of six upgrades), so the default puts 24 in the pool. Whatever the count, the last copy lands exactly on the maximum. The default is 2 because 45 percent of these were arriving before the ERN Portal that makes them work |
 | `ern_rate_max` | 400 | 100 to 800 | What a full set of Rate copies is worth as a percent of the game's own fill speed. 400 turns 3600 ticks to full efficiency into 900 |
 | `ern_cap_max` | 200 | 100 to 400 | How far a full set of Cap copies raises an upgrade's ceiling. 200 is double the game's own |
 | `ern_cap_max_build_speed` | 150 | 100 to 400 | The Cap maximum for BUILD SPEED only, which needs its own value because the game shortens build time steeply and non-linearly |
@@ -119,7 +124,7 @@ divided by the count.
 |---|---|---|---|
 | `energy_storage_max` | 200 | 0 to 900 | How much the rift lab's energy STORE grows at full stack. The lab's own store is about 100, so 900 is roughly 1000 total |
 | `energy_storage_copies` | 20 | 0 to 36 | Progressive Energy Storage items in the pool. 200 over 20 is 10 each |
-| `base_generation_max` | 10 | 0 to 100 | Energy per second the rift lab GENERATES at full stack - income, not store. CW4's own production is about 3 to 4/sec, so 10 roughly triples the economy |
+| `base_generation_max` | 10 | 0 to 100 | Extra energy per second the rift lab GENERATES at full stack - income, not store. The game's own production was measured at about 1/sec with the HUD showing GEN 1, so 10 is a large boost |
 | `base_generation_copies` | 20 | 0 to 36 | Progressive Base Generation items in the pool. 10 over 20 is 0.5 each |
 
 **Trap weights.** Six options, `0 to 100`, all defaulting to 100, setting the
@@ -146,11 +151,13 @@ only on the main menu; the level-select screen shows a small connection line.
 ## Configuration
 
 Settings live in `BepInEx/config/com.droha.cw4archipelago.cfg` (created on
-first launch) and are also editable from the in-game panel:
+first launch):
 
 - `[Connection]` Host, Port, Slot, Password, AutoConnect - connection details;
-  AutoConnect joins automatically at the main menu.
-- `[Missions]` ShowSpan - show the SPAN Experiments button (off by default;
+  AutoConnect joins automatically at the main menu. All five are also editable
+  from the in-game panel.
+- `[Missions]` ShowSpan - show the SPAN Experiments button (off by default, and
+  set only in the file;
   every mission in a seed is on the Farsite level select, including SPAN maps
   that `span_missions` mixes in).
 
@@ -164,8 +171,8 @@ Your received items and checked locations are cached per slot under
 
 - **The game starts but there is no Archipelago panel, and the BepInEx console
   flashed up and closed.** The mod is loading into a process the game then
-  throws away. Add `steam_appid.txt` containing `848480` next to `CW4.exe` and
-  launch the exe directly rather than from Steam; see Troubleshooting for why.
+  throws away. Add `steam_appid.txt` containing `848480` next to `CW4.exe`; see
+  Troubleshooting for why.
   Nothing is corrupt, and reinstalling BepInEx or the game does not help: a
   clean BepInEx reinstall reproduced it exactly.
 - **The connection drops mid-game.** You keep playing. Checks you make are
@@ -217,9 +224,8 @@ comes up, you are watching this happen.
 `steam_appid.txt` tells Steamworks the app id up front, so it does not restart
 and the game stays in the process that has the mod.
 
-**Launch by running `CW4.exe` directly** - a desktop shortcut to it is fine.
-Launching from the Steam library does not load BepInEx at all, even with
-`steam_appid.txt` in place, and that is not fully understood.
+Launching from the Steam library loads BepInEx as well, so either way of
+starting the game works.
 
 Nothing is corrupt, and **reinstalling BepInEx or the game does not help** - a
 clean BepInEx reinstall reproduced it exactly.
@@ -229,9 +235,7 @@ clean BepInEx reinstall reproduced it exactly.
 - **Game starts but no panel / nothing changed**: check
   `BepInEx/LogOutput.log` in the game folder for a line containing
   `CW4 Archipelago ... loading`.
-  - File missing entirely: BepInEx is not installed (step 1), or the game was
-    launched from Steam rather than by running the exe (see the console entry
-    above).
+  - File missing entirely: BepInEx is not installed (step 1).
   - File present and the line IS there, but no panel in game: the mod loaded
     into a process the game then replaced - add `steam_appid.txt`, as above.
     Confirm by watching the console: it should stay open for the whole session.
@@ -244,22 +248,26 @@ clean BepInEx reinstall reproduced it exactly.
 
 Delete from the game folder: `winhttp.dll`, `doorstop_config.ini`,
 `.doorstop_version`, `changelog.txt`, and the `BepInEx` and `dotnet`
-folders. The game is then fully vanilla; verify files via Steam if unsure.
+folders, plus `steam_appid.txt` if you added it while troubleshooting. The game
+is then fully vanilla; verify files via Steam if unsure.
 
 **Your Farsite saves need one extra step, because the mod moves them.** To keep
 one seed's saves from showing up in another, the mod treats
 `Documents/My Games/creeperworld4/saves/farsite` as a slot-specific folder: on
-connecting to a different slot it moves the current contents into
-`Documents/My Games/creeperworld4/archipelago/save-archive/<seed>-<slot>/` and restores
-that slot's set. Your original, pre-mod campaign saves are archived under the key
+connecting to a different slot it moves the current contents into the previous
+slot's folder,
+`Documents/My Games/creeperworld4/archipelago/save-archive/<seed>-<slot>/`, and
+restores the new slot's set from its own folder there. Your original, pre-mod campaign saves are archived under the key
 `vanilla`.
 
 So if you uninstall while an Archipelago slot is active, `saves/farsite` holds
 that slot's saves and your vanilla campaign is sitting in the archive. To get it
-back, move the contents of `archipelago/save-archive/vanilla/` into
-`saves/farsite/`. Nothing is ever deleted and every switch is reversible - but
-the archive folder is the only place to look for saves that seem to have
-vanished.
+back, first move that slot's saves out of `saves/farsite/` if you want to keep
+them, then move the contents of `archipelago/save-archive/vanilla/` into
+`saves/farsite/`. Saves are moved, not deleted - the only thing ever replaced
+is a file or mission folder of the same name already sitting where a save is
+being moved to (a replaced folder goes with every save in it) - so the archive
+folder is the place to look for saves that seem to have vanished.
 
-Campaign PROGRESS (`mcs.dat`) is genuinely untouched: the mod drives the mission
-map's display from Archipelago state instead of editing it.
+The mod never writes campaign PROGRESS (`mcs.dat`): it drives the mission map's
+display from Archipelago state instead of editing the file.

@@ -29,11 +29,7 @@ LOCATIONS = (sum(c for c, _, _ in L.INSTANCE_COUNTS.values())
 
 # The option DEFAULTS are read from the option classes; the pool ARITHMETIC
 # below is written independently, and that is the part this tool exists to
-# check. Hand-copying the numbers here was the older design and it is a trap:
-# changing ern_upgrade_copies from 4 to 2 and energy copies from 8 to 20 turned
-# this into "0/16 match, 16 mismatched", which reads like a generation bug
-# rather than a stale constant. Nothing is lost by sourcing them - a wrong
-# default still produces a pool this file's own sums must agree with.
+# check. Hand-copied defaults would go stale and read as a generation bug.
 _OPTION_DEFAULTS = {
     "starter_missions": O.StarterMissions,
     "progressive_erns": O.ProgressiveErns,
@@ -52,10 +48,7 @@ def derive(**o):
     starters = min(opt["starter_missions"], len(RO.STARTER_ELIGIBLE))
     unlocks = len(I.MISSION_UNLOCK_ITEMS) - starters
     # RETIRED names still live in UNIT_ITEMS - ids are positional, so a removed
-    # name would renumber every id after it - but they are never generated. The
-    # Greenar Refinery was retired on 2026-09-03 when the Factory took over
-    # unlocking it, and without this subtraction every configuration derived one
-    # real item too many and one filler too few.
+    # name would renumber every id after it - but they are never generated.
     retired = len([n for n in I.UNIT_ITEMS if n in I.RETIRED_ITEMS])
     real = (unlocks + len(I.UNIT_ITEMS) - retired + len(I.BONUS_UNIT_ITEMS)
             + opt["progressive_erns"])
@@ -64,7 +57,7 @@ def derive(**o):
     # remainder. Twelve names, capped copies each.
     erns = len(I.ERN_UPGRADE_ITEMS) * min(opt["ern_upgrade_copies"],
                                           I.ERN_UPGRADE_MAX_COPIES)
-    # The energy upgrades are a fixed block too now: their curves are capped, so
+    # The energy upgrades are a fixed block too: their curves are capped, so
     # the count that reaches the cap is the only count worth generating.
     energy_block = opt["energy_storage_copies"] + opt["base_generation_copies"]
     remaining = max(0, LOCATIONS - real - erns - energy_block)
@@ -90,8 +83,7 @@ CASES = [
     ("max energy upgrades", {"energy_storage_copies": 36, "base_generation_copies": 36}),
     ("one ern upgrade copy", {"ern_upgrade_copies": 1}),
     ("max erns", {"progressive_erns": 40}),
-    # Renamed with audit.py when the starter_missions floor became 2 on
-    # 2026-09-03; the labels must match or the cache lookup goes stale.
+    # Labels must match audit.py's MATRIX, or the cache lookup goes stale.
     ("minimum starters", {"starter_missions": 2}),
     ("five starters", {"starter_missions": 5}),
     ("finale open", {}),
@@ -120,8 +112,8 @@ for label, opts in CASES:
     d = derive(**opts)
     m = measured.get(label, {})
     m_traps = sum(v for k, v in m.items() if k in I.TRAP_ITEMS)
-    # "filler" is now the PADDING - the one-shot boon that absorbs the leftover
-    # slots. The energy upgrades moved into their own fixed block.
+    # "filler" is the PADDING - the one-shot boon that absorbs the leftover
+    # slots. The energy upgrades are their own fixed block.
     m_filler = sum(v for k, v in m.items() if k in set(I.BOON_ITEMS))
     m_energy = sum(v for k, v in m.items()
                    if k in (I.ENERGY_STORAGE_ITEM, I.BASE_GENERATION_ITEM))
@@ -129,10 +121,8 @@ for label, opts in CASES:
     m_total = sum(m.values())
 
     # STALE-CACHE GUARD. The measured side is read from a JSON file a previous
-    # audit.py run wrote, and comparing today's formula against last week's
-    # generation is a false pass waiting to happen - it already happened once,
-    # reporting 12/12 match on the very run where 48 new items had appeared and
-    # the arithmetic had not been updated for them.
+    # audit.py run wrote; refuse to compare against one that predates the ERN
+    # upgrade block.
     if d["erns"] > 0 and m_erns == 0:
         print(f"{label:<26}{'':>7}{'':>8}{'':>7}   {'STALE CACHE':>18}   "
               "rerun audit.py", flush=True)

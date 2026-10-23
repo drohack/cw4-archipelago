@@ -21,13 +21,9 @@ public static class DevOverlay
     private static TextMeshProUGUI? _text;
     private static string _last = "";
 
-    /// <summary>How many times the strip has actually been rewritten, and what it
-    /// last said. Reported by "overlay:dump".
-    ///
-    /// The strip is now redrawn from an event rather than a per-frame signature,
-    /// and the failure mode of that change is silent: no event, no redraw, a
-    /// strip that quietly lies about which cheats are on. A counter makes it
-    /// testable.</summary>
+    /// <summary>How many times the strip has been rewritten, and what it last
+    /// said. Reported by "overlay:dump", so a test can catch a missed redraw
+    /// (the strip is event-driven, and a lost event fails silently).</summary>
     public static int Redraws { get; private set; }
     public static string LastText => _last;
 
@@ -54,15 +50,7 @@ public static class DevOverlay
             }
             if (_text == null) return;
 
-            // Nothing to do unless a setting changed. DevConfig subscribes this
-            // to the config file's SettingChanged event, which covers both the
-            // hotkeys (they write config values) and hand edits to the .cfg
-            // while the game runs.
-            //
-            // This replaced a hand-written signature of the displayed values.
-            // That was cheap, but it had to be updated by hand whenever a
-            // displayed option was added - and forgetting would silently stop the
-            // strip updating. An event cannot drift out of step that way.
+            // Nothing to do unless a setting changed (see Invalidate).
             if (!_dirty) return;
             _dirty = false;
 
@@ -82,14 +70,8 @@ public static class DevOverlay
     }
 
     /// <summary>Every option, always listed, each with the key that toggles it
-    /// and coloured by state: green = on, grey = off.
-    ///
-    /// Two earlier attempts were worse and are worth recording. A full vertical
-    /// list at top-left covered the GEN/USE/STORE readout and the build buttons.
-    /// Replacing it with "only the active cheats plus F5-F10" fixed the overlap
-    /// but was unreadable: you could not tell which key drove which option, what
-    /// the other options even were, or whether something was off versus absent.
-    /// Legibility and staying out of the HUD are both required, not a trade.</summary>
+    /// and coloured by state: green = on, grey = off. Layout rationale:
+    /// docs/developing.md "CW4 Dev Tools (separate plugin)".</summary>
     private static string Compose()
     {
         // Prefix every key with the modifier, so the strip shows what to actually
@@ -133,23 +115,16 @@ public static class DevOverlay
         });
     }
 
-    /// <summary>Size the black background to the text it contains.
-    ///
-    /// The panel used to be a fixed 780x78, which was measured against the
-    /// longest row - so every shorter row trailed a wide band of empty black
-    /// that covered map for no reason. Ask TMP what the text actually needs
-    /// instead: the strip then hugs its content and shrinks when rows do.</summary>
+    /// <summary>Size the black background to the text it contains, so it
+    /// covers no more map than the rows need.</summary>
     private static void FitPanel()
     {
         if (_panel == null || _text == null) return;
         try
         {
-            // GetPreferredValues, not the preferredWidth/preferredHeight
-            // properties: those are measured against the CURRENT rect, so
-            // during the first pass - when the rect is still the provisional
-            // size - the height came back short and the third row rendered
-            // below the black box. Asking for an unconstrained measurement of
-            // the string itself has no such ordering problem.
+            // GetPreferredValues, not preferredWidth/preferredHeight: those
+            // measure against the current rect, which is still provisional on
+            // the first pass, so the height comes back short.
             var need = _text.GetPreferredValues(_text.text, Mathf.Infinity, Mathf.Infinity);
             var want = new Vector2(need.x + 2f * PadX, need.y + 2f * PadY);
             if (want == _sized) return;
@@ -163,9 +138,9 @@ public static class DevOverlay
     private const float PadY = 6f;
     private static Vector2 _sized = new(float.NaN, float.NaN);
 
-    /// <summary>Follow the configured position, so the strip can be nudged out
-    /// from under whichever HUD element it is currently fouling without a
-    /// rebuild. Only writes when the value actually changed.</summary>
+    /// <summary>Apply OverlayX/OverlayY from config, writing only when the value
+    /// changed. They are edited with the game closed (docs/developing.md "CW4
+    /// Dev Tools (separate plugin)").</summary>
     private static void Reposition()
     {
         if (_panel == null) return;
@@ -194,21 +169,9 @@ public static class DevOverlay
         scaler.referenceResolution = new Vector2(1920f, 1080f);
         // No GraphicRaycaster: the overlay must never swallow a click.
 
-        // Bottom centre, and actually centred: the old +100 nudge existed to keep
-        // a fixed 780-wide panel off the creeper readout, and with the panel
-        // sized to its text that clearance comes for free.
-        // Bottom centre. The left edge holds GEN/USE/STORE and the build panes,
-        // the top right the objectives panel, the bottom right the minimap; the
-        // strip between the creeper readout and the minimap is the one reliably
-        // free band in the CW4 HUD. A first attempt at top-left covered the
-        // energy readout outright.
-        //
-        // "Reliably free" holds only for the PERMANENT HUD. Tool-specific panels
-        // still appear there - the terp's terrain-height bar is the one that
-        // caught this - so the height is a config value rather than a constant.
-        // That bar measures 74 units tall (captured in terraform mode and read
-        // off the pixels, not guessed), which is where the default 80 comes
-        // from: clear of it, and no higher than it needs to be.
+        // Bottom centre: the one band the permanent HUD leaves free. The height
+        // is DevConfig.OverlayY because tool panels (the terraform bar) also
+        // appear there. proven: terraform-bar-height (docs/proven-requirements.json)
         _panel = new GameObject("Panel");
         _panel.transform.SetParent(_root.transform, false);
         var bg = _panel.AddComponent<Image>();
@@ -216,15 +179,7 @@ public static class DevOverlay
         bg.raycastTarget = false;
         var prt = _panel.GetComponent<RectTransform>();
         prt.anchorMin = prt.anchorMax = prt.pivot = new Vector2(0.5f, 0f);
-        // It used to be offset right of centre at a fixed size for three rows.
-        // Measured against the 1920-wide HUD: the creeper/emit readout ends near
-        // x=670 and the minimap starts near x=1480, so a 780-wide panel centred
-        // at x=1060 sat in the gap. A centred 900-wide panel overlapped the
-        // creeper readout, and 62px of height clipped the third row off the
-        // bottom. FitPanel now sizes it to its text instead.
-        // Position comes from config (see Reposition) - the terp's terrain-height
-        // bar occupies the bottom centre while that tool is selected, so the
-        // strip sits above it by default rather than on the bottom edge.
+        // Position comes from config (see Reposition).
         prt.anchoredPosition = new Vector2(DevConfig.OverlayX.Value, DevConfig.OverlayY.Value);
         prt.sizeDelta = new Vector2(400f, 78f);   // provisional; FitPanel sets the real size
 

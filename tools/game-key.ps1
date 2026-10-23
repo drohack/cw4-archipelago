@@ -1,17 +1,7 @@
-# Send a key to the running Creeper World 4 window.
-#
-# Exists because HUD-collision checks need the game in a particular UI mode -
-# the dev overlay was found covering the terraform bar, which only appears while
-# terraform mode is open, and there is no way to see that from a log.
-#
-# CW4's own keybinds live in
-#   ~/Documents/My Games/creeperworld4/settings/controls.xml
-# as decimal keycodes; <Terraform> is 108 ('l'), which is vk 0x4C = 76.
-#
-# The AttachThreadInput dance is required: Windows refuses SetForegroundWindow
-# from a background process, so a plain call silently leaves focus where it was
-# and the key goes to the wrong window. Attaching to the current foreground
-# thread's input queue first lifts that restriction.
+# Send a key to the running Creeper World 4 window, for HUD checks that need a UI
+# mode a log cannot show (see docs/developing.md "Checking the overlay against a
+# HUD mode" for keycodes). Attaches to the foreground thread's input first
+# (proven: setforegroundwindow-needs-attachthreadinput (docs/proven-requirements.json)).
 #
 # Usage: powershell -File tools/game-key.ps1 -vk 76      # open terraform mode
 param([int]$vk = 76)

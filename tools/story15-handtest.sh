@@ -1,14 +1,9 @@
 #!/usr/bin/env bash
-# Tower of Darkness, set up as the WORST CASE a Miner-less seed can hand you.
-#
-# The one gap in the randomizer's logic that pointed the dangerous way: when
-# this was written Miner appeared in no logic table at all. It has since entered
-# several (rules.py MISSION_EXTRA among them), but still none for story15.
-# Tower energy carries most maps, and story15
-# is the mission the worksheet flagged - "RESO at start for mining, but you might
-# need it for energy at the start since there's not a lot of land for towers."
-# Too-loose logic strands a player; too-tight only makes seeds duller. So this
-# has to be answered by playing it, not reasoned about.
+# Tower of Darkness, set up as the WORST CASE a Miner-less seed can hand you:
+# exactly story15's logic requirements and no Miner or energy items. story15 has
+# no Miner requirement in rules.py. Answered by play: doable -
+# proven: tower-of-darkness-beatable-without-miner
+# (docs/proven-requirements.json). Re-run if story15's requirements change.
 #
 # What is granted is EXACTLY what logic requires for story15 and nothing else:
 #   Cannon        offense (logic accepts Cannon OR Mortar)
@@ -30,7 +25,7 @@
 # what makes the notes trustworthy.
 #
 # Usage: tools/story15-handtest.sh      (game must be CLOSED)
-#        Then play. Answer the questions in
+#        Then play. The question it was built for is in
 #        docs/design/2026-08-31-open-questions-worksheet.md
 set -u
 
@@ -107,7 +102,7 @@ echo "The question is NOT 'can you win'. It is:"
 echo "  did ENERGY become the blocker in a way a Miner would have fixed?"
 echo ""
 echo "Leave this running - it samples the energy story every ${SAMPLE}s."
-echo "Quit whenever you know the answer, then fill in the worksheet."
+echo "Quit whenever you know the answer. This re-checks proven: tower-of-darkness-beatable-without-miner (docs/proven-requirements.json)."
 echo "----------------------------------------------------------------"
 
 start=$SECONDS

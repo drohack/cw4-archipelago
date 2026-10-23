@@ -2,8 +2,8 @@
 #
 # Edit `name`, save, and hand this file to whoever generates the multiworld.
 # Every setting is at its default, so it works untouched. This is the short
-# version: the options page on the Archipelago website explains each one in
-# full. Each setting ends with the values it accepts.
+# version: each option's full description is shown by Archipelago's Options
+# Creator. Each setting ends with the values it accepts.
 
 # Your name in the multiworld, at most 16 characters. {player} becomes your
 # slot number and {number} a counter: keep one if you generate several slots
@@ -32,8 +32,8 @@ Creeper World 4:
 
   # ---- Goal and logic ---------------------------------------------------
 
-  # Missions you must be able to beat before the finale, Founders, can be
-  # won. Spreads a seed across the campaign; 0 turns it off. 0 to 19.
+  # Missions you must beat before the finale, Founders, can be won.
+  # Spreads a seed across the campaign; 0 turns it off. 0 to 19.
   missions_for_finale: 12
 
   # What the logic assumes you have before it expects a mission:
@@ -45,18 +45,19 @@ Creeper World 4:
   #             Sniper AND a Missile Launcher, and both a Cannon and a Mortar
   logic_difficulty: standard
 
-  # Missions that start unlocked, drawn from those whose first cache needs no
-  # weapon. More means a wider opening and fewer unlock items. 2 to 6.
+  # Missions that start unlocked, drawn from those with a cache you can take
+  # holding nothing (with SPAN on, one may be Far York Farm instead). More
+  # means a wider opening and fewer unlock items. 2 to 6.
   starter_missions: 2
 
-  # The weapon you get first, in a check you can reach at the very start.
-  # Either does what the logic needs; mortar is the slower start, cannon the
-  # brisker one. mortar, cannon or random.
+  # The weapon you usually get first, normally in a check you can reach at
+  # the very start. Either does what the logic needs; mortar is the slower
+  # start, cannon the brisker one. mortar, cannon or random.
   early_weapon: random
 
   # Experimental: mix the 26 SPAN Experiment maps in with the campaign. Not
-  # yet played through; their logic is cautious, so expect a seed harder than
-  # it needs to be rather than one that cannot be finished. true or false.
+  # yet played through; their logic is derived from map data rather than
+  # play, so a SPAN mission may need more than its logic says. true or false.
   span_missions: false
 
   # ---- Traps ------------------------------------------------------------
@@ -68,7 +69,7 @@ Creeper World 4:
   # How often each trap is picked, relative to the others; 0 means never.
   # 0 to 100 each.
   #
-  #   trap_weight_spore_strike    spores on one of your buildings
+  #   trap_weight_spore_strike    spores aimed at your buildings
   #   trap_weight_spore_scatter   spores at random
   #   trap_weight_creeper_surge   Rift Breach: creeper lands near the rift lab
   #   trap_weight_energy_drain    empties your energy store
@@ -92,7 +93,7 @@ Creeper World 4:
   energy_storage_copies: 20
 
   # What all the Progressive Base Generation items add up to: extra energy
-  # per second (the game makes about 3 to 4 on its own). 0 to 100.
+  # per second (the game makes about 1 on its own at GEN 1). 0 to 100.
   base_generation_max: 10
 
   # How many of them are in the pool, splitting the maximum evenly. 0 to 36.
@@ -114,7 +115,8 @@ Creeper World 4:
   ern_rate_max: 400
 
   # How strong an upgrade can get once you hold every Efficiency Cap copy, as
-  # a percent of the game's own ceiling. At 200 Fire Rate doubles. 100 to 400.
+  # a percent of the game's own ceiling. At 200 Fire Rate is 1.5x the game's
+  # own best. 100 to 400.
   ern_cap_max: 200
 
   # The same ceiling for Build Speed only, whose curve is far steeper: 150

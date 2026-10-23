@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Survey all 26 SPAN Experiments: what objectives each has, and what it lets
-# you build. Phase 1 of adding SPAN to the randomizer - no logic is written
-# from this until the designer has read it.
+# you build. The output supplies the objective slots tools/gen_spandata.py
+# writes into apworld/cw4/span_data.py (counts and pods come from
+# tools/map-dump.sh SPAN=1); write-up in docs/design/span-survey.md. SPAN is
+# experimental.
 #
 # WHY IT RUNS ON THE DEV TOOLS CHANNEL, with the randomizer parked:
 #   - the randomizer hides the SPAN button (ModConfig.ShowSpan defaults false)
@@ -11,10 +13,8 @@
 #
 # The consequence is that the debug plugin's richer dumps (inst:dump,
 # counts:dump, resources:dump) are NOT available here; CW4DevTools has its own
-# totems:dump, which map-dump.sh uses. That is fine for this
-# phase: obj:dump already gives totem / nullify / cache counts, which is what
-# the roster table needs. Per-instance map cells come later, when MapCells is
-# regenerated for SPAN.
+# totems:dump, which map-dump.sh uses. obj:dump gives the enabled objective
+# slots; there are no per-instance map cells for SPAN.
 #
 # Output: .aptest/span-survey.txt, one block per map.
 # Usage: tools/span-survey.sh          (game must be CLOSED)
@@ -30,9 +30,8 @@ SHOTS="$GAME_DIR"
 
 send() { printf '%s\n' "$1" > "$CMD"; sleep "${2:-3}"; }
 
-# The 26 maps, guid|title. Captured from the DEVPLANET lines of the phase-0
-# spike, which has since been retired; span:list in CW4DevTools is how to
-# regenerate this table.
+# The 26 maps, guid|title, as span:list (CW4DevTools) prints them; the same set
+# as span_data.SPAN_MISSIONS.
 read -r -d '' MAPS <<'EOF' || true
 knucracker1|Forgotten Fortress
 knucracker2|Four Pieces
@@ -103,11 +102,10 @@ if grep -q "Loading \[CW4 Archipelago" "$GAME_LOG"; then
 fi
 echo "  ready"
 
-# POSITIVE CONTROL. buildings:dump is new and its whole value is the NEGATIVE
-# ("this map does not offer a Terp"), so a dump that silently reported
-# everything-false, or everything-true, would look like data. Check it against a
-# FARSITE mission whose availability is already known from the worksheet before
-# trusting it on 26 maps nobody has played.
+# POSITIVE CONTROL. buildings:dump's whole value is the NEGATIVE ("this map does
+# not offer a Terp"), so a dump that silently reported everything-false, or
+# everything-true, would look like data. Check it on a campaign mission whose
+# availability is known before trusting it on the SPAN maps.
 echo "== control: a Farsite mission, where the answer is already known =="
 send "boot:story1" 22
 send "ada:close" 3

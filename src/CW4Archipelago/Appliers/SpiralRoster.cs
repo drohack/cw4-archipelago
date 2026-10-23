@@ -7,16 +7,18 @@ namespace CW4Archipelago.Appliers;
 /// Points the twenty planets of the Farsite level select at the twenty missions
 /// THIS SEED actually contains.
 ///
-/// With the SPAN Experiments off, the roster is story1..story20 in order and
-/// every write below is a no-op. That is deliberate: there is one code path and
-/// the common case exercises it, so a bug here shows up in ordinary play rather
-/// than only in the experimental mode.
+/// With the SPAN Experiments off, the roster is story1..story20 in order, so
+/// every guid and title write below leaves the mission unchanged (map_title and
+/// Farsite's map_objectives do change, to match the mod's tables). That is
+/// deliberate: there is one code path and the common case exercises it, so a
+/// bug here shows up in ordinary play rather than only in the experimental
+/// mode.
 ///
 /// WHY THE PLANET IS THE THING THAT CHANGES, rather than adding planets for the
 /// SPAN maps. The spiral is twenty authored positions with authored lines
 /// between them; a seed holds twenty missions. Retargeting keeps the map the
 /// player already knows, keeps the "?" on a locked slot, and keeps every
-/// downstream applier working by title, which is how they already worked.
+/// title-keyed applier (TrackerView, PlanetClickPatch) working unchanged.
 ///
 /// WHAT IT WRITES, and why each field:
 ///
@@ -26,8 +28,8 @@ namespace CW4Archipelago.Appliers;
 ///   map_guid     the same id on the mission record the panel builds
 ///   map_title    the game's own title field (blank on the shipped map, but the
 ///                tracker reads it as a fallback, so it must not disagree)
-///   title.text   the label on screen, and the key EVERY other applier resolves
-///                a planet by - TrackerView.MissionByTitle
+///   title.text   the label on screen, and the key TrackerView and
+///                PlanetClickPatch resolve a planet by - TrackerView.MissionByTitle
 ///   map_objectives  the objective bitmask. Writing it does NOT move the icons
 ///                already on screen - that byte is read when the map is built -
 ///                so TrackerView.ReconcileGlyphs is what actually redraws them.
@@ -170,14 +172,10 @@ public sealed class SpiralRoster
             }
             else
             {
-                // A FAILED RETARGET IS NOT A NO-OP, and this used to be treated
-                // as one: Retarget returning false merely failed to increment
-                // `changed`, which is indistinguishable from "this slot was
-                // already correct". The planet is left pointing at the wrong
-                // mission while every other applier resolves it by title, so the
-                // gate and the tracker disagree with what the spiral shows - and
-                // the log said "retargeted N of 20" with no hint anything went
-                // wrong.
+                // A FAILED RETARGET IS NOT A NO-OP: the planet is left on the
+                // wrong mission while the tracker and the click gate resolve it
+                // by title, so the gate and the tracker disagree with what the
+                // spiral shows. Count it and log it as an error.
                 failed++;
                 ModCore.Log.LogError(
                     $"AP: slot {slot} could not be retargeted at '{want}' " +
@@ -200,9 +198,9 @@ public sealed class SpiralRoster
         _applied = true;
         if (changed > 0)
         {
-            // The titles just moved, and every other applier resolves a planet by
-            // its title. Without this the first paint of the visit reads the old
-            // ones.
+            // The titles just moved, and the tracker and the click gate resolve a
+            // planet by its title. Without this the first paint of the visit reads
+            // the old ones.
             ModCore.InvalidateTracker();
             ModCore.Log.LogInfo($"AP: retargeted {changed} of 20 level-select planets");
         }
@@ -227,8 +225,10 @@ public sealed class SpiralRoster
     }
 
     /// <summary>The objective bitmask for a mission: bit k is objective slot k.
-    /// Built from the same table the icons are rebuilt from, so the byte and the
-    /// glyphs cannot disagree.</summary>
+    /// Built from MissionRules.MissionObjectives, the table the icons fall back to
+    /// before a server has sent the location list; once it has,
+    /// TrackerView.ReconcileGlyphs draws from the slot's locations and may show
+    /// fewer.</summary>
     private static byte ObjectiveMask(int mission)
     {
         int mask = 0;

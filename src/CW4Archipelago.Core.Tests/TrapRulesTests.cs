@@ -27,14 +27,8 @@ public class TrapRulesTests
     [Fact]
     public void TrapsAppliedMark_IsNotClobberedByAnItemResync()
     {
-        // Narrow on purpose: all this shows is that replacing the received list
-        // leaves the mark alone. It was called
-        // "...PersistsAcrossReconnect" and read as proof of much more, while
-        // the field was absent from the store's DTO and the reconnect path
-        // built a fresh state that never carried it - so it reset to zero on
-        // every connect and every trap fired again.
-        // The reconnect and persistence claims are now tested where they
-        // actually happen: see SessionReconcileTests.
+        // Narrow on purpose: replacing the received list leaves the mark alone.
+        // Reconnect and persistence: SessionReconcileTests.
         var s = new SlotState();
         Assert.Equal(0, s.TrapsApplied);
         s.ApplyReceivedItems(new[] { "Spore Strike Trap", "Cannon" });

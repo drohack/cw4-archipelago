@@ -1,19 +1,8 @@
-"""Reproduce the exact CI FillError seed under casual logic.
+"""Reproduce one casual-logic FillError seed by pinning it rather than sampling.
 
-CI, at commit 4637887, on Archipelago 0.6.7:
-
-    ERROR: test_fill (worlds.cw4.test.test_options.TestCasualLogic.test_fill)
-           (game='Creeper World 4', seed=47184655139301313347)
-    Fill.FillError: No more spots to place 28 items.
-
-Forty local runs (20 on that commit's apworld, 20 on the current one) all
-passed, so the failure is either RARE or specific to Archipelago 0.6.7 - which
-this script settles by pinning the seed rather than sampling.
-
-If the seed passes here, the difference is the Archipelago version and the fix
-belongs in whatever 0.6.7's Fill.py does differently. If it fails, the world has
-a genuine opening too narrow for casual logic and `opening.bootstrap_opening`
-needs to cover casual the way it already covers `starter_missions: 1`.
+The default seed is the one from a CI failure of TestCasualLogic.test_fill on
+Archipelago 0.6.7 ("No more spots to place 28 items"). Casual's extra opening
+slack is opening.bootstrap_threshold's +1.
 
 For a seed that came out of a sweep rather than out of CI, use repro.py: it
 sets options the generator's way, so the RNG stream matches and the seed
@@ -26,8 +15,7 @@ Run from inside the Archipelago clone:
 import os
 import sys
 
-# Read the seed BEFORE clearing argv. Clearing it first (so Archipelago's own
-# argument parsing sees nothing) meant the documented [seed] was always dropped.
+# Read the seed BEFORE clearing argv for Archipelago's own argument parsing.
 ARGS = sys.argv[1:]
 sys.argv = ["repro_casual"]
 os.environ.setdefault("SKIP_REQUIREMENTS_UPDATE", "1")

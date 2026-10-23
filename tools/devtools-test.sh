@@ -1,14 +1,8 @@
 #!/usr/bin/env bash
-# Regression battery for CW4DevTools.
-#
-# Exists because ad-hoc verification kept passing while something else broke:
-# fixing empty factories broke weapon ammo, an earlier "set:instantbuild=off"
-# left the config off so a later run "proved" instant build was broken, and the
-# randomizer silently reinstalled itself on every build. Each of those would
-# have been caught here.
-#
-# Writes a KNOWN config before launching - never trusts whatever the last
-# session left behind - then asserts on log output rather than eyeballing it.
+# Regression battery for CW4DevTools: each cheat applies, and each undoes itself
+# on release. Writes a KNOWN config before launching - never trusts whatever
+# the last session left behind - parks the randomizer for the run, and asserts
+# on log output rather than eyeballing it.
 #
 # Usage: tools/devtools-test.sh          (game must be CLOSED)
 set -u
@@ -87,12 +81,9 @@ echo "== waiting for load =="
 for i in $(seq 1 120); do grep -q "Dev Tools loaded" "$GAME_LOG" 2>/dev/null && break; sleep 2; done
 
 grep -q "Dev Tools loaded" "$GAME_LOG"; check "plugin loads" $?
-# The randomizer must be ABSENT for this battery. Its unit gate fights the
-# AllBuildings cheat over the same availability flags every frame, so a run with
-# both installed measures the argument rather than the cheat. The setup step
-# above parks it and the exit trap puts it back, so this assertion is now about
-# whether that worked - it used to fail whenever the mod happened to be
-# installed, which trained everyone to ignore a red line.
+# The randomizer must be ABSENT: its unit gate rewrites the same availability
+# flags as AllBuildings every frame. Setup parks it and the exit trap puts it
+# back; this checks the parking worked.
 ! grep -q "Loading \[CW4 Archipelago" "$GAME_LOG"; check "randomizer NOT loaded" $?
 
 echo "== boot $MISSION =="
@@ -106,12 +97,8 @@ send "spawn:CommandBase 1" 4
 send "spawn:Cannon 2" 4
 send "spawn:Factory 1" 5
 grep -q "DEVCMD spawn Cannon: 2/2" "$GAME_LOG"; check "spawn by real name" $?
-# THE RIFT LAB RESULT, which this fixture has been throwing away. It has sent
-# spawn:CommandBase every run since it was written and only ever asserted the
-# Cannon, so whether the game will create a rift lab by name has never once been
-# recorded - and it is the question that decides whether a mission can be driven
-# without a human clicking the landing prompt. CommandBase is the REAL unit
-# name; riftlab is a build-pane key and places nothing.
+# spawn: by REAL unit name: CommandBase is the rift lab; riftlab is a
+# build-pane key and places nothing.
 grep -q "DEVCMD spawn CommandBase: 1/1" "$GAME_LOG"
 check "spawn the rift lab by its real name (CommandBase)" $?
 grep -q "pre-existing map unit(s) will not be touched" "$GAME_LOG"; check "map content snapshot taken" $?
@@ -128,15 +115,11 @@ echo "  $S"
 [ "$(field building)" = "0" ]; check "instant build: no player unit still building" $?
 # InfiniteResources: weapons hold ammo AND wares are filled (the two-way bug).
 [ "$(field withAmmo)" -gt 0 ] 2>/dev/null; check "infinite resources: weapons have ammo" $?
-# Ware filling needs a REAL factory wired into the packet network, and for a
-# long time this fixture could not build one: spawn: calls
-# CreateUnitAtPosition, whose units the simulation never adopts, so SetWareHeld
-# did not stick and the assertion was SKIPPED every run.
-#
-# build: fixes that. It drives the game's own UnitBuildGhost - SetPosition then
-# Build() - which is the two calls a mouse click makes, so the lab and what it
-# powers are as real as hand-placed ones. Land the lab first, since a building
-# with nothing to connect to is the old problem again.
+# Ware filling needs a real, network-connected consumer. spawn: units are not
+# adopted by the sim (proven: spawned-units-not-adopted,
+# docs/proven-requirements.json), so land a lab and a Sprayer with build:,
+# which drives the game's own UnitBuildGhost. Lab first, so the Sprayer has a
+# network to join.
 #
 # A SPRAYER, not a refinery. The cheat fills AMMO_WARES - what a unit CONSUMES -
 # and a refinery produces wares rather than consuming any, so it reports zero
@@ -152,23 +135,18 @@ fi
 sleep 8
 send "dump" 6
 S="$(state)"
-# STILL NOT PROVEN, but the reason has changed and that is worth more than the
-# old wording. The blocker WAS "this fixture cannot build a real factory".
-# It can now: the lines above land a lab and build a sprayer through the game's
-# own ghost, and DEVSTATE's mine count rises, so both are units the simulation
-# adopted. wareTotal is nonetheless 0, which rules the network out - a built,
-# connected, ware-CONSUMING unit gets nothing filled on story7. What is left is
-# the cheat's own condition: it writes only slots present in u.AMMO_WARES, and
-# nothing here has shown that dictionary to be populated on this map.
-# Confirmed working in play (liftic/redon/bluite all filled).
+# Open: wareTotal stays 0 here with a built, connected sprayer (DEVSTATE's mine
+# count rises, so the sim adopted it), which points at u.AMMO_WARES being empty
+# on story7 rather than the network - the cheat writes only slots present
+# there. Works in play: proven: infinite-resources-fills-consumer-wares
+# (docs/proven-requirements.json). Hence SKIP, not FAIL.
 if [ "$(field wareTotal)" -gt 0 ] 2>/dev/null; then
   check "infinite resources: wares filled (real network-connected sprayer)" 0
 else
-  skipped "infinite resources: wares filled"           "lab and sprayer now build for real and still fill nothing - AMMO_WARES looks empty here, not a network problem"
+  skipped "infinite resources: wares filled"           "a built, network-connected sprayer still fills nothing - AMMO_WARES looks empty here, not a network problem"
 fi
-# Assert on energyStore, not energyProduction: the cheat never writes
-# production (the sim recomputes it from the network every tick, and inflating
-# it was the old bug - DevTools.TopUpEnergy). The store is what the cheat pins.
+# Assert on energyStore, which the cheat pins (DevTools.TopUpEnergy), not
+# energyProduction, which the sim recomputes from the network every tick.
 [ "$(field energyStore)" -gt 1000 ] 2>/dev/null; check "infinite resources: energy store pinned" $?
 # Indestructible. Health is only half of it: CW4 destroys some units without
 # ever reducing health (DESTROY_ON_UNEVEN_TERRAIN removes a platform outright),
@@ -192,9 +170,8 @@ send "set:allbuildings=off" 4
 grep -q "AllBuildings off - restored" "$GAME_LOG"; check "all buildings: restored on release" $?
 
 echo "== every parameter cheat must UNDO itself on release =="
-# This whole section exists because "turn it off" not actually undoing anything
-# was a real bug: AllBuildings left every building in the sidebar, and a bogus
-# ware value stayed written into sprayers after the cheat was switched off.
+# Every parameter cheat must undo itself when switched off (e.g. AllBuildings
+# must not leave every building in the sidebar).
 send "set:freezecreeper=on" 3
 grep -q "creeper flow FROZEN" "$GAME_LOG"; check "freeze creeper applies" $?
 send "set:freezecreeper=off" 3
@@ -210,11 +187,11 @@ printf 'set:allbuildings=on
 ' > "$CMD"; sleep 3
 printf 'set:allbuildings=off
 ' > "$CMD"; sleep 3
-grep -q "AllBuildings off - restored" "$GAME_LOG"; check "all buildings RESTORES on release" $?
+grep -q "AllBuildings off - restored" "$GAME_LOG"; check "all buildings: raw-write on/off cycle (whole-log grep - also matches the first cycle)" $?
 
 echo "== the cheat strip must follow the config =="
-# The strip is redrawn from ConfigFile.SettingChanged now, not from a per-frame
-# comparison of the values it displays. If that subscription is ever lost the
+# The strip is redrawn from ConfigFile.SettingChanged. If that subscription is
+# ever lost the
 # failure is silent: the strip keeps showing the state it had when the event
 # last fired, which is worse than no strip at all - notes get written against
 # a cheat set that was not actually in force.

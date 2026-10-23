@@ -6,10 +6,15 @@ namespace CW4Archipelago.Appliers;
 /// <summary>
 /// Isolates the game's Farsite save files per Archipelago slot so a save from
 /// one seed can never appear in (or be loaded into) another. On connecting to a
-/// slot different from the last active one, the current saves/farsite folder is
-/// moved into archive/&lt;previous&gt;/ and the new slot's archived saves are
-/// restored. Moving saves/farsite is Steam-Cloud-safe (proven: not restored by
-/// the cloud). Nothing is deleted; every switch is reversible.
+/// slot different from the last active one, the contents of saves/farsite are
+/// moved into archipelago/save-archive/&lt;previous key&gt;/ (ArchiveRoot) and the
+/// new slot's archived saves are restored. Moving saves/farsite is
+/// Steam-Cloud-safe. proven: saves-farsite-move-not-cloud-restored
+/// (docs/proven-requirements.json)
+///
+/// Saves are moved, not deleted - except that a move onto a destination that
+/// already holds a file or folder of the same name deletes that destination
+/// entry first (MoveDirContents).
 ///
 /// The mission map's completion display is owned by TrackerView (driven by AP
 /// state), so mcs.dat is left untouched - only the .cw4 save files need slotting.
@@ -74,10 +79,11 @@ public static class SaveArchiver
         }
     }
 
-    // A seed stamp written inside saves/farsite makes the binding explicit and
-    // auditable, and travels with the folder if it is ever copied. Used by
-    // SeedMatches to detect a save set that does not belong to the connected
-    // seed/slot (e.g. after offline play or manual file moves).
+    /// <summary>A seed stamp written inside saves/farsite makes the binding
+    /// explicit and auditable, and travels with the folder if it is ever
+    /// copied. Used by SeedMatches to detect a save set that does not belong to
+    /// the connected seed/slot (e.g. after offline play or manual file
+    /// moves).</summary>
     private static string StampFile() => SIO.Path.Combine(SavesFarsite(), "archipelago-seed.txt");
 
     private static void WriteStamp(string seed, string slot)
@@ -93,7 +99,7 @@ public static class SaveArchiver
     /// <summary>
     /// True if the live saves/farsite folder is stamped for this seed+slot (or
     /// has no stamp yet, i.e. nothing to contradict). False only on a definite
-    /// mismatch - caller should warn the player they are on the wrong seed.
+    /// mismatch, which ModCore logs as a SEED GUARD warning.
     /// </summary>
     public static bool SeedMatches(string seed, string slot)
     {
@@ -119,7 +125,9 @@ public static class SaveArchiver
         SIO.File.WriteAllText(ActiveFile(), key);
     }
 
-    // Move every file/subdir from src into dst (creating dst), leaving src empty.
+    /// <summary>Move every file/subdir from src into dst (creating dst),
+    /// leaving src empty. An entry already in dst with the same name is
+    /// deleted first, so the moved one replaces it.</summary>
     private static void MoveDirContents(string src, string dst, Action<string> log)
     {
         if (!SIO.Directory.Exists(src))

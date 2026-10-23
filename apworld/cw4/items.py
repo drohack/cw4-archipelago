@@ -1,7 +1,7 @@
 """Item tables for Creeper World 4.
 
-Source of truth: docs/randomizer-design.md in the repository root.
-The pool is padded to the location count with the one-shot boons - see PAD_ITEMS.
+Names, positional ids, classification and the pool. The pool is padded to the
+location count with traps and one-shot boons - see PAD_ITEMS.
 """
 from BaseClasses import Item, ItemClassification
 
@@ -17,24 +17,17 @@ MISSION_TITLES = {
 }
 
 
+from .span_data import SPAN_MISSIONS  # noqa: E402  (after MISSION_TITLES)
+
 # EVERY mission's unlock exists as an item name, including the ones that end up
 # starting unlocked. Item ids must not depend on which missions a seed happens to
 # start with - excluding starters here would shift every later id whenever a
 # player changed the option.
-from .span_data import SPAN_MISSIONS  # noqa: E402  (after MISSION_TITLES)
-
 MISSION_UNLOCK_ITEMS = [f"Mission Unlock: {MISSION_TITLES[n]}" for n in range(1, 21)]
 
-# THE SPAN EXPERIMENTS, missions 21..46.
-#
-# A SEPARATE LIST, APPENDED AT THE TAIL of _all_names - never folded into
-# MISSION_UNLOCK_ITEMS above. That list sits FIRST in _all_names, so growing it
-# in place would renumber every item id from Cannon onward and break every seed
-# already in flight. Keeping them apart is what makes this change additive.
-#
-# The names exist unconditionally, exactly as the Farsite unlocks do even for a
-# mission that starts unlocked: item ids must not depend on a yaml option, and
-# span_missions is a yaml option.
+# SPAN unlocks, missions 21..46: a separate list appended at the tail of
+# _all_names, so no existing id moves. The names exist whether or not
+# span_missions is on - item ids must not depend on a yaml option.
 SPAN_MISSION_TITLES = {n: title for n, (_guid, title) in SPAN_MISSIONS.items()}
 SPAN_MISSION_UNLOCK_ITEMS = [f"Mission Unlock: {SPAN_MISSION_TITLES[n]}"
                              for n in sorted(SPAN_MISSION_TITLES)]
@@ -65,19 +58,9 @@ UNIT_ITEMS = [
 # Never unlocked in vanilla - pure bonus items.
 BONUS_UNIT_ITEMS = ["Airship", "Bertha", "Sweeper"]
 
-# Names that still EXIST but are no longer generated.
-#
-# "there's litterlay no reason to have a refinery without the factory"
-# (designer, 2026-09-03), and as two items they were the campaign's biggest
-# generation hazard: totems on 14 missions need both, as do Chronat, Platform
-# and Rocket Pad, so a lone one of the pair opened nothing and Archipelago's
-# fill - one item at a time, blind to pairs - could strand a seed on it. The
-# Factory item now unlocks the refinery as well (see UnitRules.ItemAlsoUnlocks
-# in the plugin).
-#
-# The NAME has to stay in UNIT_ITEMS: item ids are positional, so removing it
-# would renumber every id after it and break every existing seed. Retiring
-# rather than deleting is what the Build Limit items did.
+# Names kept only to hold their positional ids; never generated. The Factory
+# item also unlocks the refinery (UnitRules.ItemAlsoUnlocks in the plugin):
+# a lone half of that pair opened nothing and could strand the fill.
 RETIRED_ITEMS = {"Greenar Refinery"}
 
 PROGRESSIVE_ERN = "Progressive ERN"
@@ -94,7 +77,7 @@ BUILD_LIMIT_ITEMS = [
 # Energy upgrades, both applied to the rift lab - measured as the only real
 # levers the game exposes (docs/research-findings.md, "Energy: the store is the
 # rift lab's ammo"). Storage raises its MAX_AMMO, generation adds to its ammo
-# each tick.
+# every frame, scaled by frame time (EnergyGranter).
 #
 # The names carry NO amounts. The amounts are yaml options and travel in
 # slot_data, because ITEM_NAME_TO_ID has to be identical across every yaml - a
@@ -106,23 +89,16 @@ BASE_GENERATION_ITEM = "Progressive Base Generation"
 # ERN port upgrade items. Two per upgrade, six upgrades, twelve names.
 #
 # Names must match CW4Archipelago.Core.ErnUpgradeRules exactly - the mod counts
-# received items by these strings - and a test pins both halves.
+# received items by these strings. test_names_match_the_client pins them and
+# tools/audit/audit.py checks the C# side.
 #
-# The two axes are deliberately separate, and measurement is why. An earlier
-# version had the cap also double the fill rate, which left the rate item with
-# nothing to sell; see docs/ern-upgrade-measurements.md.
+#     Progressive ERN Efficiency Rate: <upgrade>   fills faster, up to ern_rate_max
+#     Progressive ERN Efficiency Cap:  <upgrade>   reaches higher, up to ern_cap_max
+#                                                  (Build Speed: ern_cap_max_build_speed)
 #
-#     Progressive ERN Efficiency Rate: <upgrade>   fills faster, 4x at four copies
-#     Progressive ERN Efficiency Cap:  <upgrade>   reaches higher, 200% (150% Build Speed)
-#
-# Measured effect at the cap, all six confirmed in game:
-#
-#     Mine Production    3.00x production
-#     Move Speed         about 2.8x
-#     Fire Rate          2.00x rate (reload 8 -> 4)
-#     Build Speed        1.88x (its own lower ceiling)
-#     Energy Production  1.63x
-#     Fire Range         1.50x range (cannon 9 -> 13 cells)
+# The full stack is ern_upgrade_copies copies. The two axes are separate on
+# purpose; what each upgrade does at the ceiling: docs/ern-upgrade-measurements.md.
+# proven: ern-upgrade-effects-at-ceiling (docs/proven-requirements.json)
 ERN_UPGRADE_NAMES_ORDER = [
     "Energy Production", "Mine Production", "Build Speed",
     "Move Speed", "Fire Range", "Fire Rate",
@@ -134,24 +110,13 @@ ERN_RATE_ITEMS = [ERN_RATE_PREFIX + u for u in ERN_UPGRADE_NAMES_ORDER]
 ERN_CAP_ITEMS = [ERN_CAP_PREFIX + u for u in ERN_UPGRADE_NAMES_ORDER]
 ERN_UPGRADE_ITEMS = ERN_RATE_ITEMS + ERN_CAP_ITEMS
 
-# A FIFTH COPY DOES NOTHING, so four is the whole supply of each name.
-#
-# This is why they cannot go through filler_sequence: that pads however many
-# slots are left, so it could hand a player nine copies of one name - five of
-# them inert. An item that does nothing is the exact defect that got build
-# limits pulled from the pool, so these are generated as FIXED counts instead.
+# The top of ErnUpgradeCopies' range; a copy past the configured count does
+# nothing.
 ERN_UPGRADE_MAX_COPIES = 4
 
-# One-shot BENEFICIAL items - the mirror of the traps, and the pool's only
-# honest padding.
-#
-# Every cumulative filler kind now has a ceiling: the ERN upgrades stop at four
-# copies each and the energy upgrades stop at the count that reaches their
-# maximum. A one-shot effect has no ceiling, because each firing is independent
-# and the tenth copy is worth what the first was - the same reason a trap does
-# not saturate.
-#
-# Names must match CW4Archipelago.Core.BoonRules; the audit pins both sides.
+# One-shot BENEFICIAL items - the mirror of the traps, and the pool's padding
+# (see PAD_ITEMS). Names must match CW4Archipelago.Core.BoonRules;
+# tools/audit/audit.py checks both sides.
 ERN_SURGE_PREFIX = "ERN Surge: "
 ERN_SURGE_ITEMS = [ERN_SURGE_PREFIX + u for u in ERN_UPGRADE_NAMES_ORDER]
 
@@ -162,6 +127,7 @@ ERN_SURGE_ITEMS = [ERN_SURGE_PREFIX + u for u in ERN_UPGRADE_NAMES_ORDER]
 #   ERN Surge: <upgrade>  x6                      that upgrade at the game's own
 #                                                 100 percent for a while, with
 #                                                 no portal and no docked ERN
+#                                                 (proven: ern-surge-needs-no-portal)
 #
 # The surges are capped at 100 percent on purpose, so the permanent
 # "Progressive ERN Efficiency Cap" items stay strictly better - a surge is a
@@ -171,33 +137,16 @@ BOON_ITEMS = (["Ammo Resupply", "Energy Cache", "Field Shield", "Resource Cache"
 
 FILLER_ITEMS = BUILD_LIMIT_ITEMS + [ENERGY_STORAGE_ITEM, BASE_GENERATION_ITEM]
 
-# Build limits are NOT generated (designer, 2026-09-01).
-#
-# Every building starts at the game's "unlimited" sentinel of -1, so there is no
-# limit to raise. UnitGate.ApplyLimits, while it existed, refused to touch those,
-# and correctly: writing base+1 over an unlimited unit would CAP something that had no
-# cap, turning a bonus item into a penalty. The consequence is that a build-limit
-# item does nothing, on every unit, on every mission - not "nothing yet", nothing
-# at all.
-#
-# That is the same rule Emitter Overdrive was removed under, only more so: it fails
-# on the whole campaign rather than a third of it. At the default weights this was
-# 24 of 256 items in a seed, so roughly one check in ten paid out a message with
-# nothing behind it, and there was no in-game signal to notice.
-#
-# ONLY THE IDS REMAIN (2026-10-20). The mod no longer applies a build limit and
-# the filler_build_limit_weight option is gone, so the names exist purely to hold
-# their ids. A build-limit item that reaches a player anyway - start_inventory,
-# plando, or a server /send - arrives and does nothing. Reopening them would mean
-# restoring the mod's handling, then generating them.
+# Build limits are not generated: every building starts at the game's
+# "unlimited" sentinel of -1, so a +1 has nothing to raise. The names only hold
+# their ids; the mod does not apply them, so one that arrives via
+# start_inventory, plando or /send does nothing. See docs/randomizer-design.md
+# "Build limits are not generated (2026-09-01)".
 
-# Traps. Every effect is temporary and recoverable by design - a trap may sting,
-# but none may make a mission unwinnable, which is why permanent terrain
-# deformation was dropped during the feasibility spike. Names must match
-# CW4Archipelago.Core.TrapRules exactly; a test pins that.
-# Every trap that HAS an id. Emitter Overdrive is deliberately still here and
-# deliberately not in POOL_TRAP_ITEMS below: dropping the name outright would
-# renumber every id after it, and ids are the one thing that must not move.
+# Every trap name that has an id. Effects are temporary and recoverable by
+# design - none may make a mission unwinnable. test_trap_names_match_the_client
+# pins this list; the GENERATED ones (POOL_TRAP_ITEMS) must match
+# CW4Archipelago.Core.TrapRules exactly, which tools/audit/audit.py checks.
 TRAP_ITEMS = [
     "Spore Strike Trap",
     "Spore Scatter Trap",
@@ -208,31 +157,11 @@ TRAP_ITEMS = [
     "Ammo Drain Trap",
 ]
 
-# Emitter Overdrive is NOT generated (designer, 2026-08-31).
-#
-# The traps spike set the rule that admits an effect to the pool: it must fire on
-# essentially every mission, or carry a fallback for the ones it cannot. Its own
-# reasoning for that rule is that "a trap item that silently does nothing is a bad
-# item" - the player spends a check, receives a trap, nothing happens, and the
-# whole trap pool starts to feel broken.
-#
-# Emitter Overdrive meets neither half. It no-opped where a mission shipped no
-# emitters, logging "no emitters on this map - trap had no effect", and it had no
-# fallback. Emitters are present at mission START on 11 of 20 missions, so it is
-# dead on roughly a quarter to a third of the campaign. Every other trap depends
-# only on things every mission has: the world grid, the energy store, and the
-# player's own units.
-#
-# HELD LOOSELY, and here is exactly what would reopen it. The 11-of-20 figure
-# counts emitters at mission start only; enemies arrive during play, so real
-# coverage is better and possibly much better. If someone measures emitter counts
-# a few minutes in and it is more like 16 of 20, "essentially every mission"
-# becomes arguable and this decision should be revisited.
-#
-# ONLY THE ID REMAINS (2026-10-20). The mod no longer applies the effect and the
-# trap_weight_emitter_overdrive option is gone, so reopening means restoring both
-# before this list changes. An Emitter Overdrive Trap that reaches a player some
-# other way - start_inventory, plando, a server /send - does nothing.
+# Emitter Overdrive is not generated: it does nothing on a mission with no
+# emitters, and a trap that silently does nothing is a bad item. Only its id
+# remains; the mod does not apply it. proven: emitters-absent-on-some-missions
+# (docs/proven-requirements.json). Decision and what would reopen it:
+# docs/design/2026-08-26-traps-spike.md "What actually shipped (added 2026-08-31)".
 POOL_TRAP_ITEMS = [t for t in TRAP_ITEMS if t != "Emitter Overdrive Trap"]
 
 # APPENDED, never inserted. Item ids are positional, and the client's
@@ -277,20 +206,10 @@ def classification(name: str) -> ItemClassification:
         return ItemClassification.useful
     if name in TRAP_ITEMS:
         return ItemClassification.trap
-    # ERN upgrades are FILLER rather than useful, unlike the energy upgrades.
-    #
-    # The difference is that they do nothing at all until the player has been
-    # given the ERN Portal unlock, built one, and docked an ERN in the matching
-    # slot. That is real optional infrastructure, so an ERN upgrade arriving
-    # early can sit dead for a long time, where an energy upgrade always pays
-    # out immediately.
-    #
-    # HELD LOOSELY: the effects are large once live (Mine Production triples
-    # production), so if these end up feeling like real rewards rather than
-    # padding, promoting them to useful is a one-line change.
-    #
-    # The boons are filler too: a one-shot benefit, welcome when it lands, never
-    # something anyone is blocked on. Both reach here by falling through.
+    # ERN upgrades are filler, unlike the energy upgrades: they do nothing until
+    # an ERN Portal is built and an ERN docked in the matching slot. Boons are
+    # filler too - never something anyone is blocked on. Both fall through to
+    # here.
     return ItemClassification.filler
 
 
@@ -303,8 +222,7 @@ def energy_useful_copies(world) -> tuple:
 
     The copy count IS the setting: the per-copy value is the maximum divided by
     it, so the last copy lands exactly on the maximum and there is no such thing
-    as a spare. Generating more would put dead items in the pool, which is the
-    defect that got build limits removed.
+    as a spare. Generating more would put dead items in the pool.
 
     The mod reads the same count from slot data (energy_storage_copies,
     base_generation_copies) and divides the maximum by it, so the two sides
@@ -338,17 +256,11 @@ def create_all_items(world) -> None:
     for _ in range(world.options.progressive_erns.value):
         pool.append(create_item(world, PROGRESSIVE_ERN))
 
-    # ERN port upgrades, as FIXED counts before any weighted padding.
-    #
-    # Not part of filler_sequence on purpose: that pads however many slots are
-    # left, so it could hand out nine copies of one name (five of them inert,
-    # since a fifth copy does nothing). Fixed counts guarantee every copy
-    # generated is a copy that works.
-    #
-    # Clamped to what is actually left. At the maximum 4 copies this is 48
-    # items, which fits comfortably, but a seed with few locations - a SPAN
-    # roster of small maps can hold well under 236 - must not overflow its
-    # own location count.
+    # ERN port upgrades, as FIXED counts before any padding. Not through
+    # filler_sequence: that pads however many slots are left, so it could hand
+    # out more copies of one name than ern_upgrade_copies, and the extras
+    # would do nothing. Clamped to the unfilled count, because a SPAN roster
+    # of small maps can have few locations.
     unfilled = len(world.multiworld.get_unfilled_locations(world.player))
     ern_copies = world.options.ern_upgrade_copies.value
     for name in ERN_UPGRADE_ITEMS:
@@ -359,11 +271,6 @@ def create_all_items(world) -> None:
 
     # Energy upgrades, as FIXED counts for the same reason as the ERN block:
     # both curves are capped, so only maximum/step copies of each do anything.
-    #
-    # This is a large change from the old behaviour, where these two names
-    # absorbed every leftover slot - about 142 of them - and the copies past the
-    # useful count were inert. See the note on PAD_ITEMS below for what now fills
-    # the gap they leave.
     storage_copies, generation_copies = energy_useful_copies(world)
     for name, count in ((ENERGY_STORAGE_ITEM, storage_copies),
                         (BASE_GENERATION_ITEM, generation_copies)):
@@ -372,11 +279,10 @@ def create_all_items(world) -> None:
                 break
             pool.append(create_item(world, name))
 
-    # Pad to the number of unfilled locations: traps by the player's trap
-    # weights, and the rest from PAD_ITEMS in turn.
+    # Pad the rest: trap_percentage of it as traps by the player's weights,
+    # the remainder from PAD_ITEMS in turn.
     remaining = max(0, unfilled - len(pool))
 
-    # Split what is left between traps and boons.
     traps = remaining * world.options.trap_percentage.value // 100
     for name in trap_sequence(world, traps):
         pool.append(create_item(world, name))
@@ -414,38 +320,12 @@ def trap_sequence(world, count: int) -> list:
     return world.random.choices(kinds, weights=[weights[k] for k in kinds], k=count)
 
 
-# WHAT PADS THE POOL, and why this is a placeholder rather than a design.
-#
-# Every filler kind now has a CAP: the ERN upgrades stop at 4 copies each, and
-# the two energy upgrades stop at whatever count reaches their maximum (20 each
-# by default). Capping them was the point - a copy that does nothing is the
-# defect that got build limits pulled - but it leaves a hole. At the defaults,
-# counted off a generated pool:
-#
-#     236 locations
-#      45 real items (unlocks, units, bonus, progressive ERN)
-#      24 ERN upgrades      (12 names x 2)
-#      40 energy upgrades   (20 + 20)
-#      63 traps             (50 percent of the 127 left)
-#     ---
-#      64 slots with no capped item left to put in them
-#
-# The boons pad them, because a one-shot effect is the only shape that can
-# absorb an arbitrary count honestly - the thirtieth copy refills weapons
-# exactly as well as the first.
-#
-# All ten share the load evenly, which is why there are ten: it cuts how many
-# of any one name a player sees to about a tenth.
-#
-# Progressive ERN was tried first and was wrong: padding with it meant a player
-# who set progressive_erns to 0 still received sixty-six of them, which
-# overrides an explicit option. A padder must not be something anyone can ask
-# for less of.
-#
-# STILL NOT A FINISHED DESIGN. About six copies of each at the defaults, more
-# with traps turned down, and a backlog arriving while ammo and energy are both
-# full fires them all for nothing. The real fix is more item KINDS to spread the leftover across, which
-# is the same gap the ERN upgrades were added to close.
+# What pads the pool once every capped item is placed (a copy past a cap would
+# do nothing). The boons, because a one-shot effect is the only kind that can
+# absorb an arbitrary count - the tenth copy is worth what the first was. Ten
+# names share the load evenly. Not a padder anyone can ask for less of: padding
+# with Progressive ERN would override progressive_erns. Not a finished design -
+# more item kinds would spread the leftover further.
 PAD_ITEMS = BOON_ITEMS
 
 
@@ -453,8 +333,7 @@ def filler_sequence(count: int) -> list:
     """`count` filler item names, for the slots left after every fixed count.
 
     The energy and ERN upgrades are placed as fixed counts in create_all_items,
-    so this is only reached for the leftover slots described above - and those
-    go to PAD_ITEMS.
+    so this only fills the leftover slots, from PAD_ITEMS.
     """
     if count <= 0:
         return []

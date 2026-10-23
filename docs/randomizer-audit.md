@@ -18,10 +18,36 @@ clone, because they import Archipelago itself.
     cd Archipelago
     python ../tools/audit/audit.py                       # the whole battery
     python ../tools/audit/derive.py                      # arithmetic vs generated
-    python ../tools/audit/depth.py     <label> <seeds> ["opt: val, ..."]
-    python ../tools/audit/funnel.py    <seeds> <starters>
-    python ../tools/audit/mixed.py     <label> <seeds>
-    python ../tools/audit/repro.py     <seed> [starters]
+    python ../tools/audit/depth.py     [label] [seeds] ["opt: val, ..."]
+    python ../tools/audit/funnel.py    [seeds] [starters]
+    python ../tools/audit/mixed.py     [label] [seeds]
+    python ../tools/audit/repro.py     <seed> <starters>
+    python ../tools/audit/casualrate.py                  # N=200 by default
+    python ../tools/audit/fillrate.py  [TestNoTraps ...] # N=60 per class by default
+    python ../tools/audit/realfillrate.py                # N=2000 by default
+    python ../tools/audit/bootstrapcheck.py
+    python ../tools/audit/repro_casual.py [seed]
+    PYTHONUNBUFFERED=1 PYTHONHASHSEED=0 py -3.13 -u ../tools/audit/earlysweep.py \
+        --shape solo --seeds 2000 --out <dir>
+
+Defaults when an argument is left out: `depth.py` labels the run `run`, takes
+20 seeds and the default options; `funnel.py` takes 60 seeds at 2 starters;
+`mixed.py` labels the run `mixed` and takes 40 seeds. Pass `repro.py` its
+starter count explicitly: its default, 1, is below `StarterMissions`' floor of 2
+and fails option validation. The three rate scripts take their seed count from
+the `N` environment variable; `realfillrate.py` also reads `OWN_FILL=0` (our own
+fill off) and `OPTIONS=default|casual|notraps|alltraps|noerns`. `earlysweep.py`
+requires `--shape` (solo, cw4x2, cw4x4, cw4+1, cw4+4, cw4x2+2, cw4+1-narrow)
+and `--out` (a results directory outside the repo); `--seeds` defaults to 2000,
+and `--logic` / `--early-weapon` pin one value instead of rolling it.
+
+`audit.py` writes its results to `.aptest/audit/` (`audit-quantities.json`,
+`audit-weapons.json`). `derive.py` reads `audit-quantities.json` from there, so
+run `audit.py` first; without that file `derive.py` prints only the derived
+location and item-id totals, says the file is missing, and stops.
+
+`tools/audit/logictable.py` is not a measurement: it generates
+`docs/randomizer-logic.md` from `rules.py`.
 
 Send stderr to its own file rather than merging it - Archipelago logs warnings
 that will otherwise sit on top of the progress lines:
@@ -32,12 +58,18 @@ that will otherwise sit on top of the progress lines:
 
 | script | measures |
 |---|---|
-| `audit.py` | Static tables, cross-language agreement with the mod, in-process reachability, a 15-configuration generation matrix, pool quantities, and a weapon-timing sweep |
-| `derive.py` | The pool computed in CLOSED FORM from `create_all_items`, checked against what really generated. This is the important one - see below |
+| `audit.py` | Static tables, cross-language agreement with the mod, in-process reachability, a 15-configuration generation matrix plus a 4-player multiworld, pool quantities, and a 20-seed weapon-timing sweep. The sweep reads the spoiler's Playthrough, so it cannot see the redundant half of an OR pair (trap 1 below); `depth.py` is the true-depth measurement |
+| `derive.py` | The pool computed in CLOSED FORM from `create_all_items`, checked against the generation `audit.py` last recorded. This is the important one - see below |
 | `depth.py` | True placement depth of named items, via `MultiWorld.get_spheres()`. Reports by item and by ROLE (opening weapon vs second weapon) |
-| `funnel.py` | Hunts fill failures at a given `starter_missions`, then diagnoses the shape of the opening: what is reachable with nothing, with everything, and whether the goal is satisfiable |
-| `mixed.py` | A multiworld with another game in it (ChecksFinder), to separate "our funnel" from "the fill's problem" |
-| `repro.py` | One seed, with the whole `FillError` printed rather than its first line |
+| `funnel.py` | Hunts fill failures at a given `starter_missions`. If any seed failed, it then diagnoses the shape of the opening on a FRESH world at the same options, not the failing seed: what is reachable with nothing, with everything, and whether the goal is satisfiable |
+| `mixed.py` | A multiworld with another game in it (ChecksFinder), to separate "our funnel" from "the fill's problem". As written its yaml asks for `starter_missions: 1`, below the floor of 2, so every seed fails option validation and it measures nothing until that is changed |
+| `repro.py` | One seed, with the `FillError`'s unplaced items, already-placed block and placements printed (each truncated), rather than its first line |
+| `casualrate.py` | `TestCasualLogic.test_fill` failure rate, after a positive control; prints a `repro_casual.py` command for the first failing seed |
+| `fillrate.py` | `test_fill` failure rate for every class in `apworld/cw4/test/test_options.py` that has one, or only the classes named, after a positive control |
+| `realfillrate.py` | Failure rate through the real generation steps plus `distribute_items_restrictive`, after a positive control; also counts own-fill retries and unbeatable seeds. A seed with unreachable locations is not counted: under a normal (non `-O`) Python `fulfills_accessibility()` raises `FillError` and ends the run (docs/backlog.md) |
+| `bootstrapcheck.py` | Whether the casual bootstrap engages, structurally: the threshold, the opening width against it, and that `bootstrap_opening` placed something |
+| `repro_casual.py` | Pins one casual seed (default: the original CI failure) and forces casual after `generate_early`, which moves the RNG stream; for a seed from a sweep use `repro.py` |
+| `earlysweep.py` | Where `early_weapon` and the early mission unlock actually LAND, through `Generate.main` and `Main.main`, across seven multiworld shapes with the CW4 options rolled per seed. "Early" is computed three ways that must agree, with a forced-`FillError` control and a swap control |
 
 ## Derived, sampled, and proven - they are not the same
 
@@ -59,12 +91,13 @@ many and one filler too few.
 The ERN upgrade and energy blocks come off the top like the real items, not out
 of the filler remainder, because both are generated as FIXED counts before the
 trap split.
-It has to be fixed: a fifth copy of a capped item does nothing, and the padding
-fills however many slots are left, so it could hand out nine copies of one name
-and none of another.
+It has to be fixed: a copy past its configured count does nothing, and the
+padding fills however many slots are left, so it could hand out nine copies of
+one name and none of another.
 
 `derive.py` runs that against all 15 single-player configurations in its `CASES`
-list and compares it with real generated seeds. Currently 15 of 15 match exactly.
+list and compares it with the seeds `audit.py` last generated. 15 of 15 match
+exactly (run 2026-10-22, against the `audit.py` run of 2026-10-20).
 (`filler weights all zero` left both lists when the filler weight options were
 removed on 2026-10-20; for a day `derive.py` still listed it and reported a
 false STALE CACHE.) Generation is the CHECK on the arithmetic, not the source of
@@ -105,9 +138,10 @@ print a rate if the control does not fire.
 
 And for a sub-percent rate, sampling is the weak instrument. 0/800 after the fix
 is only about 90 percent confidence; `tools/audit/bootstrapcheck.py` asks the
-structural question instead - is the threshold 3 under casual and 2 otherwise,
-does `needs_bootstrap` now fire, did `bootstrap_opening` place anything - and
-answers it in two seeds rather than thousands.
+structural question instead - is the threshold 3 under casual and 2 otherwise
+(`SAFE_OPENING_MIN` + 1 and `SAFE_OPENING_MIN`), does the casual opening's width
+fall below it, did `bootstrap_opening` place anything - and answers it in two
+seeds rather than thousands.
 
 ## Measurement traps
 
@@ -120,9 +154,10 @@ Every one of these produced a confidently wrong number first.
    comparing today's formula against last week's generation.
 
    It now models the ERN block and refuses to pass when the cache predates it
-   ("STALE CACHE - rerun audit.py"). The same shape of bug bit the mod side the
-   same week: a ceiling patch was verified four times by a probe that read the
-   one accessor it had patched, while the game read a different one.
+   (it prints `STALE CACHE` and `rerun audit.py` on that configuration's row).
+   The same shape of bug bit the mod side the same week: a ceiling patch was
+   verified four times by a probe that read the one accessor it had patched,
+   while the game read a different one.
 
    Generally: if the thing you compare against can be older than the thing you
    changed, the comparison can pass for the wrong reason.
@@ -198,7 +233,7 @@ Every one of these produced a confidently wrong number first.
 | 2026-09-01 | `4d9ce94` | `early_weapon` honoured at one starter | requested weapon went first in 31 of 40 |
 | 2026-09-01 | `4d9ce94` | Item arrival, 20 seeds, mean depth 13.6 | Cannon med 4 (29%), Mortar med 6 (35%), Sniper med 10 (67%), Terp med 9 (62%), Sprayer med 9 (75%), **Missile Launcher med 9 (75%)** |
 | 2026-09-01 | `4d9ce94` | Energy Storage, 41 copies | 99 percent of its 250 ceiling by copy 21 - about 20 copies are dead |
-| 2026-09-01 | `4d9ce94` | Base Generation, 54 copies | **313 energy/sec** against a natural 3-4/s. The ramp is the wrong shape at this count |
+| 2026-09-01 | `4d9ce94` | Base Generation, 54 copies | **313 energy/sec** against the game's own ~1/s at GEN 1 (research-findings.md, "Energy: the store is the rift lab's ammo"). The ramp is the wrong shape at this count |
 | 2026-09-02 | `7ef049c`+ | ERN upgrade items added: 12 names, 4 copies each | 48 of 236, fixed counts, every copy useful |
 | 2026-09-02 | `7ef049c`+ | Pool arithmetic vs generated, 14 configurations | 14/14 exact, including both ends of `ern_upgrade_copies` |
 | 2026-09-02 | `7ef049c`+ | Default pool | 20 unlocks, 21 units, 3 bonus, 1 ERN, 48 ERN upgrades, 71 traps, 71 energy |
@@ -228,20 +263,19 @@ Every one of these produced a confidently wrong number first.
 
 ## Open, from the numbers above
 
-- The two energy upgrades are now 30 percent of the pool rather than 40, since
-  the ERN block took 48 slots. Both curves are still wrong - storage saturates
-  at copy 21 of 41, generation ramps to the wrong shape - so the rework still
-  stands. **CHANGED 2026-10-21: done.** Both are fixed counts now (20 + 20 of 236
-  at the defaults), and each copy is worth the maximum divided by the count
+- Closed: the energy-upgrade curves measured on 2026-09-01 (storage saturating
+  at copy 21 of 41, generation ramping to the wrong shape) were reworked on
+  2026-09-02 (`69e9774`, v0.1.2). Both are fixed counts (20 + 20 of 236 at
+  the defaults), and each copy is worth the maximum divided by the count
   (`EnergyRules`), so no copy is dead; the leftover slots go to the boons.
 - ERN upgrade items are classified FILLER, not useful, because they do nothing
   until the ERN Portal unlock arrives and a portal is built with an ERN docked.
-  Held loosely: Mine Production triples production once live, which is a large
+  Held loosely: Mine Production triples production at its ceiling (proven:
+  ern-upgrade-effects-at-ceiling), which is a large
   effect for something the fill treats as padding.
-- Missile Launcher is the latest-arriving item in the game, because it appears in
-  one rule that only applies under casual logic and is an OR with Sniper. (Since
-  2026-10-06 `easy` also requires it on its own from mission 13; the measurement
-  above predates that tier.) Sprayer
-  is second-latest for the same reason: it appears in no rule at all.
+- Missile Launcher arrived latest in the 2026-09-01 measurement, when its only
+  rule was casual's either-or with Sniper. The easy tier now also requires it
+  on its own from mission 13, which that measurement predates. Sprayer was
+  second-latest because it appears in no rule at all.
 - No full playthrough of a generated seed has been done. Everything here is
   structural; none of it says whether the result is fun.

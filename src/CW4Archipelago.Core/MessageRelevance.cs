@@ -28,7 +28,7 @@ public enum ApMessageKind
 
 /// <summary>
 /// Decides whether a server message concerns the local player, for the box's
-/// default relevant-only view. Player-specific events (item swaps, hints,
+/// default relevant-only view. Player-specific events (item sends, hints,
 /// collects, joins, ...) show only when they involve the active player; chat,
 /// server notices, command results and unknown kinds always show (so nothing
 /// is silently hidden). The show-all toggle in the box bypasses this entirely.

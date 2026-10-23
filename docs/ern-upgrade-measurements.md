@@ -14,7 +14,7 @@ to 1 over `EFFICIENCY_TIME` (3600 ticks), tracked as a TIMESTAMP in
 `dockedTimes[]` - efficiency is `(tickCount - dockedTimes[i]) / EFFICIENCY_TIME`.
 
     Progressive ERN Efficiency Rate: <upgrade>   fills faster   -> retreat dockedTimes[i]
-    Progressive ERN Efficiency Cap:  <upgrade>   higher ceiling -> scale the efficiency accessor
+    Progressive ERN Efficiency Cap:  <upgrade>   higher ceiling -> cap UNCLAMPED elapsed time
 
 **The bug that cost the most time.** `ERNInterface` exposes efficiency twice:
 
@@ -54,7 +54,7 @@ actual movement speed at 200 percent.
 
 **Build Speed is NOT linear**, and needed its own ceiling. At the usual 2.0 it
 measured 33 ticks - about 11x base - which made construction near instant and
-dwarfed the +62.5 percent that four copies of Energy Production buy.
+dwarfed the +62.5 percent that a full set of Energy Production cap items buys.
 
 Designer's target: "double the 100 percent", i.e. 93 ticks. Swept in-game with
 the (now retired) `ern-buildcap-test.sh`, every level twice in one session:
@@ -104,7 +104,11 @@ instead of steepening it. Measured after the change:
 | | ramp rate | ticks to 100% | ticks to 200% |
 |---|---|---|---|
 | no cap items | 0.700 eff / 2520 ticks = 1/3600 | 3600 | n/a |
-| 4 cap items | 1.625 eff / 5940 ticks = 1/3600 | 3600 | 7200 |
+| 4 cap items | 1.30 eff / 4680 ticks = 1/3600 | 3600 | 7200 |
+
+The 4-cap row was re-measured on 2026-10-22: efficiency read exactly
+elapsed / 3600 at every sample from 0.58 to 1.88, and sat at 2.0 by tick 7307
+(proven: ern-cap-extends-ramp).
 
 Identical fill rate; both cross 100 percent after the same 3600 ticks, and the
 capped slot then climbs a second full ramp to 200. Panel text tracked it 37, 59,
@@ -119,11 +123,14 @@ being two.
 Implementation note: computed in `ErnUpgrades.ComputeEffective` and read by the
 patches, because the STATIC `ERNInterface.GetEfficiency` has no port to read
 `dockedTimes` from. It is applied as a MAX so our arithmetic can never drag the
-game's own efficiency down, and with no cap item held the override stays -1 and
-vanilla behaviour is byte-identical.
+game's own efficiency down, and with no cap item held and no `ERN Surge` boon
+running the override stays -1 and vanilla behaviour is byte-identical. (A surge
+raises the override to 1.0 for `ErnUpgrades.SurgeTicks`; the cap MAX can lift
+it further.)
 
-Adding cap items to a slot that is ALREADY full still snaps it to 200 percent,
-because elapsed time is already past the ceiling. An ERN that has been parked a
+Adding cap items to a slot whose ERN has been docked long enough (two
+EFFICIENCY_TIMEs for a 200 percent ceiling) lifts it straight to the new
+ceiling, because elapsed time is already past it. An ERN that has been parked a
 while pays off immediately; a freshly docked one has to earn it.
 
 ## What the player sees
@@ -139,9 +146,6 @@ Designer's call: the number is the easier of the two to read, so the text is the
 surface that matters and the bar is left alone. (The bar read `fillAmount=1` at
 every value including 0 percent in these runs, but the panel was closed
 throughout, so treat that as unmeasured rather than broken.)
-
-Adding boosts to a slot that is ALREADY full snaps it 100 -> 200 instantly.
-That is intended: an item arriving should pay off immediately.
 
 ## Mine Production: measured, and the three observables it took
 
@@ -208,8 +212,9 @@ resumption.
 The rate readout climbs while an upgrade ramps, so a level sampled mid-climb
 reads as a different level. Sampled straight after setup it gave 2.1, 2.3, 2.9,
 3.0 - and the climb was the docked ERN ramping, not the economy spinning up.
-`stable_rate` requires three consecutive identical reads before recording, and
-reports a level as unusable rather than quoting a number from mid-ramp.
+`stable_rate` in the retired `ern-mine-measure.sh` required the same reading
+four times in a row before recording, and reported a level as unusable rather
+than quoting a number from mid-ramp.
 
 ## Strength comparison, all six at their ceiling
 
@@ -218,12 +223,13 @@ reports a level as unusable rather than quoting a number from mid-ramp.
 | Mine Production | +100 percent | 3.00x |
 | Move Speed | about +90 percent | about 2.8x |
 | Fire Rate | reload 8 -> 6 -> 4 | 2.00x rate |
-| Build Speed | see its own ceiling | 1.88x (capped at 150 percent) |
+| Build Speed | see its own ceiling | 3.67x (363 -> 99 ticks; 1.88x the 100 percent rate; capped at 150 percent) |
 | Fire Range | +25 percent | 1.50x range |
 | Energy Production | +31.25 percent | 1.63x |
 
-Mine Production and Move Speed are the strongest, Energy Production the weakest
-by some way. Worth a balance pass now that all six are known.
+Against no upgrade, Build Speed (even capped at 150 percent), Mine Production
+and Move Speed are the strongest, Energy Production the weakest by some way.
+Worth a balance pass now that all six are known.
 
 ## Tools
 

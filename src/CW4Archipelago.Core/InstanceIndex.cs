@@ -5,33 +5,14 @@ namespace CW4Archipelago.Core;
 
 /// <summary>
 /// WHICH instance a particular structure is, so a check belongs to the thing you
-/// completed rather than to how many you have completed.
+/// completed rather than to how many you have completed - the apworld puts
+/// different requirements on different instances.
 ///
-/// The old rule was a high-water mark: the Nth completion sent "Nullify N". So
-/// nullifying the hard enemy first sent "Nullify 1", and 203 of the 236
-/// locations behaved that way. Worse than untidy - the apworld puts DIFFERENT
-/// requirements on different instances (Sequence's five targets in darkness need
-/// a Chronat; Shattered's top-left totem needs a mover), and under a high-water
-/// mark those requirements attached to an arbitrary structure.
-///
-/// The identity is the structure's MAP CELL, which is fixed by the map and so
-/// survives a save and reload. Confirmed against the interop metadata rather
-/// than assumed - an earlier draft of this asserted cellX/cellY were on the unit
-/// with nothing to back it up:
-///
-///   nullify, caches   UnitManager.cellX / .cellY, Int32 properties
-///   totems            Totem carries no cell; the unit on the same object does,
-///                     and UnitManager.GetCellX(float) converts a world axis
-///                     otherwise
-///
-/// ORDERING IS BY (Y, X) ASCENDING, and it has to be an explicit sort because
-/// the game holds these in HashSets - iteration order is not defined, so the
-/// order structures arrive in is not an identity at all.
-///
-/// Nothing here knows about difficulty. A low index is not an easy target: once
-/// an index is a fixed structure, difficulty is not monotonic in the index, which
-/// is exactly why the apworld's escalating tiers had to become an explicit
-/// per-instance map at the same time as this landed.
+/// The identity is the structure's 1-based rank by MAP CELL, (cellY, cellX)
+/// ascending. The cell is fixed by the map, so it survives save and reload; the
+/// sort is explicit because the game holds these in HashSets. Cells come from
+/// UnitManager.cellX/cellY (a totem uses the unit on the same object). A low
+/// index is not an easy target. See docs/randomizer-design.md "Structural rules".
 /// </summary>
 public static class InstanceIndex
 {
@@ -97,25 +78,13 @@ public static class InstanceIndex
     /// <summary>A cell as a key, in the form MapCells writes it.</summary>
     public static string Key(int x, int y) => x + "," + y;
 
-    /// <summary>Instances done, for structures that DISAPPEAR when completed.
+    /// <summary>Instances taken, for caches, which are DESTROYED when collected,
+    /// so the live set says which are left but never which one was taken.
+    /// proven: cache-pickup-is-destroyunit (docs/proven-requirements.json)
     ///
-    /// Caches are the case, and they are the awkward one. A nullified structure
-    /// stays in the scene wearing IsSuppressed(), and a finished totem stays
-    /// wearing totemComplete - so for both, identity is readable from live state
-    /// forever. A collected cache is DESTROYED: measured 2026-09-08 on Farsite,
-    /// taking one moved mustCollect from 2 to 1 and the InfoCache objects in the
-    /// scene from 2 to 1 with none of them flagged retrieved. So the live set
-    /// can say which caches are LEFT and can never say which one was taken.
-    /// (Measured through DestroyUnit, which is the path that moves mustCollect;
-    /// a hands-on pickup cannot be scripted, so that is as close as automation
-    /// reaches.)
-    ///
-    /// Hence a known list. `remembered` is the full cell list in instance order,
-    /// from MapCells, and anything in it that is no longer present has been
-    /// taken. Only Farsite, Archon and Sequence
-    /// have two caches at all; the other 14 campaign missions with a cache have
-    /// one, where this
-    /// degenerates to "the single cache, taken or not".</summary>
+    /// `remembered` is the mission's full cell list in instance order (MapCells);
+    /// a remembered cell missing from `remaining` was taken. Instances past
+    /// locationCount are dropped.</summary>
     public static List<int> DoneFromRemembered(
         IReadOnlyList<string> remembered,
         IReadOnlyList<(int X, int Y)> remaining,

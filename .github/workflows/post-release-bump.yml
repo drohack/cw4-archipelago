@@ -1,17 +1,9 @@
 name: Post-release version bump
 
-# Bump the version the moment a release is published.
-#
-# WHY THIS IS AUTOMATIC. A version has to identify exactly one code state, and
-# twice it did not: v0.1.1 shipped and main kept calling itself 0.1.1 for twelve
-# commits including an item rename, then v0.1.2 shipped and main sat four commits
-# past it. Both times a player could hold a mod and an apworld agreeing on a
-# version number and disagreeing about what the items were called.
-#
-# The CI `version` job now FAILS any push where main sits past a shipped tag
-# still claiming that tag's version, which makes the bump mandatory - so it
-# should not depend on anyone remembering. Publishing a release is the only
-# moment it is ever needed, so that is the trigger.
+# Bump the version the moment a release is published. A version must identify
+# exactly one code state, and ci.yml's `version` job fails any push where main
+# sits past a shipped tag still claiming its number, so the bump is mandatory
+# and must not depend on anyone remembering.
 #
 # No loop: a push made with GITHUB_TOKEN does not start another workflow run.
 on:
@@ -25,19 +17,9 @@ jobs:
   bump:
     name: Bump to the next patch version
     runs-on: ubuntu-latest
-    # A PRE-RELEASE BUMPS TOO, and the reasoning that said otherwise was wrong.
-    #
-    # This used to be `if: github.event.release.prerelease == false`, on the
-    # grounds that "a pre-release is not the shipped version, so it does not
-    # consume one". It consumes the TAG, which is the only thing the CI rule
-    # above looks at: ci.yml tests bare tag existence and GitHub tags a
-    # pre-release identically. So skipping the bump here left main claiming a
-    # version that was already tagged, and the `version` job went red on the
-    # next push with no automation to fix it - which is exactly the state
-    # v0.2.0 was about to create.
-    #
-    # The rule is now the same on both paths: publishing under a vX.Y.Z tag
-    # consumes that number, however the release is flagged.
+    # Pre-releases bump too: ci.yml checks bare tag existence and GitHub tags a
+    # pre-release like any other, so publishing under vX.Y.Z consumes that
+    # number however the release is flagged.
     steps:
       - uses: actions/checkout@v4
         with:
@@ -61,20 +43,10 @@ jobs:
           patch=${rest#*.}
           next="$major.$minor.$((patch + 1))"
 
-          # THE VERSION MAY ONLY EVER GO FORWARD.
-          #
-          # `next` is derived from the released TAG and nothing here had ever
-          # compared it to the tree. Publishing - or re-publishing, or
-          # un-drafting - a release for an OLDER tag therefore rewrote all three
-          # files DOWNWARD onto a number that has already shipped. tools/
-          # bump-version.ps1 has refused to do that since it was written
-          # ("Refuse to bump ONTO a version that has shipped"); the automated
-          # path, which is the one that actually runs, did not.
-          #
-          # It is worse than it looks: the comment at the top of this file notes
-          # that a push made with GITHUB_TOKEN starts no workflow run, so the CI
-          # `version` job never sees the commit that introduces the bad number.
-          # main stays green while carrying a shipped version.
+          # The version may only go forward. `next` comes from the released TAG,
+          # so publishing (or re-publishing, or un-drafting) an older release
+          # would otherwise rewrite the files downward onto a shipped number -
+          # and this push starts no CI run to catch it.
           current=$(python3 -c "import json;print(json.load(open('apworld/cw4/archipelago.json'))['world_version'])")
           echo "current=$current released=$released next=$next"
           # Strictly BACKWARD is the error. Equal is not: re-publishing a release
@@ -83,8 +55,7 @@ jobs:
           # Failing that case would turn a routine re-publish into a red job.
           #
           # sort -V, not a string compare - 0.1.10 is GREATER than 0.1.9 and a
-          # lexical test says the opposite. That trap is live in this repo: it
-          # fooled one audit agent into reporting v0.1.10 as never released.
+          # lexical test says the opposite.
           if [ "$(printf '%s\n%s\n' "$current" "$next" | sort -V | tail -1)" != "$next" ]; then
             echo "::error::refusing to move the version backwards - the tree says $current and this release wants $next"
             exit 1
@@ -101,7 +72,7 @@ jobs:
           echo "next=$next" >> "$GITHUB_OUTPUT"
           echo "bumping to $next"
 
-      - name: Rewrite the three files
+      - name: Rewrite the three version files and open the next CHANGELOG section
         env:
           NEXT: ${{ steps.next.outputs.next }}
         run: |
@@ -113,9 +84,8 @@ jobs:
 
           nxt = sys.argv[1]
 
-          # Every file is read and written as UTF-8 WITHOUT a BOM. The local
-          # bump script got this wrong once and put a U+FEFF at the head of
-          # archipelago.json, where it breaks json.load.
+          # UTF-8 WITHOUT a BOM: a BOM at the head of archipelago.json breaks
+          # json.load.
           edits = [
               ("src/CW4Archipelago/CW4Archipelago.csproj",
                r"(<Version>)[^<]+(</Version>)", rf"\g<1>{nxt}\g<2>"),
@@ -132,12 +102,9 @@ jobs:
               io.open(path, "w", encoding="utf-8", newline="").write(new)
               print(f"{path} -> {nxt}")
 
-          # OPEN THE NEXT SECTION. check_release.py wants a CHANGELOG section
-          # for the version main is at, on every push. This bump used to move
-          # the version and leave the CHANGELOG alone, so the first push after
-          # every release failed CI until someone added the heading by hand
-          # (first seen after v0.2.2). The placeholder title is refused when
-          # packaging, so it cannot ship as release notes.
+          # Open the next CHANGELOG section: check_release.py wants one for the
+          # version main is at, on every push. Its "Unreleased" title is refused
+          # at packaging, so it cannot ship as release notes.
           cl = io.open("CHANGELOG.md", encoding="utf-8").read()
           if not re.search(rf"^##\s+v{re.escape(nxt)}\b", cl, re.M):
               first = re.search(r"^## v", cl, re.M)

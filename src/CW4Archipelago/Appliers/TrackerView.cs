@@ -32,7 +32,8 @@ public sealed class TrackerView
     private const int CustomObjectiveIndex = 5;
 
     // Cached while the map is open: the planets, and each planet's objective
-    // markers. Both are stable for as long as the Galaxy scene is loaded.
+    // markers. A planet's entry is dropped whenever its markers change
+    // (DropMarkerCache on Refresh, and ReconcileGlyphs).
     private SpanNetworkPlanet[]? _planets;
     private readonly Dictionary<IntPtr, SpanNetworkPlanetObjective[]> _markers = new();
 
@@ -55,20 +56,14 @@ public sealed class TrackerView
 
     /// <summary>Mark the map as needing a repaint. Safe to call from any thread:
     /// it only sets a bool, and all Unity work happens in ApplyTints on the main
-    /// thread. Called when the map opens, when the scene changes, and when
-    /// Archipelago state changes.</summary>
+    /// thread.</summary>
     public void Invalidate() => _dirty = true;
 
-    /// <summary>Called from LateUpdate, but does NOTHING unless something has
-    /// actually changed.
-    ///
-    /// This used to poll: a whole-scene FindObjectsOfType every frame to notice
-    /// the map had opened (2256 searches in twenty seconds on the menu alone),
-    /// then a re-assert of every planet's visuals every frame because the game's
-    /// own Refresh() overwrites them. Both are now events -
-    /// SpanStartPatch and PlanetRefreshPatch below - so the per-frame cost is the
-    /// one bool test above. Unity offers no way to run main-thread code without
-    /// SOME frame hook, so that test is the floor, not a compromise.</summary>
+    /// <summary>Called from LateUpdate, but does NOTHING unless Invalidate was
+    /// called. SpanStartPatch and PlanetRefreshPatch drive repaints, so the
+    /// per-frame cost is one bool test; tools/eventdriven-test.sh asserts zero
+    /// LOGGED scans on the menu. See docs/developing.md "The audit was measured,
+    /// not just reasoned".</summary>
     public void ApplyTints()
     {
         if (!_dirty)
@@ -144,70 +139,48 @@ public sealed class TrackerView
         try { if (p.objectiveContainer != null) p.objectiveContainer.gameObject.SetActive(unlocked); } catch { }
     }
 
-    /// <summary>Spacing between objective icons, in the container's local units.
-    /// Measured off every planet on the map: icon k sits at x = 0.55 * k, y = z =
-    /// 0, scale 0.7, in ascending objective order.</summary>
+    /// <summary>Spacing between objective icons, in the container's local units:
+    /// icon k sits at x = GlyphSpacing * k. proven:
+    /// objective-marker-setter-retextures (docs/proven-requirements.json)</summary>
     private const float GlyphSpacing = 0.55f;
 
     /// <summary>Name given to the markers we add, so a later pass recognises its
     /// own work instead of cloning a second one.</summary>
     private const string AddedGlyphName = "APObjectiveGlyph";
 
-    /// <summary>Make the planet's icon set match the objective slots that
-    /// actually have checks in this slot.
+    /// <summary>Make the planet's icon set match the objective slots that have
+    /// checks in this slot, or before a server has said, the slots the mission
+    /// contains (MissionRules.ExpectedObjectiveIndices).
     ///
-    /// Why this is needed: the map draws one icon per objective in the MAP FILE's
-    /// authored list, which is not always the mission's real objective set.
-    /// Nineteen of the twenty missions agree; Farsite draws a Totems icon and has
-    /// no totems at all, while its two caches and its custom objective get no
-    /// icon - so their status could not be read off the map. Vanilla does the
-    /// same, so this is the game's data rather than a regression, and the fix is
-    /// generic rather than a special case for mission 1: it is driven by the
-    /// locations, so it is a no-op wherever the game already agrees, and it
-    /// self-corrects if a game update changes the map data.
-    ///
-    /// Three measured facts make this cheap:
-    ///   - Writing `objective` RE-TEXTURES the marker. The property setter swaps
-    ///     the material (ObjTotem -> ObjCollect, verified), so re-pointing an
-    ///     existing icon needs no donor, no prefab hunt and no material copying.
-    ///   - The layout is x = 0.55 * k with nothing else varying, so a new icon
-    ///     can be placed exactly where the game would have put it. There is no
-    ///     Unity layout component to do it for us.
-    ///   - A clone of an existing marker keeps the SOURCE's local position, so the
-    ///     position must always be written, including for the clone.
-    ///
-    /// And one that makes it worth doing anyway: the game's own Refresh APPENDS
-    /// its authored markers without clearing the container, so every Refresh
-    /// leaves another exact copy stacked on the previous one (measured: 3 -> 4 ->
-    /// 5 children on consecutive calls). Those duplicates are invisible because
-    /// they overlap perfectly, and hiding the surplus here absorbs them.
-    ///
-    /// Runs from Paint, so it is on the event path - map open, planet refresh, and
-    /// Archipelago state change - and never per frame.</summary>
+    /// The map draws the MAP FILE's authored markers, which can differ from the
+    /// mission's real objectives (Farsite). Driven by the locations, so it is a
+    /// no-op wherever the game already agrees. Writing `objective` re-textures a
+    /// marker (proven: objective-marker-setter-retextures
+    /// (docs/proven-requirements.json)), a clone keeps its source's position so
+    /// position is always written, and the game's Refresh appends duplicate
+    /// markers that this hides (proven: planet-refresh-appends-markers). Runs
+    /// from Paint, never per frame. See docs/developing.md "The icon set, not
+    /// just its colour".</summary>
     private void ReconcileGlyphs(SpanNetworkPlanet p, int mission, SlotState state)
     {
         var want = MissionRules.ExpectedObjectiveIndices(state, mission);
         if (want.Count == 0)
-            return;   // nothing known yet (no server); leave the map alone
+            return;   // the mission has no known objectives; leave the map alone
 
         Transform container;
         try { container = p.objectiveContainer; } catch { return; }
         if (container == null)
             return;
 
-        // includeInactive MUST be true. FindObjectsOfType and an active-only
-        // walk both skip the markers of every locked planet, because the mod
-        // deactivates their whole objectiveContainer - an earlier version of this
-        // search reported "no marker with objective=4" on a map that has
-        // fourteen of them. It also matters here for reusing markers this method
-        // hid on a previous pass.
+        // includeInactive MUST be true: markers this method hid on a previous
+        // pass must be found again to be reused.
         SpanNetworkPlanetObjective[] markers;
         try { markers = container.GetComponentsInChildren<SpanNetworkPlanetObjective>(true); }
         catch { return; }
         if (markers == null || markers.Length == 0)
             return;
 
-        // Already correct? Then touch nothing. This is the case on nineteen
+        // Already correct? Then touch nothing. This is the case on most
         // planets, and it keeps the common path to a handful of field reads.
         if (Matches(markers, want, mission))
             return;
@@ -245,8 +218,7 @@ public sealed class TrackerView
             try { live[k].gameObject.SetActive(false); } catch { }
         }
 
-        // The marker cache is built on the assumption that a planet's markers do
-        // not change while the map is open. We just changed them.
+        // This planet's markers just changed; drop its cached array.
         _markers.Remove(p.Pointer);
         ModCore.Log.LogInfo(
             $"TRACKER: reconciled {MissionRules.Specifier(mission)} icons to " +
@@ -277,9 +249,8 @@ public sealed class TrackerView
     /// would have put it. Writing `objective` is what changes the icon.</summary>
     private static void Configure(SpanNetworkPlanetObjective m, int mission, int objective, int ordinal)
     {
-        // Draw the ALIASED index - Farsite's Custom check is shown as a totem,
-        // because lighting its two totems is what the mission actually asks.
-        // ColorGlyphs inverts this when it reads the marker back.
+        // Draw the ALIASED index (ObjectiveIcons.IconAlias). ColorGlyphs inverts
+        // this when it reads the marker back.
         int drawn = ObjectiveIcons.DisplayObjective(mission, objective);
         try { if (!m.gameObject.activeSelf) m.gameObject.SetActive(true); } catch { }
         try { if (m.objective != drawn) m.objective = drawn; } catch { }
@@ -327,8 +298,8 @@ public sealed class TrackerView
         try { container = p.objectiveContainer; } catch { return; }
         if (container == null)
             return;
-        // Cached: GetComponentsInChildren allocates and walks the hierarchy, and
-        // a planet's markers do not change while the map is open.
+        // Cached: GetComponentsInChildren allocates and walks the hierarchy. The
+        // entry is dropped whenever this planet's markers change.
         SpanNetworkPlanetObjective[]? markers;
         if (!_markers.TryGetValue(p.Pointer, out markers) || markers == null)
         {
@@ -350,9 +321,7 @@ public sealed class TrackerView
             // locations would leave it permanently green.
             int objIndex = ObjectiveIcons.LogicalObjective(mission, drawnIndex);
             // One marker stands for every instance of that objective, so
-            // aggregate them. Asking for a single type-shaped name matched
-            // nothing after locations became per-instance, which quietly
-            // disabled this colouring altogether.
+            // aggregate them.
             var locations = MissionRules.LocationsForObjective(state, mission, objIndex);
 
             TrackerStatus status;
@@ -362,29 +331,17 @@ public sealed class TrackerView
             {
                 // The finale's custom objective is what the mission-count gate
                 // blocks, so it reads as not-reachable until the gate opens.
-                // Only that one: the other objectives really are collectable,
-                // and coloring them red would be a lie.
+                // Only that marker: the other objectives' checks are
+                // collectable, except the neutron reactor's own Nullify check
+                // (see FinaleLock), and colouring them red would be a lie.
                 status = TrackerStatus.Locked;
             }
             else if (locations.Count == 0)
             {
-                // The map's marker set does not always match the mission. Farsite
-                // draws a TOTEMS icon and the mission has no totems at all - it
-                // has two caches and a custom objective, measured live - so that
-                // marker maps to no Archipelago location.
-                //
-                // Leaving it alone was the bug: it keeps the game's own bright
-                // green, which in this map's language now means "reachable and in
-                // logic". A planet was therefore showing a confident green icon
-                // for something that is not a check. Falling back to the mission's
-                // overall status keeps every visible icon meaningful, and keeps
-                // the promise that a shown planet always reads as one of the four
-                // tracker colours.
-                //
-                // The icon's SHAPE is corrected separately, by ReconcileGlyphs.
-                // This only decides the colour of a marker that stands for no
-                // location in this slot - which, with no server yet, is every
-                // marker.
+                // A marker that stands for no location in this slot (no server
+                // yet, or an objective this seed excludes) takes the mission's
+                // overall status, so every visible icon is one of the four
+                // tracker colours rather than the game's own green.
                 status = TrackerRules.MissionStatus(state, mission);
             }
             else
@@ -433,10 +390,8 @@ public sealed class TrackerView
 /// The mission map just opened, so the planets now exist.
 ///
 /// Span is the map's own controller and its Start runs when the panel opens.
-/// Before this, the mod polled - a whole-scene FindObjectsOfType every frame -
-/// purely to notice this moment, which on the main menu meant searching the
-/// entire game about a hundred times a second and finding nothing, because the
-/// Galaxy scene is both the menu and the map.
+/// The Galaxy scene is both the menu and the map, so this is the cheap signal
+/// that the planets are there.
 /// </summary>
 [HarmonyPatch(typeof(Span), nameof(Span.Start))]
 public static class SpanStartPatch
@@ -454,21 +409,11 @@ public static class SpanStartPatch
 ///
 /// SpanNetworkPlanet.Refresh rebuilds a planet's display from the player's
 /// vanilla save, which would re-show spheres for missions Archipelago has locked.
-/// The mod used to win that race by re-asserting every planet's visuals every
-/// frame. Patching the repaint is the same lesson the finale lock taught twice:
-/// hook the thing that overwrites you rather than outrunning it.
-///
-/// Repainting the whole map rather than just `__instance` is the fix for the
-/// flashing planet, and the reason is worth keeping: refreshing one planet also
-/// changes its NEIGHBOURS, because the map reveals connected planets. A
-/// per-instance repaint therefore left the neighbour showing its unlocked sphere
-/// with nothing to correct it. Measured: unlocking "Not My Mars" left "Ruins
-/// Repurposed" showing its sphere for twenty-plus consecutive frames - the
-/// Refresh counter unmoving throughout, so no per-planet hook could have caught
-/// it - until an unrelated state change happened to trigger a full repaint.
-///
-/// The cost is one full repaint per Refresh, and Refresh runs about two dozen
-/// times per visit to the map, not per frame.
+/// The whole map is repainted because refreshing one planet also reveals its
+/// neighbours (proven: planet-refresh-repaints-neighbours
+/// (docs/proven-requirements.json)). Refresh runs a couple of dozen times per
+/// visit to the map, not per frame. See docs/developing.md "The flashing
+/// planet: one hook was not enough".
 /// </summary>
 [HarmonyPatch(typeof(SpanNetworkPlanet), nameof(SpanNetworkPlanet.Refresh))]
 public static class PlanetRefreshPatch
@@ -491,10 +436,11 @@ public static class PlanetRefreshPatch
             ModCore.DropPlanetMarkerCache(__instance);
             // This planet now; its neighbours on the next LateUpdate.
             //
-            // This terminates: the sweep only calls Refresh again when a
-            // planet's forceUnlocked actually CHANGES, and the recursion guard
-            // means such a nested Refresh cannot schedule a further sweep. So the
-            // worst case is one extra repaint frame, not a loop.
+            // This terminates: Paint calls Refresh only when a planet's
+            // forceUnlocked actually CHANGES. A Refresh from inside this postfix
+            // is swallowed by the guard; one from the LateUpdate sweep comes back
+            // here and schedules one more sweep, which finds nothing left to
+            // change. So the worst case is one extra repaint frame, not a loop.
             ModCore.RepaintPlanet(__instance);
             ModCore.InvalidateTracker();
         }
@@ -535,11 +481,8 @@ public static class PlanetClickPatch
 /// native completion indicators reflect the multiworld, not local save data.
 ///
 /// An objective is complete when every one of its locations is checked
-/// (MissionRules.TryObjectiveComplete). This used to look up the type-shaped
-/// name ("Home - Nullify"), which per-instance locations do not have, so every
-/// counted objective fell through to the game's own save - and the local save
-/// can say a mission is done when the multiworld does not. The debug plugin's
-/// "fake:dump" and tools/objective-complete-test.sh read this back.
+/// (MissionRules.TryObjectiveComplete). tools/objective-complete-test.sh
+/// asserts it.
 /// </summary>
 [HarmonyPatch(typeof(SpanNetworkPlanet), nameof(SpanNetworkPlanet.FakeIsMissionObjectiveComplete))]
 public static class FakeCompletePatch

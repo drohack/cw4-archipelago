@@ -1,16 +1,13 @@
 #!/bin/bash
-# Time the reconnect backoff against a dead port, for as long as it takes.
+# Time the reconnect backoff against a dead port, so tools/offline-test.sh's
+# bound on "attempt 2 firing" is set from data rather than a guess (result:
+# proven: dead-port-reconnect-schedule, docs/proven-requirements.json).
 #
-# offline-test asserts a SECOND attempt gets scheduled - the assertion that
-# caught the retry chain dying - but it has to bound its wait, and a bound is a
-# guess unless somebody has measured the real interval. Once that guess is too
-# tight the harness reports the give-up bug on a client that is behaving
-# perfectly, which is the same misleading-verdict trap as an unusable premise.
+# Launches offline against a port nothing is listening on, then prints a
+# timestamped line for every "AP RECONNECT: attempt" log line until the window
+# closes. Set the harness bound from the gaps, with headroom.
 #
-# This measures instead: launch offline against a port nothing is listening on,
-# then print a timestamped line for every reconnect the mod schedules until the
-# window closes. Read the gaps off the output and set the harness bound from
-# them, with headroom.
+# Usage: tools/retry-interval.sh [seconds]   (default 420; game must be CLOSED)
 set -u
 
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh" \
@@ -81,9 +78,7 @@ alive && { echo "ABORT: a CW4 process would not die"; exit 1; }
 cd "$GAME_DIR" && ./CW4.exe > /dev/null 2>&1 &
 START=$SECONDS
 
-# Wait for the process to APPEAR before ever asking whether it has gone. Polling
-# liveness straight after the launch reported GAME EXITED three seconds into a
-# fourteen-second startup.
+# Wait for the process to APPEAR before ever asking whether it has gone.
 for i in $(seq 1 40); do alive && break; sleep 1; done
 alive || { echo "ABORT: the game never started"; exit 1; }
 echo "  process up at t+$((SECONDS - START))s"
@@ -98,22 +93,16 @@ echo "  mod up at t+$((SECONDS - START))s; counting from here"
 SEEN=0
 LAST=$((SECONDS - START))
 while [ $((SECONDS - START)) -lt "$WATCH" ]; do
-  # LIVENESS. A game that has died logs nothing more, which is indistinguishable
-  # from a retry chain that has stopped - and the first run of this script
-  # reported "1 attempt in 420s" with no way to tell those apart. Silence is
-  # only evidence if the process is still there to be silent.
+  # LIVENESS. A dead game is silent too, so silence only counts while the
+  # process is alive.
   if ! alive; then
     echo "  t+$((SECONDS - START))s  GAME EXITED - the run proves nothing about the backoff"
     echo "---"
     echo "retry-interval: ABORTED, game died after $SEEN attempt line(s)"
     exit 1
   fi
-  # No `|| echo 0` here. grep -c already prints a zero when nothing
-  # matches, and it ALSO exits non-zero, so the fallback ran as well and N
-  # ended up as a TWO-LINE string reading zero, zero. That turns the
-  # comparison below from a test into a hard error - the run printed
-  # "integer expression expected" three times and skipped the branch, so
-  # nothing was counted until the first match existed.
+  # No `|| echo 0`: grep -c already prints 0 and exits 1, so the fallback
+  # would add a second line and break the integer comparison below.
   N=$(grep -c "AP RECONNECT: attempt" "$GAME_LOG" 2>/dev/null); N=${N:-0}
   if [ "${N:-0}" -gt "$SEEN" ]; then
     T=$((SECONDS - START))

@@ -5,17 +5,10 @@ using Xunit;
 namespace CW4Archipelago.Core.Tests;
 
 /// <summary>
-/// The contract a counted objective's location name obeys, pinned because
-/// breaking it fails SILENTLY.
-///
-/// LocationWatcher's mission-completion backfill asked ObjectiveLocation for
-/// every objective. For Nullify, Totems and Collect that produces a name with
-/// no instance number - "Home - Nullify" where the slot holds "Home - Nullify 1"
-/// - so the lookup missed, the loop skipped, and the safety net that exists to
-/// catch a missed check could only ever fire for the two objectives that are
-/// genuinely single checks. Nothing failed; the check simply never arrived.
-/// The objective dump had the same bug and reported isLocation=False for every
-/// counted objective in the game.
+/// The counted-objective naming contract, pinned because breaking it fails
+/// SILENTLY: Nullify, Totems and Collect locations carry an instance number
+/// ("Home - Nullify 1"), so a lookup by ObjectiveLocation's type-shaped name
+/// ("Home - Nullify") misses.
 /// </summary>
 public class CountedObjectiveLocationTests
 {
@@ -88,10 +81,8 @@ public class CountedObjectiveLocationTests
                 Assert.True(MissionRules.IsLocation(state, loc), loc);
     }
 
-    // The map's own completion query (FakeCompletePatch) built the type-shaped
-    // name too, so for every counted objective it fell back to the local save
-    // and the multiworld's checks never reached it.
-
+    /// <summary>TryObjectiveComplete backs the map's completion query
+    /// (FakeCompletePatch).</summary>
     [Fact]
     public void ACountedObjectiveIsCompleteOnlyWhenEveryInstanceIsChecked()
     {

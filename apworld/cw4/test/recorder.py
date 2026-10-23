@@ -1,10 +1,9 @@
 """What the World's pre_fill placed, recorded from OUTSIDE the World.
 
-The World keeps none of this. A player's generation has no use for which items
-the bootstrap placed or how many attempts the own fill needed, so those used to
-be attributes on the World that only tests and the audit tools read - test code
-shipped in every .apworld. They are recorded here instead, by wrapping the two
-module functions World.pre_fill calls.
+The World keeps none of this: a player's generation has no use for which items
+the bootstrap placed or how many attempts the own fill needed (docs/developing.md
+"Which code ships"). It is recorded here by wrapping the two module functions
+World.pre_fill calls.
 
 That only works because pre_fill calls them through the MODULE
 (`opening.bootstrap_opening(self)`), so replacing the module attribute is what

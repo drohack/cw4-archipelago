@@ -3,46 +3,19 @@
 # Shared setup for the in-game harnesses. SOURCED, never executed - no shebang,
 # no execute bit.
 #
-# WHY THIS EXISTS. The game's install path was written out in 22 harnesses, and
-# the repo root was re-derived in 16 of them with a hard-coded `..` depth. Both
-# are now in one place. The second is the more dangerous of the two: a harness
-# that computes the wrong REPO does not fail, it writes its output somewhere
-# else, so the assertion below turns a silent wrong answer into a loud one.
+# GAME_DIR is the resolved install. CW4_DIR is the documented user override
+# (docs/developing.md) and stays the input.
 #
-# THE NAMES. The game directory used to be `G` in five harnesses and `CW4` in
-# seventeen, and the log `LOG` in five and `L` in seventeen - one concept, two
-# names each, explained nowhere. `G` was the worst of them, because the default
-# path happens to live on the G: drive and the variable reads as if it were
-# named after a drive letter that is specific to one machine. It never was.
-# GAME_DIR and GAME_LOG say what they hold.
+# Deliberately NOT here: CMD/CFG (harnesses use both channels, so each says
+# CMD="$AP_CMD" or CMD="$DEV_CMD" and a command never lands in the file the
+# wrong plugin reads), send (sleeps and log acknowledgements differ per
+# harness; unifying would silently retime them), verdict (its label is output a
+# human reads). See the docs/developing.md paragraph "Three things are
+# deliberately NOT in the library".
 #
-# CW4_DIR is deliberately NOT renamed. It is the documented user-facing override
-# (see docs/developing.md), so it stays the input and GAME_DIR is the resolved
-# value.
-#
-# WHAT IS NOT HERE, and why:
-#
-#   CMD   Seventeen harnesses mean cw4ap-commands.txt by it and seven mean
-#         cw4dev-commands.txt, and three use BOTH channels in one run. A shared
-#         CMD would silently post commands to the file the wrong plugin reads,
-#         and the harness would sit waiting for a reply that never comes. Each
-#         harness says which it means: CMD="$AP_CMD" or CMD="$DEV_CMD". The same
-#         goes for CFG, which names the randomizer's config in eight harnesses
-#         and the dev tools' in one.
-#
-#   send  Twenty-one definitions with at least six different behaviours - the
-#         sleep is 2, 3, or an argument, and cmod-traptest.sh waits for a log
-#         acknowledgement instead of sleeping at all, because (its own comment
-#         records) an earlier version slept 2s per command and lost five of six:
-#         the debug channel polls every 30 FRAMES. A unified send() would
-#         silently retime every harness, and the failure mode is a harness that
-#         passes because it never sent anything.
-#
-#   verdict  Eleven definitions with five different label prefixes. Unifying
-#         changes the output a human reads to judge a game run, for no gain.
-#
-# This file must stay safe to source under `set -u` (every harness sets it, none
-# sets -e), must not cd, and must print nothing when it works.
+# Must stay safe to source under `set -u` (every harness) and
+# `set -euo pipefail` (ci.yml's docs job), must not cd, and must print nothing
+# when it works.
 
 CW4AP_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -50,9 +23,8 @@ CW4AP_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GAME_DIR="${CW4_DIR:-G:/Games/Steam/steamapps/common/Creeper World 4}"
 
 REPO="$(cd "$CW4AP_LIB_DIR/.." && pwd)"
-# The assertion that makes a future move survivable. Nothing else in this repo
-# checks that REPO is the repo root, and a wrong one is invisible: the harness
-# runs, writes to a path that does not exist, and reports whatever it found.
+# A wrong REPO is silent (output goes elsewhere), so fail loudly here. ci.yml's
+# docs job also asserts REPO is the checkout.
 if [ ! -f "$REPO/apworld/cw4/__init__.py" ]; then
   echo "FATAL: tools/lib.sh computed REPO=$REPO, which is not the repo root." >&2
   echo "       If tools/ moved, this is the line to fix." >&2
@@ -68,26 +40,17 @@ DEV_CFG="$GAME_DIR/BepInEx/config/com.droha.cw4devtools.cfg"
 PLUGINS="$GAME_DIR/BepInEx/plugins"
 PARKED="$GAME_DIR/BepInEx/plugins-disabled"
 
-# Log tailing. mark() remembers where the log is now; since() prints what has
-# been appended since.
-#
-# THE REWIND GUARD IS LOAD-BEARING, and four harnesses did not have it. map-dump,
-# objflag-control, span-survey and span-swap-test used a bare
-# `tail -n +"$((MARK+1))"`, and all four taskkill and relaunch CW4 two or three
-# times per run - which rotates LogOutput.log. After a relaunch the new log is
-# shorter than MARK, so tail printed NOTHING and every assertion after the first
-# relaunch was reading an empty string. Ten other harnesses already had this
-# guard; those four now do too.
 # A line the mod logged at Error level, or a tick that threw. For
 # `grep -cE "$MOD_ERROR_RE" "$GAME_LOG"`.
 #
 # BepInEx pads the level to seven characters - "[Info   :", "[Warning:", and so
-# "[Error  :CW4 Archipelago]" with TWO spaces. Five harnesses used to write this
-# pattern out by hand, and three of them wrote one space: their zero-errors check
-# could never match an error line, and only ever caught "tick failed". One copy,
-# here, and CI checks it against real-format lines.
+# "[Error  :CW4 Archipelago]" with TWO spaces. One copy, here; ci.yml checks it
+# against real-format lines and that no harness spells it out.
 MOD_ERROR_RE='\[Error +:CW4 Archipelago\]|tick failed'
 
+# Log tailing. mark() remembers the log length; since() prints what was appended
+# after it. The rewind reset is load-bearing: a relaunch gives a fresh, shorter
+# LogOutput.log, and without it every later since() would print nothing.
 MARK=0
 mark() { MARK=$(wc -l < "$GAME_LOG" 2>/dev/null || echo 0); }
 since() {
@@ -99,16 +62,13 @@ since() {
 
 # Picking a server port, and NOT killing somebody else's server.
 #
-# THIS HAS GONE WRONG TWICE. A harness that hard-codes Archipelago's default
-# port 38281 and cleans up by killing "whatever is listening on 38281" takes out
-# an unrelated project's server - the maintainer's own, on the same machine -
-# and then races it for the bind. apbattery.sh and apbattery2.sh were fixed for
-# this and carry the comment; msgfilter.sh was not, and killed a live server
-# again on 2026-09-17 during a full sweep.
+# Never start a server on, connect to, or kill whatever listens on Archipelago's
+# default 38281 - that is the player's (or another project's) server. (Offline
+# harnesses that write AutoConnect = false leave 38281 in the config; they never
+# connect.) Pick a free port from your own range, remember the PID you started,
+# and kill only that.
 #
-# So the helpers live here rather than in two harnesses out of three. Pick a
-# free port from your own range, remember the PID you started, and kill only
-# that. Ranges in use: apbattery and apbattery2 38301-38380, msgbox
+# Ranges in use: apbattery and apbattery2 38301-38380, msgbox
 # 38301-38350, instance-identity 38351-38400, offline-test 38401-38500 (serves
 # on 38401-38450, and takes an unused 38451-38500 port as its dead one),
 # objective-backfill-test 38401-38450, retry-interval 38451-38500 (a dead port),

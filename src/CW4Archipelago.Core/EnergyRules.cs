@@ -6,16 +6,14 @@ namespace CW4Archipelago.Core;
 /// Turns received energy upgrades into the two numbers the game actually uses.
 ///
 /// Both levers live on the rift lab, which is the only place CW4 exposes the
-/// energy economy (docs/research-findings.md, "Energy: the store is the rift
-/// lab's ammo"):
+/// energy economy (proven: energy-store-is-riftlab-ammo
+/// (docs/proven-requirements.json)):
 ///
 ///   storage    -> commandBase.MAX_AMMO   the ceiling construction draws from
 ///   generation -> commandBase.ammo       added per second
 ///
-/// The item names carry no amounts, because item ids must be identical across
-/// every yaml. The amounts arrive in slot_data and are passed in here.
-///
-/// Pure C#, no Unity, so it is unit tested.
+/// The item names carry no amounts (item ids must be identical across every
+/// yaml); the amounts arrive in slot_data (SlotData) and are passed in here.
 /// </summary>
 public static class EnergyRules
 {
@@ -34,34 +32,15 @@ public static class EnergyRules
 
     /// <summary>Total storage bonus, added to the rift lab's MAX_AMMO.
     ///
-    /// The two settings are the MAXIMUM and the COPY COUNT THAT REACHES IT, so
-    /// the per-copy step is derived rather than configured: each copy is worth
-    /// maxTotal/copiesForMax, and the last one lands exactly on the maximum.
-    ///
-    /// That shape is deliberate and makes a dead copy impossible by
-    /// construction. It replaced a geometric decay - each copy worth 80 percent
-    /// of the last - which converged on step/(1-decay) and was 99 percent spent
-    /// by copy 21 of 41, so about twenty items per seed granted under 0.6
-    /// energy each. That is the defect that got build limits pulled from the
-    /// pool.
-    ///
-    /// It also matches how the setting is actually described: "+200 when you
-    /// have 8", not "+25 a time" - the same total, but the maximum is the part
-    /// a player wants to choose.</summary>
+    /// The settings are the MAXIMUM and the COPY COUNT THAT REACHES IT, so each
+    /// copy is worth maxTotal/copiesForMax and the last lands exactly on the
+    /// maximum - no copy is ever dead.</summary>
     public static float StorageBonus(SlotState state, int maxTotal, int copiesForMax)
         => Bonus(Count(state, StorageItem), maxTotal, copiesForMax);
 
     /// <summary>Total generation bonus, in energy per second, added to the rift
-    /// lab's ammo each tick.
-    ///
-    /// Same shape as storage, and capped much lower for scale: CW4's own
-    /// production is about 3 to 4 energy/sec, so the default +10 roughly
-    /// triples the economy at full stack.
-    ///
-    /// The old curve ramped UP per copy, growing quadratically to 313
-    /// energy/sec at 54 copies - about eighty times the game's own economy. An
-    /// item received dozens of times must not have its last copy matter more
-    /// than its first.</summary>
+    /// lab's ammo every frame, scaled by frame time (EnergyGranter). Same shape
+    /// as StorageBonus.</summary>
     public static float GenerationBonus(SlotState state, int maxTotal, int copiesForMax)
         => Bonus(Count(state, GenerationItem), maxTotal, copiesForMax);
 

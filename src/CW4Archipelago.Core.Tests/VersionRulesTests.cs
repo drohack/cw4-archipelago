@@ -2,10 +2,9 @@ using CW4Archipelago.Core;
 using Xunit;
 
 /// <summary>
-/// The mod and the apworld ship as a matched pair, and until 2026-09-17 nothing
-/// checked that at runtime. These pin the two things that make the check usable
-/// rather than annoying: it must be SILENT for every seed generated before the
-/// version key existed, and it must not refuse a connection.
+/// The two properties that keep the version check usable rather than annoying:
+/// SILENT for every seed generated before the version key existed, and never
+/// refusing a connection.
 /// </summary>
 public class VersionRulesTests
 {

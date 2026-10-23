@@ -60,10 +60,9 @@ public static class MissionRules
     /// <summary>CW4's six objective slots are fixed by type.</summary>
     public static readonly string[] ObjectiveTypes = { "Nullify", "Totems", "Reclaim", "Hold", "Collect", "Custom" };
 
-    /// <summary>What the GAME calls this mission - what LoadGame is handed.
-    ///
-    /// "storyN" for the campaign; a SPAN map is its guid, which was verified to
-    /// be its specifier by booting all 26.</summary>
+    /// <summary>What the GAME calls this mission - what LoadGame is handed:
+    /// "storyN" for the campaign, the map guid for SPAN.
+    /// proven: span-guid-is-launch-specifier (docs/proven-requirements.json)</summary>
     public static string Specifier(int mission)
         => SpanMissionTable.Guids.TryGetValue(mission, out var guid) ? guid : $"story{mission}";
 
@@ -82,10 +81,9 @@ public static class MissionRules
 
     /// <summary>The 20 missions this seed contains, in level-select slot order.
     ///
-    /// A seed generated before the roster key existed sends none, and then the
-    /// answer is the campaign - which is what such a seed was built with. So
-    /// every caller can treat this as always correct rather than branching on
-    /// whether SPAN is on.
+    /// An empty roster means the campaign (see SlotData.MissionRoster), so every
+    /// caller can treat this as always correct rather than branching on whether
+    /// SPAN is on.
     ///
     /// Memoised on the SlotData instance: this is asked on every galaxy paint
     /// and the answer only changes when a different slot is loaded.</summary>
@@ -110,7 +108,7 @@ public static class MissionRules
 
     /// <summary>Whether this seed contains this mission at all.
     ///
-    /// The distinction that matters to <see cref="MissionGate"/>: a mission the
+    /// The distinction that matters to MissionGate (in the plugin): a mission the
     /// seed does not contain is not LOCKED, it is simply not part of the
     /// randomizer, and the game's own menus must keep working for it. Gating on
     /// "has no unlock item" instead would lock every SPAN Experiment out of the
@@ -142,24 +140,15 @@ public static class MissionRules
     /// `instance` identifies a particular STRUCTURE, not how many have been
     /// finished. It is that structure's rank when the mission's structures of
     /// that kind are ordered by map cell, (cellY, cellX) ascending - see
-    /// InstanceIndex, which is the only thing allowed to compute it.
-    ///
-    /// This used to be activation order ("the game cannot tell one totem from
-    /// another, so the Nth activation sends the Nth check"), and it can: every
-    /// structure carries UnitManager.cellX/cellY. The old rule attached the
-    /// apworld's per-instance requirements to whichever structure happened to be
-    /// finished Nth, which showed Shattered's mover-gated totem as free.</summary>
+    /// InstanceIndex.Assign; cache rows in MapCells are written in the same
+    /// order by tools/gen_mapcells.py.</summary>
     public static string InstanceLocation(int mission, int objectiveIndex, int instance)
         => $"{Titles[mission]} - {InstanceKind(objectiveIndex)} {instance}";
 
     /// <summary>Whether an objective is complete in the multiworld: every one of
     /// its locations in this slot is checked. Returns false when the objective
     /// has no location here, so the caller can let the game answer instead.
-    ///
-    /// Built on LocationsForObjective for the same reason it exists: the map's
-    /// completion query (FakeCompletePatch) asked for the type-shaped name, and
-    /// for every counted objective that matched nothing, so the game answered
-    /// from the local save instead.</summary>
+    /// Backs the map's completion query (FakeCompletePatch).</summary>
     public static bool TryObjectiveComplete(SlotState state, int mission, int objectiveIndex, out bool complete)
     {
         var locations = LocationsForObjective(state, mission, objectiveIndex);
@@ -167,8 +156,9 @@ public static class MissionRules
         return locations.Count > 0;
     }
 
-    /// <summary>Objectives that are a single check rather than a count: Reclaim
-    /// is a percentage of the map, Custom is mission-scripted.</summary>
+    /// <summary>Whether an objective is counted - one location per instance
+    /// (Nullify, Totems, Collect). Reclaim (a percentage of the map) and Custom
+    /// (mission-scripted) are a single check each.</summary>
     public static bool IsCounted(int objectiveIndex) => InstanceKind(objectiveIndex).Length > 0;
 
     public static string ObjectiveLocation(int mission, int objectiveIndex)
@@ -176,8 +166,9 @@ public static class MissionRules
 
     public static string MissionCompleteLocation(int mission) => $"{Titles[mission]} - Mission Complete";
 
-    /// <summary>How many missions this slot has completed, counted from the
-    /// Mission Complete checks the server has acknowledged.
+    /// <summary>How many missions this slot has completed, counted from its
+    /// checked Mission Complete locations (SlotState.CheckedLocations, which
+    /// includes checks still queued for the server).
     ///
     /// The finale is excluded because it has no completion check of its own -
     /// finishing it IS the goal.</summary>
@@ -208,11 +199,8 @@ public static class MissionRules
 
     /// <summary>This slot's locations for ONE objective of one mission.
     ///
-    /// Counted objectives are per instance ("Founders - Nullify 1..17"), so a
-    /// single map marker stands for many locations. Building the old
-    /// type-shaped name ("Founders - Nullify") matches nothing since the
-    /// per-instance rename, which silently turned the map's glyph colouring into
-    /// dead code - hence this.</summary>
+    /// Counted objectives are per instance ("Founders - Nullify 1..17"), so one
+    /// map marker stands for many locations; Reclaim and Custom are one each.</summary>
     public static List<string> LocationsForObjective(SlotState state, int mission, int objectiveIndex)
     {
         var kind = InstanceKind(objectiveIndex);
@@ -230,22 +218,14 @@ public static class MissionRules
             : new List<string>();
     }
 
-    /// <summary>The objective slots each mission actually CONTAINS, in ascending
-    /// order. Independent of Archipelago: this is what is in the map.
+    /// <summary>The objective slots each campaign mission CONTAINS, ascending -
+    /// what is in the map, independent of any seed, so the map is right before a
+    /// server has sent the location list.
     ///
-    /// Mirrors the apworld's INSTANCE_COUNTS / RECLAIM_MISSIONS / CUSTOM_MISSIONS
-    /// (apworld/cw4/locations.py), and was checked against the live game: the
-    /// mission map's own authored icon set agrees with it on nineteen of the
-    /// twenty missions. The exception is Farsite, where the map draws a Totems
-    /// icon and the mission has no totems at all - measured, and vanilla does the
-    /// same. MissionObjectivesTests pins that comparison so a game update that
-    /// changes either side shows up as a failed test rather than a wrong map.
-    ///
-    /// This exists because the AP location list answers "which objectives are
-    /// CHECKS", which is a per-seed question and is unknown until a server says
-    /// so. "Which objectives does this mission have" is neither of those things,
-    /// and the map should not be showing a totems icon on a mission with no
-    /// totems just because nobody is connected yet.</summary>
+    /// Mirrors INSTANCE_COUNTS / RECLAIM_MISSIONS / CUSTOM_MISSIONS
+    /// (apworld/cw4/locations.py); tools/audit/audit.py compares the two.
+    /// MissionObjectivesTests pins it against the map's own icons, which differ
+    /// only on Farsite.</summary>
     private static readonly Dictionary<int, int[]> CampaignObjectives = new()
     {
         [1] = new[] { 4, 5 },        [2] = new[] { 0, 1, 4 },
@@ -274,18 +254,10 @@ public static class MissionRules
         return all;
     }
 
-    /// <summary>Which objective slots this slot actually has checks for, in
-    /// ascending order.
-    ///
-    /// The mission map draws one icon per objective in the MAP FILE's authored
-    /// list, which is not always the mission's real objective set. Farsite draws
-    /// a Totems icon and has no totems at all - measured live, and vanilla does
-    /// the same - so that icon stands for a category with no checks while its two
-    /// caches and its custom objective get no icon at all.
-    ///
-    /// This is the answer the map should be drawing instead: the objective slots
-    /// that have locations in THIS slot. On nineteen of the twenty missions it
-    /// agrees with what the game already draws, so it is a no-op there.</summary>
+    /// <summary>Objective slots that have locations in THIS slot, ascending -
+    /// what the map should draw instead of the map file's authored icons
+    /// (MissionObjectivesTests shows where they differ) - or, before a server
+    /// has said, the objectives the mission contains (MissionObjectives).</summary>
     public static List<int> ExpectedObjectiveIndices(SlotState state, int mission)
     {
         var found = new List<int>();
@@ -296,14 +268,9 @@ public static class MissionRules
             return found;
 
         // Nothing known for this mission, which means no server has told us yet -
-        // AllLocations is empty until a connection, and a cached slot only covers
-        // the seed it came from. Fall back to what the MISSION contains.
-        //
-        // Returning nothing here was a real bug: the map leaves Farsite unlocked
-        // (it is the default starter) and so displayed vanilla's totems icon on a
-        // mission with no totems, every time the game was opened without a
-        // connection. The fallback is not a guess - it is measured, and it agrees
-        // with the game's own icons on nineteen of twenty missions.
+        // only a connection, or a cached slot from an earlier one, fills
+        // AllLocations, and a cached slot only covers the seed it came from. Fall
+        // back to what the MISSION contains.
         return MissionObjectives.TryGetValue(mission, out var authored)
             ? new List<int>(authored)
             : found;
@@ -316,6 +283,6 @@ public static class MissionRules
         return state.AllLocations.Where(l => l.StartsWith(prefix, StringComparison.Ordinal)).ToList();
     }
 
-    /// <summary>Whether a mission's objective index is a location in this slot.</summary>
+    /// <summary>Whether this location name is one of this slot's locations.</summary>
     public static bool IsLocation(SlotState state, string location) => state.AllLocations.Contains(location);
 }

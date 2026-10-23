@@ -1,26 +1,13 @@
 #!/usr/bin/env bash
 # Did this RESTRUCTURE change any seed? It must not change a single one.
 #
-# WHY A SECOND PARITY HARNESS. tools/span-off-parity.sh answers a different
-# question and cannot be pointed at this one. It hard-exits unless the base
-# commit PREDATES span_missions - a deliberate premise assertion, because for a
-# feature it would otherwise compare the change against itself and pass for the
-# wrong reason. A refactor wants the exact opposite: the base is HEAD, the two
-# sides are supposed to be identical, and "identical" is the passing answer
-# rather than the suspicious one.
+# Unlike tools/span-off-parity.sh (which requires a base that PREDATES
+# span_missions), the base here defaults to HEAD and "identical" is the passing
+# answer. A restructure may change NOTHING, so parity_check.py runs with
+# CW4_PARITY_STRICT=1, which empties its allow-lists.
 #
-# It also differs in what it tolerates. span-off-parity runs parity_check.py
-# with its allow-lists live, because the SPAN change deliberately added
-# slot_data keys and deliberately fixed Archon (and a later cleanup deliberately
-# dropped keys). A restructure is allowed to change NOTHING, so this sets
-# CW4_PARITY_STRICT=1, which empties all three allow-lists.
-# The differences most likely to be introduced by accident while moving code are
-# exactly the ones those allow-lists would wave through.
-#
-# And it runs TWO configurations. Span OFF is the default a player gets; span ON
-# is the only one that exercises the roster draw, the breadth floor and the
-# widening swap - which is most of the code this audit moves. Running only the
-# default would leave the moved code almost entirely untested.
+# Two configurations: span OFF (the default a player gets) and span ON (the only
+# path through the roster draw, the breadth floor and the widening swap).
 #
 # Usage: tools/refactor-parity.sh [base-commit] [seed-count]
 #        base defaults to HEAD, so this compares the committed tree against the
@@ -56,8 +43,7 @@ mkdir -p "$WORK/old" "$WORK/players-off" "$WORK/players-on"
 # Span OFF is the default, so the default yaml IS that configuration.
 printf 'name: ParityTester\ngame: Creeper World 4\nCreeper World 4: {}\n' \
   > "$WORK/players-off/cw4.yaml"
-# Span ON, which is what exercises mission_roster, the breadth floor and
-# _widen_roster - the code most of this audit moves.
+# Span ON exercises mission_roster, the breadth floor and _widen_roster.
 printf 'name: ParityTester\ngame: Creeper World 4\nCreeper World 4:\n  span_missions: true\n' \
   > "$WORK/players-on/cw4.yaml"
 

@@ -1,17 +1,10 @@
 #!/usr/bin/env bash
 # Winning a mission must send EVERY required objective's checks, including the
-# counted ones - nullify, totems, collect - which are one location per instance.
-#
-# Reported from a v0.1.6 playthrough: Home was completed with every objective
-# cleared and required, and "Home - Nullify 1" never arrived. The backfill that
-# exists for exactly this asked for "Home - Nullify", which is not a location,
-# so IsLocation rejected it and the loop skipped. It could only ever fire for
-# Reclaim and Custom - the two objectives that genuinely are single checks.
-# Home requires [0, 1, 4], all three counted, so the net was useless there.
+# counted ones - nullify, totems, collect - which are one location per instance
+# (Home requires all three), by way of the completion backfill (step 3).
 #
 # This needs a REAL SERVER: the required-objective list arrives in slot data, so
-# an offline harness cannot exercise the path at all. That is why the bug
-# survived an offline reproduction that looked thorough.
+# an offline harness cannot exercise the path at all.
 #
 # Usage: tools/objective-backfill-test.sh      (game must be CLOSED)
 set -u
@@ -33,11 +26,8 @@ PORT=""
 
 
 # --- restore the player's environment on exit ---------------------------------
-# A harness overwrites the BepInEx config (hermetic settings) and clears the AP
-# slot cache (so the offline-start feature cannot inherit a previous battery's
-# slot). Both belong to whoever plays this install next. Leaving a test config
-# behind pointed a real session at a dead localhost port with a test slot name,
-# which reads in game as "connecting... timed out... disconnected" and no items.
+# See docs/in-game-testing.md "Put the player's environment back when the
+# harness exits".
 STORE_DIR="$HOME/Documents/My Games/creeperworld4/archipelago"
 CFG_BAK=""; STORE_BAK=""
 save_env() {
@@ -85,9 +75,8 @@ stop_server() {
 }
 
 echo "step 0/4: generate a seed from the CURRENT apworld"
-# NOT a leftover seed from .aptest/server: the newest one there was generated
-# before required_objectives existed, so its slot data has no such key and this
-# harness silently measured a seed that could not exercise the feature at all.
+# Generate from the CURRENT apworld, not a leftover seed from .aptest/server,
+# which may predate the required_objectives slot-data key.
 rm -rf "$GENDIR"; mkdir -p "$GENDIR/players" "$GENDIR/out"
 printf 'name: %s
 game: Creeper World 4
@@ -150,8 +139,8 @@ since | grep "OBJDUMP:" | sed 's/^.*OBJDUMP/  OBJDUMP/'
 
 echo "step 4/4: every required objective's instances were sent"
 sleep 4
-since | grep -q "INFERRED 'Home - Nullify 1'"; verdict $? "the nullify instance was inferred and sent"
-since | grep -q "LOCATION CHECK: Home - Nullify 1"; verdict $? "and left as a real check"
+since | grep -q "INFERRED 'Home - Nullify 1'"; verdict $? "the nullify instance was inferred"
+since | grep -q "LOCATION CHECK: Home - Nullify 1"; verdict $? "and sent as a LOCATION CHECK"
 sleep 3
 grep -q "Home - Nullify 1" "$SRV_LOG"; verdict $? "the server recorded it"
 echo "  --- what the backfill sent ---"

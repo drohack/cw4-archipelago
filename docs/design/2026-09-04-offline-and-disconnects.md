@@ -93,10 +93,14 @@ rather than on the scheduling lines, so this particular blind spot cannot come
 back.
 
 Measured with `tools/retry-interval.sh`, from the mod coming up against a dead
-port: attempt 1 fires at t+22s, 2 at t+35s, 3 at t+59s, 4 at t+103s. The connect
-timeout is roughly 20s on top of each delay, which is why the wall-clock gaps are
-much larger than the 5/10/20/40 backoff suggests, and why a 40s window for
-"attempt 2" was always going to flap.
+port: attempt 1 fires at t+22s, 2 at t+35s, 3 at t+59s, 4 at t+103s. The gaps
+between firings (13, 24 and 44s) are the 10/20/40 backoff plus the few seconds
+each failed connect takes to report back (4 to 6 seconds, below; the script
+samples every 2s). Attempt 1 is late for a different reason: the script's clock
+starts at launch, and the first connect only begins when the main menu's
+auto-connect fires. That startup is why the wall-clock times run well ahead of
+the 5/10/20/40 backoff, and why a 40s window for "attempt 2" was always going
+to flap.
 
 **The chain used to die after three or four attempts, and that was real.** Once
 the measurement was trustworthy - it took three attempts to make it so, see
@@ -302,8 +306,9 @@ arithmetic is unchanged - 205 pooled plus 31 self-placed is the same 236
 locations.
 
 It has NOT been done, deliberately. `place_own_progression` is the v0.1.3 fix
-that took solo generation from about one failure in 18,000 seeds to 0 in 16,000,
-and changing it means re-running `tools/audit/realfillrate.py` to prove that
+that took solo generation from one failure in 4,000 seeds to 0 in 16,000 (both
+measured on the real pipeline; see randomizer-design.md, "Generation reliability:
+we place our own progression"), and changing it means re-running `tools/audit/realfillrate.py` to prove that
 still holds. Since we ship an unofficial APWorld, passing core's generic suite
 is not a merge requirement - so this is a correctness preference to weigh
 against disturbing freshly-stabilised generation, and that is the owner's call.

@@ -2,21 +2,16 @@
 # Puts the mission map into a KNOWN state and screenshots it, so the map can be
 # checked with an eye rather than only from log lines.
 #
-# Why this exists: every automated check here reads the log, and the log was
-# happy while the map was visibly wrong twice - a planet flashing between its
-# sphere and its locked "?", and a planet showing a confident green icon for an
-# objective that is not a check in this slot. Neither is visible in a log line.
+# The log cannot show the map: a planet flashing between its sphere and its
+# locked "?", or a green icon for an objective that is not a check in this slot,
+# is only visible in a picture.
 #
 # EXPECTED RESULT (assert this against the screenshot):
 #   Farsite       sphere, 2 icons, both GREEN: collect then TOTEMS
-#                 (vanilla draws ONE icon here and it is a TOTEMS icon, on a
-#                  mission with no totems at all - it has 2 caches and a custom
-#                  objective, measured live. The mod reconciles the icon set to
-#                  the objectives that actually have checks. The second icon is
-#                  Farsite's CUSTOM check drawn as a totem on purpose - lighting
-#                  the two totems is what the mission actually asks, and a skull
-#                  says nothing; see ObjectiveIcons.IconAlias. It is still the
-#                  "Farsite - Custom" location. No stray quad may sit at the
+#                 (vanilla draws one TOTEMS icon on a mission with no totems;
+#                  the mod reconciles icons to the checks and draws
+#                  "Farsite - Custom" with the totems icon on purpose - see
+#                  ObjectiveIcons.IconAlias. No stray quad may sit at the
 #                  container origin, and the two must be spaced like every other
 #                  planet's.)
 #   Home          sphere, 3 icons: nullify GREEN, totems GREEN, collect GREY
@@ -42,8 +37,13 @@ rm -f "$CMD" "$SHOT"
 cd "$GAME_DIR" && ./CW4.exe > /dev/null 2>&1 &
 sleep 15
 
-# A KNOWN state, so the screenshot has a right answer.
-# Unlocked: Farsite, Home, Not My Mars. Everything else locked.
+# The intended state, so the screenshot has a right answer.
+# Unlocked: Farsite, Home, Not My Mars. Everything else locked - but this
+# harness neither clears the slot cache nor writes a config, so it runs on
+# whatever config is installed and, with no server reachable, starts from the
+# last slot played - other planets may be unlocked
+# (docs/in-game-testing.md "A harness that reaches no server inherits the last
+# slot played").
 send "item:Mission Unlock: Farsite"
 send "item:Mission Unlock: Home"
 send "item:Mission Unlock: Not My Mars"

@@ -1,37 +1,16 @@
 #!/usr/bin/env bash
-# The HAND route to a real cache pickup. Superseded for regression purposes by
-# tools/cache_autotest.sh, which now does it unattended - kept because a human
-# playing the mission is still the only check on whether the automated route is
-# measuring the same thing.
+# The HAND route to a real cache pickup in Home. Sets up Home with every unit
+# unlocked and its locations registered, waits for a human to collect the
+# cache, and reports whether 'Home - Cache 1' was sent exactly once, logging
+# both cache signals (mustCollect and objective 4's count) so a disagreement is
+# visible.
 #
-# WHAT CHANGED, 2026-09-18. This file used to say a real pickup could not be
-# scripted, because boot: leaves a mission at its landing prompt and synthetic
-# mouse input does not reach CW4's UI. Both halves were true and the conclusion
-# was still wrong: you do not need mouse input, you need the ghost the game
-# builds from.
-#
-#   InputManager.unitToBuild : UnitBuildGhost   the ghost in the player's hand
-#     ubg.IsLegal(x, y) -> bool                 will the game accept this cell
-#     ubg.SetPosition(x, y, true)               where a click would put it
-#     ubg.Build()       -> bool                 calls CreateUnit inside the game
-#
-# Filling the hand needs no mouse either: every unit has its own left-pane
-# handler (LeftPane.BuildUnitTower and forty siblings) and the rift lab has
-# GameSpace.commandBaseButtonMgmt.buildCommandBaseButton. Clicking that and
-# calling Build() IS the landing click. CW4DevTools build: is those calls.
-#
-# spawn:/spawnat: remain useless for this, and that is the one part of the old
-# text that held up: CreateUnitAtPosition makes units the simulation never
-# adopts - no land claimed, no network, at any distance, on clear ground,
-# paused, with instant build on.
-#
-# Separately, and still true: InfoCache.Retrieved is NOT the pickup path. It
-# sets the cache's own flag and moves neither mustCollect nor the Collect count
-# - see docs/research-findings.md.
-#
-# This script puts the game in "Home" with the cache registered as an
-# Archipelago location and every unit unlocked, then polls until the check
-# fires, recording BOTH cache signals so a disagreement is visible.
+# tools/cache_autotest.sh is the unattended regression (CW4DevTools build:
+# drives the game's own UnitBuildGhost; spawn: units are not adopted -
+# proven: spawned-units-not-adopted (docs/proven-requirements.json)). This is
+# the human cross-check that it measures the same thing. A pickup destroys the
+# cache and InfoCache.Retrieved is not on that path -
+# proven: cache-pickup-is-destroyunit (docs/proven-requirements.json).
 #
 # Usage: tools/cache-handtest.sh          (game must be CLOSED)
 #        Then play, connect your network to the info cache, and read the result.
@@ -46,7 +25,7 @@ DEADLINE=1800    # 30 minutes is far longer than the mission needs
 
 send() { printf "%s\n" "$1" > "$CMD"; sleep 2; }
 
-echo "[setup 1/5] game closed, randomizer enabled, debug channel on"
+echo "[setup 1/5] game closed, randomizer un-parked, known config written (the debug channel needs CW4ApDebug installed)"
 taskkill //IM CW4.exe //F >/dev/null 2>&1; sleep 2
 rm -f "$CMD"
 # The build target deploys here; if the mod was parked, bring it back.

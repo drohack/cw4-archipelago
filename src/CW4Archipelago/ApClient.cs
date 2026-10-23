@@ -20,7 +20,9 @@ public enum ConnectionStatus { Disconnected, Connecting, Connected, Failed }
 /// <summary>
 /// Owns the MultiClient.Net session and translates it into SlotState changes.
 /// All socket-thread callbacks are marshalled to the game main thread through
-/// the dispatch delegate; nothing here touches Unity.
+/// the dispatch delegate, so anything this class reaches that touches Unity
+/// (ModCore.EnqueueToast, the StateChanged and LineReceived handlers) runs on
+/// the main thread; nothing here calls Unity directly.
 /// </summary>
 public sealed class ApClient
 {
@@ -41,12 +43,8 @@ public sealed class ApClient
     /// object rather than mutating it - so anything subscribed to the old
     /// instance would be left listening to a corpse. Forwarding the state's own
     /// events to StateChanged means one subscription serves every consumer and
-    /// covers every mutation.
-    ///
-    /// This matters: StateChanged used to be raised only when an item arrived or
-    /// the connection status moved, so a location CHECK changed nothing that any
-    /// listener could see. The map's colouring got away with it only because it
-    /// polled every frame.</summary>
+    /// covers every received item and every checked location, including checks
+    /// the server reports.</summary>
     public SlotState State
     {
         get => _state;
@@ -92,22 +90,10 @@ public sealed class ApClient
         LoadCachedSlot();
     }
 
-    /// <summary>Start on the last slot played, before any server is reached.
-    ///
-    /// Without this the game came up with an empty state whenever the server was
-    /// unreachable, which means EVERY mission locked and nothing playable - even
-    /// with a complete cache of the slot sitting on disk. A host that is down for
-    /// ten minutes should not be a ten-minute ban from your own campaign.
-    ///
-    /// This is the same footing as a mid-session drop, which was always allowed:
-    /// you keep playing, checks queue, and the queue flushes on the next
-    /// connection. Archipelago requires that much - "the client must send those
-    /// location checks on connection so that they are not permanently lost"
-    /// (docs/adding games.md) - so progress is pushed, never reverted.
-    ///
-    /// Connecting to a DIFFERENT seed does not fold this progress in: the
-    /// reconcile keys on (seed, slot) and leaves the other seed's cache alone,
-    /// still owed the next time that seed is joined.</summary>
+    /// <summary>Start on the last slot played, before any server is reached, so
+    /// an unreachable host does not lock every mission. Checks made offline queue
+    /// and are pushed on the next connect to the same (seed, slot); see
+    /// SessionReconcile for what a connect keeps.</summary>
     private void LoadCachedSlot()
     {
         try
@@ -142,14 +128,8 @@ public sealed class ApClient
     private string _lastSlot = "";
     private string _lastPass = "";
 
-    /// <summary>Connect, superseding anything already in flight.
-    ///
-    /// This used to return early when an attempt was in flight or the status was
-    /// Connecting, which silently DID NOTHING. With the bounded three-try retry
-    /// that was rare; once the retry became unbounded there is nearly always an
-    /// attempt running or pending, each taking about 40 seconds to time out, so
-    /// pressing CONNECT usually landed in that window and looked dead. A button
-    /// that ignores a click is worse than one that fails.
+    /// <summary>Connect, superseding anything already in flight, so a CONNECT
+    /// click is never ignored while a retry is running.
     ///
     /// Every attempt carries a generation. Bumping it makes the in-flight one
     /// stale, so when it finally returns it cannot set a status, schedule a
@@ -160,21 +140,11 @@ public sealed class ApClient
         _lastHost = host; _lastPort = port; _lastSlot = slot; _lastPass = password;
         _manualDisconnect = false;
         _retryCount = 0;   // a manual/menu connect restarts the backoff at 5s
-        // ...and re-arms the SCHEDULER, which is a separate flag and was the
-        // bug. Bumping the generation below makes any pending retry a no-op, so
-        // leaving _reconnecting set meant nothing was pending and nothing could
-        // be scheduled either:
-        //
-        //   retry pending (gen G, _reconnecting = true)
-        //   a connect arrives -> gen becomes G+1, _reconnecting still true
-        //   that connect fails -> ScheduleReconnect returns on _reconnecting
-        //   the old retry wakes, clears the flag, sees IsStale(G), returns
-        //
-        // leaving the client Failed with nothing scheduled and NO log line to
-        // say so - the exact "gives up silently" behaviour the unbounded
-        // backoff was added to remove. Reachable without touching anything: the
-        // menu-entry auto-connect fires while the first retry is still waiting.
-        // Found by offline-test.sh, which saw attempt 1 and then silence.
+        // Also re-arm the scheduler flag: the generation bump below makes any
+        // pending retry a no-op, so a stale `true` here would block every later
+        // retry. See docs/design/2026-09-04-offline-and-disconnects.md "The
+        // reference client is the model"; tools/offline-test.sh asserts the
+        // retry keeps going.
         _reconnecting = false;
         int gen = ++_connectGen;
         SetStatus(ConnectionStatus.Connecting, $"connecting to {host}:{port} as {slot}...");
@@ -187,25 +157,23 @@ public sealed class ApClient
 
     /// <summary>How long one connect attempt may take before it is abandoned.
     ///
-    /// A failure against an unreachable host normally reports back in 4 to 6
-    /// seconds (measured). This is set far above that because the point is to
-    /// catch a HANG, not to cut a slow-but-working attempt short - and being
-    /// wrong in that direction would turn a bad connection into no
+    /// A failure against an unreachable host normally reports back within
+    /// seconds (proven: unreachable-host-fails-in-seconds
+    /// (docs/proven-requirements.json)). This is set far above that because the
+    /// point is to catch a HANG, not to cut a slow-but-working attempt short -
+    /// being wrong in that direction would turn a bad connection into no
     /// connection.</summary>
     private const int ConnectWatchdogSeconds = 45;
 
     /// <summary>Start a connect attempt that cannot hang the chain.
     ///
-    /// Measured: the fifth TryConnectAndLogin of a process, against a dead port,
-    /// never returns - attempts 1 to 4 each fail in a few seconds and then the
-    /// log stops permanently. Whatever the library is doing there, the backoff
-    /// must not be staked on that call coming back.
-    ///
-    /// If it does not, the attempt is ABANDONED: the generation is bumped so
-    /// every IsStale guard in ConnectBlocking now rejects it (a thread that
+    /// Any TryConnectAndLogin can intermittently fail to return (proven:
+    /// connect-attempt-can-hang (docs/proven-requirements.json)), so the backoff
+    /// must not be staked on that call coming back. If it has not returned
+    /// within ConnectWatchdogSeconds the attempt is ABANDONED: the generation is
+    /// bumped so every IsStale guard in ConnectBlocking rejects it (a thread that
     /// finally wakes up cannot install a session nobody is waiting for), and the
-    /// chain schedules the next attempt as though this one had failed - which,
-    /// as far as the player is concerned, it has.</summary>
+    /// next attempt is scheduled as though this one had failed.</summary>
     private void StartConnectWatched(int attempt, int gen, string host, int port,
                                      string slot, string password)
     {
@@ -233,17 +201,11 @@ public sealed class ApClient
         });
     }
 
-    /// <summary>Run long, BLOCKING work on its own thread, never on the pool.
-    ///
-    /// TryConnectAndLogin blocks for the whole connect timeout - measured at
-    /// roughly 15 to 20 seconds against an unreachable host - and the backoff
-    /// then has to wait. Doing both through the thread pool (Task.Run plus
-    /// Task.Delay) meant long blocking calls were occupying pool threads while
-    /// the timer continuation that resumes the chain needed one of those same
-    /// threads. The reconnect chain died after three or four rounds because of
-    /// it, silently, which is exactly what the unbounded backoff exists to
-    /// prevent. A dedicated background thread per attempt costs nothing at this
-    /// frequency and cannot be starved.</summary>
+    /// <summary>Run long, BLOCKING work on its own background thread, never on
+    /// the thread pool: a pooled connect that blocks for the whole connect
+    /// timeout can starve the timer continuation that resumes the backoff. One
+    /// thread per attempt costs nothing at this frequency and cannot be
+    /// starved.</summary>
     private static void OffPool(string name, Action work)
     {
         var th = new Thread(() =>
@@ -258,12 +220,9 @@ public sealed class ApClient
 
     private void ConnectBlocking(int gen, string host, int port, string slot, string password)
     {
-        // Ownership of `session` passes to OnLoginSuccess on the happy path and
-        // NOWHERE otherwise, so the finally below has to clean up after every
-        // other outcome. Each failed attempt used to leave a live session with
-        // its own socket machinery behind, and against an unreachable server
-        // that is one leak per retry, for as long as the player leaves the game
-        // open.
+        // Ownership of `session` passes to OnLoginSuccess on the happy path only,
+        // so the finally below closes it on every other outcome - otherwise each
+        // failed retry would leak a live session.
         ArchipelagoSession? session = null;
         bool handedOn = false;
         try
@@ -295,19 +254,18 @@ public sealed class ApClient
             }
             else
             {
-                // Two very different failures arrive down this one path, and now
-                // that the retry is unbounded they have to be told apart.
+                // Two very different failures arrive down this one path.
                 //
                 // A REFUSAL is the server answering: wrong slot name, wrong
                 // password, wrong game, incompatible version. Retrying cannot
-                // help - the answer will be the same in a minute - and the
-                // reference client does not auto-retry one either. Show it and
-                // stop, so a typo says so instead of spinning forever.
+                // help, and the reference client does not auto-retry one either.
+                // Show it and stop, so a typo says so instead of spinning forever.
                 //
                 // Anything else is the transport: unreachable host, timeout, DNS.
-                // Those are exactly what the backoff exists for. A server that is
-                // down comes back here as a LoginFailure ("Connection timed
-                // out"), not an exception, which is why this is not a catch.
+                // Those are what the backoff is for. A server that is down comes
+                // back as a LoginFailure, not an exception, which is why this is
+                // not a catch (proven: server-down-is-loginfailure
+                // (docs/proven-requirements.json)).
                 var failure = result as LoginFailure;
                 var errors = failure != null ? string.Join("; ", failure.Errors) : "unknown error";
                 var refused = failure?.ErrorCodes is { Length: > 0 };
@@ -368,10 +326,9 @@ public sealed class ApClient
             .ToList();
         var received = session.Items.AllItemsReceived.Select(i => i.ItemName).ToList();
 
-        // Only the server's AllLocationsChecked is authoritative; what we still
-        // owe it, what goal we owe it, and how far the trap mark has advanced
-        // are ours to carry. That decision is pure logic and lives in Core,
-        // where it is tested - it was inline here and wrong three ways at once.
+        // What survives a connect is decided in Core (SessionReconcile.OnConnected),
+        // where it is tested: the server's AllLocationsChecked is authoritative;
+        // queued checks, a queued goal and the trap mark are ours to carry.
         var state = SessionReconcile.OnConnected(
             State, _store.Load(seed, slot),
             seed, slot, hints, allLocations, received, checkedNames);
@@ -381,37 +338,26 @@ public sealed class ApClient
         session.MessageLog.OnMessageReceived += OnServerMessage;
         session.Socket.SocketClosed += _ => _dispatch(() => OnSocketClosed());
 
-        // Checks this client did not make. An admin `/send_location`, a
-        // `!collect`, or another client on the same slot all mark locations
-        // server-side, and none of it reached SlotState - so the map kept
-        // showing them as available until a reconnect rebuilt state from
-        // AllLocationsChecked. Reported from play: "/send_location, the level
-        // select map icons don't get updated".
+        // Checks this client did not make (an admin `/send_location`, a
+        // `!collect`, another client on the same slot) arrive here, so the map
+        // updates without waiting for a reconnect.
         session.Locations.CheckedLocationsUpdated += OnServerChecked;
 
         _retryCount = 0;   // healthy connection restarts the backoff at 5s
         SetStatus(ConnectionStatus.Connected, $"connected as {slot} (seed {seed})");
         _log.LogInfo($"AP CONNECTED slot='{slot}' seed='{seed}' locations={allLocations.Count} received={received.Count}");
 
-        // DOES THIS MOD MATCH THE APWORLD THAT BUILT THE SEED? Nothing asked
-        // until now: no version travelled in slot data and the world left
-        // required_client_version at a default that admits every client ever
-        // built, so a mismatched pair connected cleanly and desynchronised in
-        // silence. Warn rather than refuse - a version difference is not proof
-        // of incompatibility, and stranding someone mid-run over a patch bump
-        // would be worse than the problem. Empty means a seed from before the
-        // key existed and says nothing.
+        // Does this mod match the apworld that built the seed? Warn, never
+        // refuse - see VersionRules.
         var versionNote = VersionRules.Describe(Plugin.Version, State.Hints.WorldVersion);
         if (versionNote != null)
         {
             _log.LogWarning($"AP VERSION MISMATCH: {versionNote}");
             ModCore.EnqueueToast(versionNote);
         }
-        // The seed's shape, in one greppable line. Which missions start unlocked
-        // is decided per seed and was previously invisible: a player asking "why
-        // can I only play these two?" had no answer, and a test had no choice but
-        // to hard-code a guess - which is exactly how apbattery2 came to assert
-        // that story1 is always a starter, years after that stopped being true.
+        // The seed's shape, in one greppable line: which missions start unlocked
+        // is decided per seed, so players and harnesses read it here rather than
+        // guess.
         _log.LogInfo(
             $"AP SEED SHAPE: starters=[{string.Join(",", hints.StarterMissions)}] " +
             $"missionsForFinale={hints.MissionsForFinale}");
@@ -499,9 +445,9 @@ public sealed class ApClient
         });
     }
 
-    // Map a server LogMessage to (kind, related-to-active-player) so the pure
-    // Core.MessageRelevance predicate can decide default visibility. Derived
-    // item types are matched before their ItemSendLogMessage base.
+    /// <summary>Map a server LogMessage to (kind, related-to-active-player) so the
+    /// pure Core.MessageRelevance predicate can decide default visibility. Derived
+    /// item types are matched before their ItemSendLogMessage base.</summary>
     private static (Core.ApMessageKind kind, bool related) Classify(LogMessage m)
     {
         bool related =
@@ -544,43 +490,26 @@ public sealed class ApClient
     {
         session_ItemsUnsubscribe();
         if (_manualDisconnect)
-            // Intentional disconnect; status was already reported. Deliberately
-            // does NOT clear the flag: the close event arrives more than once
-            // per disconnect, and clearing it here let the SECOND arrival fall
-            // through to "disconnected - will retry" and reconnect a few
-            // seconds after the player pressed DISCONNECT. Measured in
-            // tools/offline-test.sh, which caught it because a manual
-            // disconnect silently became a connection again mid-test.
-            //
-            // Only Connect() clears it, which is the same rule CommonClient uses
-            // for disconnected_intentionally: a deliberate disconnect stays
-            // deliberate until the player asks to connect again.
+            // Intentional disconnect; status was already reported. Do NOT clear
+            // the flag: the close event can arrive more than once per
+            // disconnect (proven: socket-closed-fires-more-than-once
+            // (docs/proven-requirements.json)), and a second arrival must not
+            // reconnect. Only Connect() clears it, as CommonClient does with
+            // disconnected_intentionally.
             return;
         SetStatus(ConnectionStatus.Disconnected, "disconnected - will retry");
         ScheduleReconnect();
     }
 
-    // Auto-reconnect: keep trying, backing off 5, 10, 20, 40 then 60 seconds,
-    // and stop only on a deliberate disconnect. Works in-game and at the menu.
-    // The attempt counter resets on a successful connect and on a manual or
-    // menu connect, so the backoff starts short again after each real drop.
     private const int MaxRetryDelaySeconds = 60;
     private int _retryCount;
     private bool _reconnecting;
 
-    /// <summary>Retry forever, with exponential backoff capped at a minute.
-    ///
-    /// This used to stop after three tries at 5, 10 and 15 seconds - so a host
-    /// restart that took two minutes left the player disconnected until they
-    /// noticed and pressed CONNECT. Archipelago's reference client
-    /// (CommonClient.py) retries indefinitely, doubling the delay each time and
-    /// stopping only on a deliberate disconnect; its hard requirement is simply
-    /// "reconnect if the connection is unstable and lost while playing".
-    ///
-    /// The cap is ours: pure doubling reaches an hour by attempt twelve, which is
-    /// indistinguishable from having given up. Sixty seconds keeps it quiet
-    /// without going to sleep. A manual disconnect stops it dead
-    /// (_manualDisconnect), and any manual or menu connect re-arms it.</summary>
+    /// <summary>Retry until a deliberate disconnect, backing off 5, 10, 20, 40,
+    /// then every 60 seconds, in-game and at the menu. Matches CommonClient's
+    /// unbounded retry except for the 60s cap (pure doubling reaches an hour by
+    /// attempt twelve). A manual disconnect stops it (_manualDisconnect); a
+    /// manual or menu connect and a successful login reset the backoff.</summary>
     private void ScheduleReconnect()
     {
         if (_reconnecting) return;
@@ -588,18 +517,13 @@ public sealed class ApClient
         _reconnecting = true;
         _retryCount++;
         int attempt = _retryCount;
-        // 5, 10, 20, 40, then 60 for as long as it takes.
         int delay = attempt >= 5 ? MaxRetryDelaySeconds
             : Math.Min(MaxRetryDelaySeconds, 5 * (1 << (attempt - 1)));
         var host = _lastHost; var port = _lastPort; var slot = _lastSlot; var pass = _lastPass;
         int gen = _connectGen;
         _log.LogInfo($"AP RECONNECT: attempt {attempt} scheduled in {delay}s");
-        // Every exit from this task says so. The old version logged the
-        // SCHEDULING and nothing else, so "the retry is waiting" and "the retry
-        // silently never happened" produced identical logs - and the second is
-        // what was actually occurring. A backoff whose firing cannot be
-        // observed cannot be trusted, and the three early returns below are all
-        // conditions a player could hit.
+        // Every exit from the thread below is logged, so a retry that never
+        // fired is distinguishable from one still waiting.
         OffPool($"cw4ap-retry-{attempt}", () =>
         {
             try
@@ -627,9 +551,8 @@ public sealed class ApClient
             }
             catch (Exception e)
             {
-                // Nothing awaits this task, so an exception here would be
-                // swallowed whole and the chain would just stop - which is
-                // indistinguishable from the bug above without this line.
+                // Nothing awaits this thread, so without this log an exception
+                // would stop the chain silently.
                 _reconnecting = false;
                 _log.LogWarning($"AP RECONNECT: attempt {attempt} threw: {e}");
             }
@@ -708,11 +631,9 @@ public sealed class ApClient
         }
         else
         {
-            // Queued, exactly like a check made offline, and it is replayed by
-            // the reconcile on the next connect. Logged because it was silent
-            // here AND silently dropped on reconnect - so a player who beat the
-            // finale with the server down had no way to tell either had
-            // happened.
+            // Queued like an offline check: SessionReconcile carries it across
+            // the next connect and FlushPending sends it. Logged so an offline
+            // goal is visible.
             State.GoalPending = true;
             _log.LogInfo("AP GOAL QUEUED (offline) - will be sent on reconnect");
             Persist();
@@ -761,9 +682,9 @@ public sealed class ApClient
     {
         _manualDisconnect = true;   // suppress auto-reconnect for an intentional disconnect
         _connectGen++;              // and cancel any attempt still negotiating
-        // The pending retry the bump just invalidated cannot clear this itself
-        // (it returns early on IsStale), so clear it here as well. Connect()
-        // also clears it, which is what actually unblocks a later reconnect -
+        // The pending retry the bump just invalidated clears this only when its
+        // sleep ends (up to 60 s), so clear it here as well. Connect() also
+        // clears it, which is what actually unblocks a later reconnect -
         // this keeps the flag honest in between rather than leaving it claiming
         // a retry is scheduled when none is.
         _reconnecting = false;

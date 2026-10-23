@@ -8,15 +8,10 @@ namespace CW4Archipelago.Appliers;
 /// Reads and drives CW4's ERN port upgrade system, so the Archipelago items that
 /// act on it can be designed against measured numbers.
 ///
-/// IMPORTANT, and the reason this file was rewritten: the obvious-looking
-/// UpgradeManager singleton is never constructed in the Farsite campaign, so
-/// every GetLevel/Purchase call on it silently does nothing. The live system is
-/// on ERNInterface - the ERN port unit itself - which has upgradeSlots[],
-/// dockedTimes[], EFFICIENCY_TIME, AssignERN/ReleaseERN and GetEff.
-///
-/// Six upgrades: energy production, mine production, build speed, move speed,
-/// fire range, fire rate. Docking an ERN ramps one from nothing to full over
-/// EFFICIENCY_TIME; GetEff reports where it has got to.
+/// Everything goes through ERNInterface, the ERN port unit: the UpgradeManager
+/// singleton is inert in the Farsite campaign (proven:
+/// upgrademanager-inert-in-farsite (docs/proven-requirements.json)). Mechanism
+/// and results: docs/ern-upgrade-measurements.md.
 /// </summary>
 public static class UpgradeProbe
 {
@@ -53,9 +48,8 @@ public static class UpgradeProbe
         int n = 0;
         foreach (var port in ports)
         {
-            // Sim state on every dump. tickCount is the only honest answer to "is
-            // the mission actually running" - a paused game reads exactly like a
-            // very slow ramp, and an entire measurement run was wasted on that.
+            // Sim state on every dump: a paused game reads exactly like a very
+            // slow ramp.
             try
             {
                 var g = GameSpace.instance;
@@ -87,25 +81,13 @@ public static class UpgradeProbe
         }
     }
 
-    /// <summary>Every primitive property of a unit, or of GameSpace, so a
-    /// before/after DIFF can find the field an upgrade moves.
-    ///
-    /// WHY THIS EXISTS. Guessing which field an upgrade writes has been wrong
-    /// three times now, and each wrong guess reads as "the upgrade does
-    /// nothing":
-    ///
-    ///   - Fire Range moves MYRANGE, not RANGE, and MYRANGE is declared per
-    ///     weapon type rather than on the base class.
-    ///   - Fire Rate moves COOL_DOWN, a SHOUTING-CASE property that looks like
-    ///     an immutable base constant and is in fact where the effective reload
-    ///     is written (8 -> 6 -> 4 as the upgrade climbs).
-    ///   - Energy Production does not move gs.energyProduction at all, which
-    ///     sits at 0 while gs.energyStore visibly climbs.
-    ///
-    /// So stop guessing. Il2CppInterop generates ordinary managed properties on
-    /// the wrapper types, which means plain System.Reflection can enumerate
-    /// them. Dump every int/float/bool, diff two dumps, and the field that
-    /// moved names itself.</summary>
+    /// <summary>Every primitive property of one player unit (filter by data
+    /// name) or of GameSpace ("gs"), one per line, so a before/after DIFF names
+    /// the field an upgrade moves instead of guessing - e.g. Fire Rate moves
+    /// COOL_DOWN (proven: fire-rate-writes-cool-down
+    /// (docs/proven-requirements.json)). Il2CppInterop generates ordinary
+    /// managed properties on the wrapper types, so plain System.Reflection
+    /// enumerates them.</summary>
     public static void DumpAll(string filter)
     {
         if (string.Equals(filter, "gs", StringComparison.OrdinalIgnoreCase)
@@ -163,21 +145,10 @@ public static class UpgradeProbe
         foreach (var n in names) ModCore.Log.LogInfo($"DUMPALL   {label}.{n}");
     }
 
-    /// <summary>Every resource node and refinery on the map, with the fields a
-    /// Mine Production upgrade would plausibly move.
-    ///
-    /// The designer's steer: measuring Mine Production needs a miner on reso
-    /// ground, or a refinery near a greenar, or a tower near a reddite/bluite
-    /// crystal - and all of them need a factory to hold the resource. That is a
-    /// real economy to build, so before building it, check whether the effect
-    /// is simply READABLE.
-    ///
-    /// The reason to expect it might be: Fire Rate turned out to write its
-    /// effective value straight into Cannon.COOL_DOWN, a SHOUTING-CASE int that
-    /// looks like an immutable constant. Resource.PRODUCTION_INTERVAL and
-    /// GreenarRefinery.PROCESS_INTERVAL have exactly that shape. If either
-    /// moves with the upgrade, the timed gathering test becomes a confirmation
-    /// rather than the primary measurement.</summary>
+    /// <summary>Every resource node and greenar refinery on the map, with the
+    /// interval and counter fields a Mine Production upgrade might move.
+    /// PRODUCTION_INTERVAL does not (proven: resource-production-interval-static
+    /// (docs/proven-requirements.json)).</summary>
     public static void Resources()
     {
         int n = 0;
@@ -225,28 +196,19 @@ public static class UpgradeProbe
         }
         catch { }
 
-        // Say so explicitly. "No output" has already been mistaken for "nothing
-        // changed" once in this system, and a mission with no ore looks exactly
-        // like a probe that failed.
+        // Say so explicitly: a mission with no ore looks exactly like a probe
+        // that failed.
         if (n == 0)
             ModCore.Log.LogWarning(
                 "RESOURCE scan: no resource nodes or refineries in this mission - "
                 + "Mine Production cannot be measured here, pick a mission with ore");
     }
 
-    /// <summary>What the ERN port's own panel is SHOWING, per upgrade row.
-    ///
-    /// The designer's question, and it is the right one: a boosted ceiling is
-    /// only a feature if the player can see it. The panel row (UpgradeItem) has
-    /// an efficiencyText and an efficiencyBar, and they can disagree with each
-    /// other - efficiencyBar is a Unity Image, whose fillAmount is CLAMPED to
-    /// 0..1, so a 200 percent efficiency cannot overfill the bar no matter what
-    /// the underlying value is. The text may well read 200 percent beside a bar
-    /// that looks exactly like 100.
-    ///
-    /// Reads the live UI objects rather than reasoning about them, because the
-    /// last thing this system taught us is that a value we compute and a value
-    /// the game uses are different questions.</summary>
+    /// <summary>What the ERN port's own panel is SHOWING, per upgrade row: the
+    /// UpgradeItem's efficiencyText and efficiencyBar (fillAmount clamps to
+    /// 0..1, so the two can disagree above 100 percent), beside the static
+    /// GetEfficiency. See docs/ern-upgrade-measurements.md "What the player
+    /// sees".</summary>
     public static void Ui()
     {
         UpgradeItem[]? items = null;
@@ -319,12 +281,9 @@ public static class UpgradeProbe
         catch (Exception e) { ModCore.Log.LogWarning($"ERN release {index} failed: {e.Message}"); }
     }
 
-    /// <summary>Every ERN on the map and what it is doing.
-    ///
-    /// Written because an assigned ERN sat "enroute" for 90 seconds and never
-    /// arrived, with no way to tell whether it was flying, stuck, or BURIED -
-    /// CW4 ships ERNs buried in the ground and they must be excavated before
-    /// they can move at all.</summary>
+    /// <summary>Every ERN on the map and what it is doing - flying, docked or
+    /// BURIED (CW4 ships ERNs buried in the ground; they must be excavated
+    /// before they can move at all).</summary>
     public static void Erns()
     {
         var gs = GameSpace.instance;
@@ -376,19 +335,11 @@ public static class UpgradeProbe
         ModCore.Log.LogInfo($"ERN free: {freed} buried ERN(s) set to WAITING");
     }
 
-    /// <summary>A unit's EFFECTIVE range, which is the only number a range
-    /// upgrade ever moves.
-    ///
-    /// WHY THIS IS A LADDER OF CASTS: MYRANGE is not on UnitManager. It is
-    /// declared separately on each weapon type - Cannon, Mortar, Sniper,
-    /// MissileLauncher, Sprayer, Terp, Nullifier - so there is no base-class
-    /// property to read and a single TryCast finds nothing.
-    ///
-    /// The earlier probe cast only to CModUnitManager, which a Cannon is not,
-    /// so it printed no effective range at all and the test fell back to
-    /// UnitManager.RANGE. RANGE is the BASE and is constant by design, so the
-    /// run concluded "the Fire Range upgrade does nothing" from a number that
-    /// could never have changed.</summary>
+    /// <summary>A unit's EFFECTIVE range (MYRANGE), the only number a range
+    /// upgrade ever moves; UnitManager.RANGE is the base and never does. MYRANGE
+    /// is declared per weapon type, not on UnitManager, hence the ladder of
+    /// casts. See docs/in-game-testing.md "Effective values are declared per
+    /// type, not on the base class".</summary>
     private static int? EffectiveRange(UnitManager u)
     {
         try { var c = u.TryCast<Cannon>();           if (c != null) return c.MYRANGE; } catch { }
@@ -416,13 +367,11 @@ public static class UpgradeProbe
         return false;
     }
 
-    /// <summary>What the game's own upgrade accessors report right now.
-    ///
-    /// Both are logged because they are DIFFERENT METHODS and disagreeing is
-    /// the actual bug this probe exists to catch: GetEff is the per-port
-    /// instance accessor that the UI reads, GetEfficiency is the static one the
-    /// sim reads. A ceiling applied to only one of them looks like it works
-    /// from every probe and changes nothing in the game.</summary>
+    /// <summary>Both efficiency accessors side by side: GetEff (per port, the
+    /// UI) and the static GetEfficiency (what the sim reads; proven:
+    /// ern-static-getefficiency-is-sim-read (docs/proven-requirements.json)). A
+    /// disagreement is the bug. See docs/in-game-testing.md "Patch the accessor
+    /// the SIM reads, not the one your probe reads".</summary>
     private static string EffPair(ERNInterface port, int i)
     {
         float inst = -1f, stat = -1f;
@@ -431,22 +380,16 @@ public static class UpgradeProbe
         return $"getEff={inst:0.###} getEfficiency(static)={stat:0.###}";
     }
 
-    /// <summary>The observables each ERN upgrade is supposed to move.
-    ///
-    /// WHY THIS EXISTS: "the cannon's RANGE did not change" was a wrong test, not
-    /// a failed upgrade. UnitManager.RANGE is the BASE range and never moves. The
-    /// effective value is computed per unit type at use time - SniperRangeIndicator
-    /// has its own MyRange() plus rangeUpgradeBoost and rangePZBoost fields - so
-    /// the upgrade has to be observed where it is applied, not where it starts.
-    ///
-    /// Dumps one line per observable so a before/after diff shows which upgrade
-    /// moved what, instead of guessing which field to watch.</summary>
+    /// <summary>One line per upgrade observable, for a before/after diff.
+    /// Results: docs/ern-upgrade-measurements.md.</summary>
     public static void Stats()
     {
         var gs = GameSpace.instance;
         if (gs == null) { ModCore.Log.LogWarning("STATS: no GameSpace"); return; }
 
-        // Global economy: ENERGY_PRODUCTION and MINE_PRODUCTION should show here.
+        // Global energy fields. gs.energyProduction does NOT move with Energy
+        // Production (proven: energy-production-field-is-a-summary
+        // (docs/proven-requirements.json)) - time it with measure:energy.
         try
         {
             ModCore.Log.LogInfo(
@@ -456,8 +399,8 @@ public static class UpgradeProbe
         }
         catch (Exception e) { ModCore.Log.LogWarning($"STATS energy failed: {e.Message}"); }
 
-        // FIRE_RANGE lands on the range indicators, which is the only place an
-        // upgraded range is actually computed.
+        // Range indicators (display). The upgraded range itself is MYRANGE,
+        // printed per unit below.
         int ind = 0;
         try
         {
@@ -483,7 +426,8 @@ public static class UpgradeProbe
         catch { }
         if (ind == 0) ModCore.Log.LogInfo("STATS sniperRange: no active indicator (build a sniper)");
 
-        // MOVE_SPEED and BUILD_SPEED show as unit state over time.
+        // Per-unit state. Move and build speed do not show here - time them
+        // with measure:move / measure:build.
         int n = 0;
         foreach (var u in gs.units)
         {
@@ -492,20 +436,15 @@ public static class UpgradeProbe
             {
                 if (!GameUtil.IsPlayerUnit(u)) continue;
                 string name = u.GetDataName() ?? "?";
-                // Case-INSENSITIVE. GetDataName() returns the lowercased data
-                // name, so an exact-case list matched nothing and the whole
-                // per-unit half of this dump silently printed no lines at all -
-                // which reads identically to "no units on the map".
+                // Case-INSENSITIVE: GetDataName() returns the lowercased data
+                // name.
                 if (!IsWatched(name)) continue;
                 var pos = u.transform.position;
                 var eff = EffectiveRange(u);
 
-                // FIRE_RATE has no effective-value property anywhere - it is
-                // applied inline in native code - so the observable is the
-                // cannon's own cooldown. COOL_DOWN is the base; coolDown is the
-                // live countdown, and the LARGEST value seen just after a shot
-                // is the effective reload. Sampling it needs the cannon to be
-                // shooting, which is why this pairs with a creeper spawn.
+                // Fire Rate writes the effective reload into COOL_DOWN (proven:
+                // fire-rate-writes-cool-down (docs/proven-requirements.json));
+                // coolDown is the live countdown.
                 string fire = "";
                 try
                 {
@@ -514,15 +453,12 @@ public static class UpgradeProbe
                 }
                 catch { }
 
-                // BUILD_SPEED likewise: no property, so the measurement is the
-                // wall-clock time isBuilding takes to go true -> false. Cubes
-                // give a coarse progress readout while it is under way.
+                // BuildBarCubes describes the bar, not remaining progress
+                // (docs/developing.md); time a build with measure:build.
                 string build = "";
                 try { if (u.isBuilding) build = $" buildBarCubes={u.BuildBarCubes}"; }
                 catch { }
 
-                // MYRANGE first: it is the number that moves. RANGE is printed
-                // beside it only so the pair shows base-vs-effective.
                 ModCore.Log.LogInfo(
                     $"STATS unit {name}: MYRANGE={(eff.HasValue ? eff.Value.ToString() : "n/a")} " +
                     $"RANGE={u.RANGE} rangeBoost={u.UPGRADE_RANGE_BOOST:0.###} ammo={u.ammo:0.##} " +
@@ -531,20 +467,14 @@ public static class UpgradeProbe
             }
             catch { }
         }
-        // Say so explicitly. Printing nothing is what let a broken name filter
-        // look exactly like an empty map for a whole run.
+        // Say so explicitly: printing nothing reads exactly like an empty map.
         if (n == 0)
             ModCore.Log.LogWarning(
                 "STATS unit: none of " + string.Join("/", Watched) + " found on the map");
     }
 
     /// <summary>Every visible piece of UI text, with the object path that owns
-    /// it, so an on-screen panel can be identified instead of guessed at.
-    ///
-    /// Written after ada:close and ada:clear both failed to remove a mission
-    /// story panel: the text was plainly visible in a screenshot but belonged to
-    /// neither the ADA log nor the revealed-message list, and hunting type names
-    /// in the assembly was not converging.</summary>
+    /// it, so an on-screen panel can be identified instead of guessed at.</summary>
     public static void UiText(string filter)
     {
         var texts = UnityEngine.Resources.FindObjectsOfTypeAll<TMPro.TMP_Text>();
@@ -624,17 +554,14 @@ public static class UpgradeProbe
                 {
                     if (!t.gameObject.activeInHierarchy) continue;
                     var tr = t.transform;
-                    // Six, not four: the banner's path is
-                    // MessageArea/ControlRow/Buttons/Button/Text, so the
-                    // owner sits four levels ABOVE the text and a 4-step
-                    // walk starting at the text stops one short of it.
+                    // Six levels: the banner's owner MessageArea sits four
+                    // above its text (MessageArea/ControlRow/Buttons/Button/
+                    // Text), one past what a 4-step walk reaches.
                     for (int up = 0; up < 6 && tr != null; up++)
                     {
                         // Two separate systems put story text on screen:
                         // ADATextBlockRow inside the A.D.A. log, and MessageArea
-                        // for the dismissible banner. Clearing one leaves the
-                        // other, which is how a screenshot still had a wall of
-                        // text after "0 story panels hidden" looked like success.
+                        // for the dismissible banner. Hide both.
                         if (tr.name.StartsWith("ADATextBlockRow", StringComparison.Ordinal)
                             || tr.name.StartsWith("MessageArea", StringComparison.Ordinal))
                         {
@@ -652,12 +579,10 @@ public static class UpgradeProbe
         catch (Exception e) { ModCore.Log.LogWarning($"ADA clear failed: {e.Message}"); }
     }
 
-    /// <summary>Per-unit numbers the upgrades are supposed to move.
-    ///
-    /// RANGE is the unit's base and MYRANGE its effective value, so the pair is
-    /// the readable evidence that a FIRE_RANGE level did anything. ernDocked and
-    /// CAN_ERN sit alongside because the question is not only "did it change" but
-    /// "did it change only for units with an ERN in them".</summary>
+    /// <summary>Per-unit numbers the upgrades are supposed to move (RANGE vs
+    /// MYRANGE: see EffectiveRange). ernDocked and CAN_ERN sit alongside because
+    /// the question is also "did it change only for units with an ERN in
+    /// them".</summary>
     public static void Units(string filter)
     {
         var gs = GameSpace.instance;

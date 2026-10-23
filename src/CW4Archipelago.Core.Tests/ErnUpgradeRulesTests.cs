@@ -42,8 +42,7 @@ public class ErnUpgradeRulesTests
     [Fact]
     public void AFifthCopyChangesNothing()
     {
-        // The whole reason the cap lives in the rules: the pool must not generate
-        // a copy that cannot do anything, which is what build limits were.
+        // The cap lives in the rules: a copy past the count must change nothing.
         var item = ErnItems.CapItem("Fire Range");
         var four = ErnUpgradeRules.EfficiencyCap(WithItems(Copies(item, 4)), FireRange);
         var nine = ErnUpgradeRules.EfficiencyCap(WithItems(Copies(item, 9)), FireRange);
@@ -110,11 +109,8 @@ public class ErnUpgradeRulesTests
     [Fact]
     public void BuildSpeedHasALowerCeilingThanTheRest()
     {
-        // Not a style preference - a measured balance fix. The game shortens
-        // build time steeply and non-linearly in efficiency (363 / 186 / 33 ticks at
-        // 0 / 100 / 200 percent), so a 2.0 ceiling makes construction about 11x
-        // base and dwarfs every other upgrade. The designer's target is double
-        // the 100 percent rate.
+        // Build Speed's own ceiling: docs/ern-upgrade-measurements.md "Results".
+        // proven: ern-build-speed-ceiling (docs/proven-requirements.json)
         var build = ErnUpgradeRules.CeilingFor(BuildSpeed, 200, 150);
         Assert.True(build < ErnItems.MaxCapMultiplier,
             $"Build Speed ceiling {build} should be below the usual {ErnItems.MaxCapMultiplier}");
@@ -130,8 +126,6 @@ public class ErnUpgradeRulesTests
     {
         // The per-copy step is derived from the ceiling rather than fixed at
         // 0.25, so a lower ceiling means smaller steps and NOT a wasted copy.
-        // A copy that changes nothing is the exact failure that got build
-        // limits removed from the pool.
         for (int i = 0; i < ErnUpgradeRules.UpgradeNames.Length; i++)
         {
             var item = ErnItems.CapItem(ErnUpgradeRules.UpgradeNames[i]);
@@ -152,9 +146,9 @@ public class ErnUpgradeRulesTests
     [Fact]
     public void BuildSpeedCeilingIsTheMeasuredValue()
     {
-        // Pinned to the swept number so a future "tidy the constants" pass
-        // cannot quietly restore the 11x behaviour. 1.5 measured 99 ticks
-        // against a 186-tick reference; 1.8 and 2.0 both measured 33.
+        // Pinned to the swept number so a "tidy the constants" pass cannot
+        // quietly undo it. proven: ern-build-speed-ceiling
+        // (docs/proven-requirements.json)
         Assert.Equal(1.50f, ErnUpgradeRules.CeilingFor(BuildSpeed, 200, 150), 3);
 
         // +12.5 percent per copy, four copies, landing exactly on the ceiling.
@@ -168,9 +162,7 @@ public class ErnUpgradeRulesTests
     [Fact]
     public void FourRateCopiesAreFourTimesTheFillSpeed()
     {
-        // The rate axis only shortens the WAIT, never the strength, so it is
-        // deliberately more generous than the cap: 3600 ticks to fill becomes
-        // 900. Every copy must still move the number.
+        // Every copy must move the number.
         var item = ErnItems.RateItem("Fire Range");
         Assert.Equal(4f, ErnItems.MaxRateMultiplier, 3);
         Assert.Equal(1.75f, ErnUpgradeRules.RateMultiplier(WithItems(Copies(item, 1)), FireRange), 3);
@@ -199,8 +191,7 @@ public class ErnUpgradeRulesTests
     public void MagnitudesComeFromTheSlotData()
     {
         // The player configures these in yaml and they arrive in slot_data, so
-        // the rules must read them rather than bake them in. Defaults are the
-        // measured values.
+        // the rules must read them rather than bake them in.
         var s = WithItems(Copies(ErnItems.CapItem("Fire Range"), 4));
         s.Hints.ErnCapMaxPercent = 300;
         Assert.Equal(3f, ErnUpgradeRules.EfficiencyCap(s, FireRange), 3);
@@ -248,11 +239,8 @@ public class ErnUpgradeRulesTests
 public class ErnUpgradeCopiesTests
 {
     // The copy count is GRANULARITY, not power - the same contract
-    // EnergyStorageCopies has. Before ern_upgrade_copies travelled in slot data
-    // the plugin divided by a hardcoded 4, so halving the pool's copies halved
-    // the journey rather than doubling the step: efficiency capped at 150
-    // percent instead of 200, and rate at 250 instead of 400. These pin the
-    // fixed behaviour in both directions.
+    // EnergyStorageCopies has: fewer copies reach the same maximum in bigger
+    // steps.
     private const int FireRange = 4;
 
     private static SlotState WithCopies(string item, int n, int copiesForMax)

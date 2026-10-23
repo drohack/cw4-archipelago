@@ -1,13 +1,9 @@
 namespace CW4Archipelago.Core;
 
 /// <summary>
-/// Splitting "host:port" as typed into the login panel.
-///
-/// Lived in MenuUi, where nothing could test it, and gave an EMPTY host for
-/// empty input. The panel writes whatever it parses straight into the config on
-/// connect, so clearing the server field left a config with no host at all -
-/// while the field's placeholder still read "archipelago.gg:38281", so it looked
-/// set. Empty now falls back to the default rather than to nothing.
+/// Splits "host:port" as typed into the login panel. Empty or unusable parts
+/// fall back to the defaults, because the panel writes what it parses straight
+/// into the config.
 /// </summary>
 public static class ServerAddress
 {

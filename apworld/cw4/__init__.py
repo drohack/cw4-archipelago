@@ -1,8 +1,7 @@
 """Creeper World 4 Archipelago world.
 
-Repository: the cw4-archipelago repo also carries the BepInEx game mod
-(src/CW4Archipelago) that acts as the in-game client.
-Design source of truth: docs/randomizer-design.md.
+The in-game client is the BepInEx mod in src/CW4Archipelago. Logic lives in
+rules.py; design rationale in docs/randomizer-design.md.
 """
 from collections.abc import Mapping
 from typing import Any
@@ -15,20 +14,20 @@ from . import options
 from .options import CW4Options
 
 
-def _world_version() -> str:
+def _world_version(package: str = __name__) -> str:
     """This apworld's version, from the manifest that already declares it.
 
     The manifest is the canonical place (tools/check_release.py holds it equal to
-    the csproj and Plugin.cs), so it is read rather than duplicated. A packaged
-    .apworld carries archipelago.json at the same relative path, so this works
-    from a zip as well as from a directory.
+    the csproj and Plugin.cs), so it is read rather than duplicated. It is read
+    through the package's loader, not with open(): a released .apworld is
+    imported by zipimport, where __file__ points inside the zip and no file sits
+    beside it on disk. pkgutil works from a zip and from a directory alike.
     """
     import json
-    import os
-    path = os.path.join(os.path.dirname(__file__), "archipelago.json")
+    import pkgutil
     try:
-        with open(path, encoding="utf-8") as fh:
-            return str(json.load(fh).get("world_version", ""))
+        raw = pkgutil.get_data(package, "archipelago.json")
+        return str(json.loads(raw.decode("utf-8")).get("world_version", ""))
     except Exception:
         # Never fail generation over a version string. An empty value simply
         # means the mod cannot compare, which is the behaviour of every seed
@@ -58,7 +57,8 @@ class CW4World(World):
     """
     Creeper World 4 is a real-time strategy tower defense game where you fight
     the Creeper, a fluid enemy that floods the terrain. Randomizes the Farsite
-    Expedition campaign: mission unlocks, unit unlocks, and ERNs.
+    Expedition campaign, optionally mixed with the SPAN Experiments: mission
+    unlocks, unit unlocks, ERNs and upgrades, with optional traps.
     """
 
     game = "Creeper World 4"
@@ -70,9 +70,7 @@ class CW4World(World):
     location_name_to_id = locations.LOCATION_NAME_TO_ID
     item_name_to_id = items.ITEM_NAME_TO_ID
 
-    # A group name is usable anywhere an item or location name is - in !hint and
-    # in yaml lists - so these turn "keep my units local" into one line instead
-    # of twenty-three. See groups.py.
+    # Name groups for yaml lists and !hint - see groups.py.
     item_name_groups = groups.ITEM_NAME_GROUPS
     location_name_groups = groups.LOCATION_NAME_GROUPS
 
@@ -108,37 +106,22 @@ class CW4World(World):
     def needs_bootstrap(self) -> bool:
         """Whether this world has to widen its own opening before the fill runs.
 
-        Two conditions, and BOTH have to hold.
+        Both must hold. The opening is narrower than bootstrap_threshold - casual
+        or easy logic at two starters, or a SPAN roster one location wide - and
+        every player is CW4. With another game present the fill can place our
+        unlocks in its world, so a narrow opening is not a single point of
+        failure, and bootstrapping would take the cross-game placements out of
+        the opening. force_early_mission stands its request down only when this
+        is true; force_early_weapon also stands down when the opening is fewer
+        than two locations wide (opening.TWO_EARLY_ITEMS), so the unlock gets
+        that slot.
 
-        The opening has to be narrower than the fill can safely handle. Since
-        `starter_missions: 1` was retired that means casual logic at two starters
-        (its threshold is one above the width) or a SPAN roster whose opening is
-        one location wide - every starter-eligible campaign mission has exactly
-        one cache collectable with no items, and some SPAN maps have none.
+        Not covered: a player who forces their own items local (`local_items`)
+        in a mixed multiworld recreates the narrow opening.
 
-        force_early_mission and force_early_weapon ask this too, and stand their
-        requests down only when it is true. Testing the width alone there, as
-        they once did, left a narrow opening in a mixed multiworld with neither
-        a request nor a bootstrap.
-
-        And this world has to be the only place its own progression can live. Put
-        another game in the multiworld and the funnel stops being a funnel: the
-        fill can park Creeper World 4's mission unlocks in that game's world and
-        fill Creeper World 4's first check with that game's item, so a narrow
-        opening is no longer a single point of failure. Measured over 40 seeds of
-        CW4 at one starter plus ChecksFinder, with the bootstrap disabled: zero
-        generation failures, 7 of the opening checks holding the other game's
-        item, and 4 CW4 progression items per seed living in the other world.
-
-        Bootstrapping anyway would cost exactly that. The same 40 seeds WITH it
-        had 0 foreign items in the opening - it takes the interesting cross-game
-        placements out of the only checks a narrow opening has. So it stands down
-        whenever another game is present, which is the common case.
-
-        KNOWN EDGE: a player who forces their own items local (`local_items`) in a
-        mixed multiworld recreates the funnel and is not covered here. That is
-        rare enough, and visible enough in the yaml, to be worth a re-roll rather
-        than a heuristic that guesses at intent.
+        Measurement: tools/audit/earlysweep.py --shape cw4+1-narrow (mixed.py
+        measures nothing; docs/backlog.md); see docs/randomizer-design.md "The
+        narrow opening, and the bootstrap that fixes it (2026-09-01)".
         """
         if opening.opening_width(self) >= opening.bootstrap_threshold(self):
             return False
@@ -147,10 +130,7 @@ class CW4World(World):
     def pre_fill(self) -> None:
         if self.needs_bootstrap():
             opening.bootstrap_opening(self)
-        # Place our own progression, with retries. Archipelago's main fill is
-        # not ours to retry, and it gives up on a solvable arrangement about
-        # once in 18,000 seeds; oot and pokemon_emerald handle the same problem
-        # the same way. See opening.place_own_progression.
+        # Our own progression, with retries - see opening.place_own_progression.
         opening.place_own_progression(self)
 
     def create_item(self, name: str) -> items.CW4Item:
@@ -178,17 +158,13 @@ class CW4World(World):
             rules.requirement_groups(
                 physical=True,
                 missions_in_seed=self.mission_roster)["location_requirements"])
-        # Which objective SLOTS each mission requires in order to be won.
-        #
-        # The plugin needs this to close a real hole: Farsite was beaten in full
-        # and "Farsite - Mission Complete" was sent while "Farsite - Custom"
-        # never was, because the game reported IsMissionComplete() true while
-        # IsMissionObjectiveComplete(5) was still false in that same frame
-        # (observed in a real playthrough, seed 47803770604823003263).
-        #
-        # Completing a mission means completing the objectives it requires, so
-        # the plugin can send those checks on completion rather than depending
-        # on a per-objective query that can lag or never flip.
+        # Which objective SLOTS each mission requires in order to be won. The
+        # plugin sends those checks on completion, because IsMissionComplete()
+        # can be true while an objective's own query is still false in the same
+        # frame. proven: mission-complete-before-objective-flag
+        # (docs/proven-requirements.json). A SPAN map is won by any one of its
+        # objectives, so it lists only the slots the game itself flags required
+        # (Chanson's Custom); its other checks are sent as each one completes.
         data["required_objectives"] = {
             locations.mission_specifier(n):
                 sorted(locations.ALL_REQUIRED_OBJECTIVES[n])
@@ -205,19 +181,10 @@ class CW4World(World):
         # plugin ignoring this key still behaves correctly.
         data["mission_roster"] = [locations.mission_specifier(n)
                                   for n in self.mission_roster]
-        # WHICH APWORLD BUILT THIS SEED, so the mod can say so when they differ.
-        #
-        # Three documents promise that the plugin and the apworld are a matched
-        # pair, and until this key existed nothing enforced it anywhere but the
-        # build: no version travelled in slot data, the mod read none, and
-        # required_client_version was never set, so it sat at AutoWorld's
-        # (0, 1, 6) default which passes for any client ever built. A player
-        # running a v0.1.5 mod against a v0.2.0 seed connected cleanly and
-        # desynchronised silently - the exact failure the whole version
-        # apparatus exists to prevent.
-        #
-        # Read from archipelago.json rather than restated here: a second literal
-        # is the thing this key is meant to stop.
+        # Which apworld built this seed, so the mod can say when it differs from
+        # the plugin (required_client_version is not set, so nothing else
+        # checks the pair). Read from archipelago.json so the version has one
+        # copy.
         data["world_version"] = _world_version()
         data["missions_for_finale"] = self.options.missions_for_finale.value
         # Amounts for the energy upgrades. They are here rather than in the item
@@ -228,16 +195,9 @@ class CW4World(World):
         data["base_generation_copies"] = self.options.base_generation_copies.value
         # Magnitudes for the ERN port upgrades, here for the same reason: an
         # amount in an item name would move item ids whenever a player retuned
-        # an option.
-        # And the COPY COUNT, for exactly the reason energy_storage_copies
-        # travels: the per-copy step is the maximum divided by the count, so the
-        # plugin cannot work out the step without knowing how many the pool
-        # holds. Before this was sent it divided by a hardcoded 4, which made
-        # lowering ern_upgrade_copies quietly lower the CEILING instead of
-        # coarsening the steps - two copies capped efficiency at 150 percent
-        # rather than 200, and rate at 250 rather than 400. A seed generated
-        # before this key existed sends nothing and the plugin falls back to 4,
-        # which is what those seeds were built with.
+        # an option. And the copy count, as for energy_storage_copies: the
+        # plugin's per-copy step is the rise above 100 percent divided by it. A
+        # seed without this key makes the plugin fall back to 4.
         data["ern_upgrade_copies"] = self.options.ern_upgrade_copies.value
         data["ern_rate_max_percent"] = self.options.ern_rate_max.value
         data["ern_cap_max_percent"] = self.options.ern_cap_max.value

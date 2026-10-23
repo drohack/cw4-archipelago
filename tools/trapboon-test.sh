@@ -2,12 +2,12 @@
 # Traps and boons ARRIVING: sent by a real server as items, received by the mod,
 # dispatched by TrapApplier, and applied in a mission.
 #
-# Why this exists. Every other harness fires effects through the debug plugin's
-# "trap:" and "boon:" commands, which call the effect methods directly - so the
-# path a player actually takes (server -> ApClient -> SlotState -> TrapApplier ->
-# effect) had no in-game test at all. The 2026-10-20 cleanup changed that path:
-# Emitter Overdrive's case left TrapApplier and the Resource Cache call lost its
-# arguments. This is the test for it, and for what must NOT happen:
+# No other harness covers arrival: tools/offline-test.sh sends one Spore Strike
+# Trap from a server, tools/cmod-traptest.sh leaves firing to a human, and the
+# debug plugin's "trap:" and "boon:" commands (docs/developing.md) call the
+# effect methods directly. This covers every generated trap and boon on the path
+# a player takes (server -> ApClient -> SlotState -> TrapApplier -> effect), and
+# what must NOT happen:
 #
 #   - every generated trap and every boon kind fires once, with its effect line
 #   - the retired items (Emitter Overdrive Trap, Build Limit +1, Greenar
@@ -132,6 +132,10 @@ for spec in \
 done
 
 echo "[tb] step 4/7: each boon kind arrives and fires"
+# The second verdict matches the pattern after "|" and nothing more. Energy Cache
+# and Resource Cache match only their prefix, which their no-op lines carry as
+# well, so for those two it passes even when the boon did nothing (listed as a
+# test bug in docs/backlog.md).
 for spec in \
   "Ammo Resupply|BOON resupply: filled" \
   "Energy Cache|BOON energy cache:" \
@@ -142,7 +146,7 @@ for spec in \
   mark
   srv "/send $SLOT $name"
   wait_since "BOON: $name" 20; verdict $? "$name dispatched"
-  wait_since "$effect" 10; verdict $? "$name took effect"
+  wait_since "$effect" 10; verdict $? "$name logged a line matching '$effect'"
   since | grep -E "BOON (resupply|energy cache|shield|resource cache|ern surge)" | tail -1 | sed 's/^.*\] /[tb]     /'
 done
 

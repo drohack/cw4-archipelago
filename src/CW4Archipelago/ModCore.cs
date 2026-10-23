@@ -35,9 +35,9 @@ public static class ModCore
 
     public static string CurrentScene => _lastScene;
 
-    /// <summary>Mark the mission map as needing a repaint. Called from the
-    /// Harmony patches and on Archipelago state changes; only sets a flag, so it
-    /// is safe from any thread.</summary>
+    /// <summary>Mark the mission map as needing a repaint. Called from the map's
+    /// Harmony patches and after SpiralRoster retargets planets; only sets a
+    /// flag, so it is safe from any thread.</summary>
     public static void InvalidateTracker() => _tracker?.Invalidate();
 
     /// <summary>Forget one planet's cached objective markers - the game's Refresh
@@ -94,11 +94,12 @@ public static class ModCore
         _messageBox.AppendLine(spans, relevant);
     }
 
-    /// <summary>Append a single-color line (connection status, debug).</summary>
+    /// <summary>Append a single-color notice line (status changes, version
+    /// mismatch, finale held).</summary>
     public static void EnqueueToast(string message)
         => AppendLine(new System.Collections.Generic.List<Appliers.MsgSpan> { new Appliers.MsgSpan(message, "C0C8D4") }, true);
 
-    // Per-slot cache lives next to the game's own save data.
+    /// <summary>Per-slot cache lives next to the game's own save data.</summary>
     private static string StoreRoot()
     {
         var docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
@@ -122,11 +123,11 @@ public static class ModCore
         try { _spiral.Apply(); }
         catch (Exception e) { Log.LogError($"spiral roster failed: {e.Message}"); }
         try { _tracker.ApplyTints(); }
-        catch (Exception e) { Log.LogError($"late tick failed: {e.Message}"); }
+        catch (Exception e) { Log.LogError($"tracker tick failed: {e.Message}"); }
         try { _finale.Apply(); }
         catch (Exception e) { Log.LogError($"finale placement failed: {e.Message}"); }
         try { _messageBox.LateTick(_lastScene); }
-        catch (Exception e) { Log.LogError($"toast tick failed: {e.Message}"); }
+        catch (Exception e) { Log.LogError($"message box tick failed: {e.Message}"); }
     }
 
     private static void Tick()
@@ -170,21 +171,15 @@ public static class ModCore
     {
         // Most appliers are pull-based (they read State each Tick); the menu
         // needs a push to repaint its status line, and a status TRANSITION
-        // becomes an in-mission toast so the player sees drops/reconnects
+        // becomes a message box line so the player sees drops/reconnects
         // without leaving.
         _menu.OnStateChanged();
 
         // The map colours and the finale gate depend on Archipelago state and
-        // nothing else, so this is the only moment they can change. Both used to
-        // recompute every frame to find that out - the tracker by rebuilding a
-        // signature, the lock by building nineteen location names.
+        // nothing else, so this is the only moment they can change.
         _tracker.Invalidate();
         _finaleLock.Invalidate();
-        // And the spiral, for a reason the other two do not have: it runs ONCE
-        // per visit to the map, so a connection that lands after the first paint
-        // would leave the level select showing the campaign for the rest of that
-        // visit. That is the ordinary case with AutoConnect, where the menu is
-        // already up while the connect is still in flight.
+        // And the spiral: see SpiralRoster.Invalidate.
         _spiral.Invalidate();
 
         var status = Client.Status;

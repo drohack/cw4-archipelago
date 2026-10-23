@@ -1,17 +1,10 @@
 """Does what a seed asks to place EARLY actually land early - in every shape?
 
 WHY THIS EXISTS. `early_weapon` and the early mission unlock are requests in
-multiworld.local_early_items. Every test of them checked that the REQUEST was
-recorded, never where the item LANDED, and on 2026-10-06 that turned out to
-hide two holes:
-
-  - on a seed where every player is Creeper World 4, our own progression fill
-    placed every CW4 item before Archipelago's early-items step ran, so the
-    request was dropped without a word (the weapon reached sphere 0 on 27
-    percent of solo seeds, the unlock on 11);
-  - in a multiworld with another game and a narrow opening, the request was
-    skipped in favour of a bootstrap that only runs when every player is CW4,
-    so nothing placed the weapon early at all.
+multiworld.local_early_items. This checks where each requested item LANDED,
+not whether it was requested - in every multiworld shape, because who places
+early items depends on whether every player is Creeper World 4. Past results:
+docs/randomizer-audit.md "Results log".
 
 This measures the thing itself: generate through the player's real path
 (Generate.main then Main.main, so start inventory, locality, plando and
@@ -32,8 +25,8 @@ CONTROLS, because a checker that quietly says "early" proves nothing:
   - a forced FillError must be counted as a failure;
   - on the first seed and every Nth, the early weapon is SWAPPED with a late
     item of the same player and the checker must flag it, then swapped back;
-  - Timespinner makes its own local early-item request, measured the same way;
-  - run on unfixed code, solo seeds must reproduce the bug.
+  - Timespinner's own local early-item request is measured the same way and
+    reported alongside (it does not affect the verdict).
 
 Run from inside the Archipelago clone, after tools/ap-sync.ps1:
 
@@ -435,8 +428,7 @@ def main():
                        "starters": list(world.starter_missions),
                        "needs_bootstrap": world.needs_bootstrap(),
                        "bootstrapped": len(recorder.of(world).bootstrapped),
-                       # None, not 0, when the own fill stood down - the value
-                       # these rows carried before the recorder existed.
+                       # None, not 0, when the own fill stood down.
                        "own_fill_attempts": recorder.of(world).own_fill_attempts or None,
                        "weapon_requested": w_req, "unlock_requested": unlock}
                 a, b, c = sets[p]

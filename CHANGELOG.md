@@ -5,6 +5,73 @@ so a release is a matched pair - if you update one, update the other.
 
 ## v0.2.4 - Unreleased
 
+- **Sequence's Mission Complete now needs what its caches need.** Finishing a
+  mission means finishing its required objectives, so its Mission Complete
+  check now asks for everything each of those objectives' checks asks for,
+  cache by cache. Before, it asked only for what an objective needed as a
+  whole, so on Sequence (mission 17), whose required Collect includes the
+  buried far-right cache, Mission Complete was in logic with a weapon alone.
+  It now needs the Terp, and in logic a Nullifier and a Sniper as well, the
+  same as that cache; counting Sequence toward the finale needs the same. No
+  other campaign mission's logic changes.
+
+- **A SPAN map is beaten by completing any one of its objectives, and the
+  logic now says so.** It used to treat every objective on a SPAN map as
+  required, so Mission Complete asked for a Factory on 23 of the 26 maps. It
+  now asks for the map's own requirements plus what one whole objective needs:
+  on most maps a Factory or a Nullifier, and nothing extra on Mark V Sample,
+  Before Time and Day of Infamy, nor on Chanson, whose required Custom
+  objective needs nothing more. Winning a SPAN map also no longer sends every
+  objective's checks with it; each objective's checks are sent as you complete
+  them. Chanson's Custom objective, which the game itself requires, is the one
+  exception and is still sent with the win.
+
+- **Founders' Custom check and the neutron reactor's Nullify check now wait for
+  the finale count.** Until you have beaten `missions_for_finale` missions, the
+  mod keeps Founders unwinnable by stopping your nullifiers from targeting its
+  neutron reactor. That also holds back two checks: `Founders - Custom`, because
+  End the Beginning needs the reactor nullified, and `Founders - Nullify 11`,
+  which is the reactor itself. The logic treated both as reachable before the
+  count was met, so a seed could put an item you needed to reach the count
+  behind them and leave you stuck. Both now need the same number of beaten
+  missions as the goal. With `missions_for_finale` at 0 nothing changes.
+
+- **An objective marker whose remaining checks are only red and yellow now
+  reads yellow.** Each marker on the map takes the best colour left among its
+  checks: green if any is in logic, yellow if none is but one can be reached
+  out of logic, red only when nothing left can be reached. A red-and-yellow mix
+  used to read green, as if something were in logic.
+
+- **Founders' objective row counts MISSIONS, not levels.** While the finale
+  gate is shut it reads "UNBEATABLE - BEAT 3 MORE MISSIONS" ("BEAT 1 MORE
+  MISSION" for the last one), the same word the option and the guides use.
+
+- **The mod can warn about a mismatched apworld again.** A seed generated from
+  the released `cw4.apworld` carried an empty `world_version`, because the
+  apworld read its own manifest with a plain file open, which cannot see inside
+  the zip Archipelago loads it from. The mod treats an empty version as "cannot
+  compare" and stayed quiet, so a mod and apworld from different releases were
+  never flagged. The version is now read through the package loader, and seeds
+  carry it.
+
+- **The guides say what the mod and the logic actually do.** Every document was
+  checked against the code. The ones a player reads changed most:
+  - SPAN logic is a floor: a SPAN mission may need more than its logic says.
+    The guides used to promise the opposite.
+  - The game's own energy production is about 1 per second at GEN 1, not 3 to
+    4, so `base_generation_max` is a bigger boost than the guide implied.
+  - The uninstall steps move your active slot's saves out before restoring the
+    vanilla set, so the two sets no longer mix.
+  - Switching slots replaces a file or folder of the same name already where
+    a save is being moved to. It never deletes anything else.
+  - The twentieth slot's mission sits beside slot 18 on the level select (Ever
+    After beside Wallis on a campaign-only seed).
+
+- **Code comments were cut to what and why.** Comments that contradicted the
+  code are corrected, and history moved out of the source. Facts established by
+  in-game testing are recorded once in `docs/proven-requirements.json` and
+  cited from the code. The comment pass itself changed no code.
+
 ## v0.2.3 - The map's completion display follows the multiworld
 
 - **The mission map's completion display follows the multiworld for every
@@ -79,7 +146,7 @@ so a release is a matched pair - if you update one, update the other.
   players, and CW4 beside ChecksFinder, VVVVVV, Meritous and Timespinner: 0
   generation failures, 0 unreachable or unbeatable seeds, and the weapon and
   the unlock early in every one that asked. As a side effect the world's own
-  fill now has to retry 7 to 20 times less often.
+  fill now has to retry about 7 to 24 times less often.
 - **Placements change.** A solo or all-CW4 seed number generates a different
   layout than it did in v0.2.0, and so does a mixed multiworld whose CW4
   opening is narrow; any other mixed multiworld is unchanged.
@@ -87,7 +154,7 @@ so a release is a matched pair - if you update one, update the other.
   difference, by design.
 - **The yaml is short now.** `Creeper World 4.yaml` used to be the template
   Archipelago generates, 635 lines of its own boilerplate and of notes written
-  for whoever maintains the world. It is now written by hand, 120 lines: each
+  for whoever maintains the world. It is now written by hand, 122 lines: each
   option at its default with a line or two on what it does and the values it
   takes, in the order of the options page - Archipelago's own progression
   balancing and accessibility first, as in its official template, then the
@@ -210,7 +277,7 @@ a new slot_data key. Both of its controls were run first, because a parity
 harness that has only ever passed proves nothing.
 
 **The Archipelago world is three modules instead of one.** `items.py` was 1,294
-lines and is now 481, with `roster.py` and `opening.py` beside it. Line count
+lines and is now 480, with `roster.py` and `opening.py` beside it. Line count
 was not the reason - that file is 352 lines of code carrying 834 of
 measurement, and splitting it to look tidier would have fragmented the only
 thing it has. It was split because half of it sat UPSTREAM of the code it
@@ -254,15 +321,14 @@ harness. There is also a solution file, so `dotnet build` at the repo root
 works.
 
 
-**This is a pre-release.** The feature below is off unless you turn it on, and a
-seed that leaves it off plays exactly as v0.1.10 did: the campaign's 236 location
-ids did not move, a test now fails if they ever do, and the roster of a
-campaign-only seed is still story1 to story20 in order, so the level-select
-retarget is a no-op there.
+The feature below is off unless you turn it on, and a seed that leaves it off
+plays exactly as v0.1.10 did: the campaign's 236 location ids did not move, a
+test now fails if they ever do, and the roster of a campaign-only seed is still
+story1 to story20 in order, so the level-select retarget is a no-op there.
 
 One thing DOES change for every seed: the world's own progression fill retries up
-to 8 times rather than 5 (see the last entry). That can only turn a failure into
-a success, and no released seed ever hit the old limit.
+to 8 times rather than 5 (see the mixed-roster entry below). That can only turn a
+failure into a success, and no released seed ever hit the old limit.
 
 - **`span_missions`: the game's 26 SPAN Experiment maps can be mixed into a
   seed.** The level select still holds 20 planets, the goal is still Founders,
@@ -294,9 +360,10 @@ a success, and no released seed ever hit the old limit.
 
   What no measurement can see: creeper advancing over a route that was open at
   tick zero, reach problems that are not about terrain (Archon is 100 percent
-  land and still needs a Pylon), and environmental hazards (Archon again - it
-  rains). So the logic over-requires rather than under-requires, and a seed
-  should be harder than it needs to be rather than impossible.
+  land and its far cache still needs a Shield or a Pylon), and environmental
+  hazards (Archon again - it rains). So the logic over-requires rather than
+  under-requires, and a seed should be harder than it needs to be rather than
+  impossible.
 
   If you play these maps, `docs/design/span-requirements-worksheet.md` lists
   every measurement and links a four-question form for reporting what a map
@@ -327,7 +394,7 @@ a success, and no released seed ever hit the old limit.
   can miss nearly all of them, and 6 of those 4,000 seeds had zero breadth. The
   per-depth table and the reasoning are in
   [docs/design/2026-09-14-fill-reliability.md](docs/design/2026-09-14-fill-reliability.md),
-  and the constant they justify is `items.MIN_ROSTER_BREADTH`.
+  and the constant they justify is `roster.MIN_ROSTER_BREADTH`.
 
   Two fixes. The roster now swaps breadth in until it reaches the campaign's own
   9, stated as "never narrower than the campaign" rather than as an invented
@@ -382,9 +449,9 @@ a success, and no released seed ever hit the old limit.
   per seed, worst case 23.
 
   **The ERN maxima did not move.** The copy count now behaves like the energy
-  one: the per-copy step is the maximum divided by the count, so two copies is
-  two bigger steps rather than half the power - 200 percent efficiency in steps
-  of 50, 400 percent rate in steps of 150.
+  one: the per-copy step is the rise above 100 percent divided by the count, so
+  two copies is two bigger steps rather than half the power - 200 percent
+  efficiency in steps of 50, 400 percent rate in steps of 150.
 
   This is a fix, not just a rebalance. The plugin used to divide by a hardcoded
   4 because the pool's copy count was never sent to it, so lowering this option
@@ -520,7 +587,7 @@ stay valid.
 - **Fixed: a second cause of the same thing.** The retry had two pieces of state
   and a connect re-armed only one, so a connect landing while a retry was still
   waiting - which the menu-entry auto-connect does on its own - left the client
-  failed with nothing scheduled. Reintroduced in v0.1.6 by the guard that fixed
+  failed with nothing scheduled. Reintroduced in v0.1.7 by the guard that fixed
   the swallowed CONNECT click.
 - The log now says when a retry actually FIRES, and why it did not. It only ever
   recorded what had been scheduled, which is why a chain that had stopped looked
@@ -655,7 +722,9 @@ exactly.
   loudly, writing no seed at all. The world now places its own progression and
   retries on failure, the way oot and pokemon_emerald do. Measured 0 failures in
   16,000 seeds, with no unreachable or unbeatable seeds. Multiworld is
-  untouched. This supersedes v0.1.2's `bootstrap_opening`.
+  untouched. v0.1.2's `bootstrap_opening` still runs first when the opening is
+  too narrow (one starter mission, or casual logic) and every player is Creeper
+  World 4.
 - **The map tells the truth.** Red now means a check cannot be reached, yellow
   means reachable but out of logic, grey means done. Farsite's free first cache
   reads green as it always should have, and its skull is drawn as a totem,
@@ -755,7 +824,7 @@ was missing, all of which are things a PLAYER touches:
   of listing two dozen names. Groups: Mission Unlocks, Units, Weapons, Economy,
   Traps, Build Limits, Upgrades; and per mission, plus Caches, Totems, Nullify
   Targets, Reclaim, Custom Objectives and Mission Completions.
-- **Option groups.** Eighteen options in one flat list is a wall. The webhost now
+- **Option groups.** Nineteen options in one flat list is a wall. The webhost now
   shows Goal and Logic first, with Traps, Item Pool and Energy Upgrades collapsed.
 - **Option presets**: No traps, Relaxed, Short campaign. Each is a complete
   answer you can generate from, not a hint.

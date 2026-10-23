@@ -77,6 +77,10 @@ src/CW4Archipelago (BepInEx plugin)
                       Refresh() on state change while map open
      MenuUi           hide chronom/markV/colonies/editor; AP login panel (TMP)
      SaveArchiver     per-slot archive/restore of mcs.dat story entries + saves
+                      **CORRECTION (2026-10-22): it archives only the
+                      saves/farsite save files; mcs.dat is left untouched
+                      (see "Mission-page display ownership + per-slot
+                      save isolation" below).**
      DebugChannel     file commands, only when config DebugCommands=true
                       **CORRECTION (2026-09-03): moved out of this
                       assembly into src/CW4Archipelago.Debug, a separate
@@ -198,6 +202,8 @@ Two separate concerns, handled separately:
   saves are restored (proven Steam-Cloud-safe: moving `saves/farsite` is not
   cloud-restored). This prevents a save from one seed appearing in another's
   load list. Nothing is deleted; every switch is reversible via `active.txt`.
+  **CORRECTION (2026-10-22): saves are moved, not deleted, except that a move
+  onto a same-named file or folder replaces it (`SaveArchiver.MoveDirContents`).**
 
 Display ownership handles the visual; save isolation handles the actual files.
 `mcs.dat` is left untouched (the tracker overrides its display role).
@@ -250,7 +256,8 @@ stops only on a deliberate disconnect; a refused login is not retried. See
 Drop DETECTION: a graceful close fires `SocketClosed`; an ungraceful server
 death is caught by a periodic `Socket.Connected` poll and by send failures
 (a failed check re-queues and triggers the reconnect). Detection of an abrupt
-drop can lag ~30s (websocket keepalive), after which the bounded retry runs.
+drop can lag, because the poll (`ApClient.RetryPendingIfConnected`, every 300
+frames of `ModCore.Tick`, about 5s at 60fps) only sees it once the socket itself reports not-connected; then the retry runs.
 
 ## Graceful patch failure
 

@@ -3,26 +3,12 @@ using Xunit;
 
 public class TrackerRulesTests
 {
-    // FAITHFUL to what the apworld actually sends. rules.requirement_groups
-    // documents location entries as COMPLETE - requirements_for_kind folds the
-    // mission's own requirements into every location of that mission, except
-    // where a per-instance waiver drops them on purpose.
-    //
-    // The old fixture here listed only "Home - Nullify": [["Nullifier"]] and
-    // relied on the mission table being ANDed in separately. That is not the
-    // contract, and writing the fixture that way is what kept the AND in
-    // LocationStatus looking correct while it silently defeated the waiver on
-    // Farsite's free first cache.
-    //
-    // "Farsite - Cache 1" is that waiver: mission 1 needs a weapon, the first
-    // cache does not, so it carries NO entry at all.
-    //
-    // Not faithful in two respects, both inert. mission_requirements and
-    // ern_per_item are an older seed's keys: the apworld no longer sends them
-    // and SlotData no longer reads them, so they change nothing here (which
-    // also shows the mission table is not ANDed in). And "Home - Nullify" /
-    // "Home - Totems" / "Home - Collect" are the pre-per-instance spellings;
-    // TrackerRules treats a location name as an opaque string.
+    // Location entries are COMPLETE (rules.requirement_groups): the mission's
+    // requirements are folded in, except where a waiver
+    // (rules.WAIVES_MISSION_REQUIREMENTS, rules.WAIVES_INSTANCE) drops them -
+    // "Farsite - Cache 1" carries no entry. mission_requirements and
+    // ern_per_item are keys SlotData does not read, kept to show they change
+    // nothing; Home's type-shaped names are opaque strings to TrackerRules.
     private const string Hints = @"{
         ""starter_missions"": [""story1""],
         ""mission_requirements"": { ""story1"": [[""Cannon"", ""Mortar""]], ""story2"": [[""Cannon"", ""Mortar""]] },
@@ -35,8 +21,8 @@ public class TrackerRulesTests
         ""ern_per_item"": 1 }";
 
     // Casual logic asks for anti-air the design notes call optional, so a check
-    // gated only by that is REACHABLE but not promised - the one case that is
-    // yellow rather than red. Strict keeps the weapon requirement only.
+    // gated only by that is REACHABLE but not promised - yellow rather than
+    // red, as for any soft requirement. Strict keeps the weapon requirement only.
     private const string CasualHints = @"{
         ""starter_missions"": [""story1""],
         ""mission_requirements"": { ""story2"": [[""Cannon"", ""Mortar""]] },
@@ -85,9 +71,8 @@ public class TrackerRulesTests
         Assert.Equal(TrackerStatus.Partial, TrackerRules.MissionStatus(s, 1));
     }
 
-    /// <summary>No weapon means the check cannot be taken at all, so it is RED.
-    /// It used to be yellow, because red was reserved for a locked MISSION and
-    /// nothing inside an open one could ever be red however unreachable.
+    /// <summary>No weapon means the check cannot be taken at all, so it is RED,
+    /// even inside an unlocked mission.
     /// </summary>
     [Fact]
     public void Locked_WhenUnlockedButNoOffense()
@@ -119,6 +104,25 @@ public class TrackerRulesTests
         Assert.Equal(TrackerStatus.InLogic, TrackerRules.LocationStatus(s, 2, "Home - Totems"));
         Assert.Equal(TrackerStatus.Locked, TrackerRules.LocationStatus(s, 2, "Home - Nullify"));
         Assert.Equal(TrackerStatus.Partial, TrackerRules.MissionStatus(s, 2));
+    }
+
+    /// <summary>The mission colour is tiered by the best thing left to do: any
+    /// green check makes it green, otherwise any yellow makes it yellow, and it
+    /// is red only when everything left is red. Done checks do not count.</summary>
+    [Fact]
+    public void Aggregate_IsTieredByTheBestRemainingCheck()
+    {
+        TrackerStatus Of(params TrackerStatus[] s) => TrackerRules.Aggregate(s);
+
+        Assert.Equal(TrackerStatus.OutOfLogic, Of(TrackerStatus.Locked, TrackerStatus.OutOfLogic));
+        Assert.Equal(TrackerStatus.OutOfLogic,
+            Of(TrackerStatus.Done, TrackerStatus.Locked, TrackerStatus.OutOfLogic));
+        Assert.Equal(TrackerStatus.Partial,
+            Of(TrackerStatus.Locked, TrackerStatus.OutOfLogic, TrackerStatus.InLogic));
+        Assert.Equal(TrackerStatus.Partial, Of(TrackerStatus.OutOfLogic, TrackerStatus.InLogic));
+        Assert.Equal(TrackerStatus.Partial, Of(TrackerStatus.Locked, TrackerStatus.InLogic));
+        Assert.Equal(TrackerStatus.Locked, Of(TrackerStatus.Done, TrackerStatus.Locked));
+        Assert.Equal(TrackerStatus.Done, Of(TrackerStatus.Done, TrackerStatus.Done));
     }
 
     [Fact]

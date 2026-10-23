@@ -1,10 +1,16 @@
-"""Reproduce one failing seed and print the whole FillError, not just its head.
+"""Reproduce one failing seed and print the FillError's unplaced items,
+already-placed block and placements (each truncated), rather than its first line.
 
 The faithful one: it sets options the way the generator does, so a seed that
 failed reproduces here. repro_casual.py beside it pins ONE historical casual
 seed instead and forces casual after generate_early, which moves the RNG
 stream - casualrate.py says so where it prints the command. They are kept
 apart rather than merged because that difference is the whole point of each.
+
+    python ../tools/audit/repro.py <seed> [starter_missions]
+
+Pass starter_missions explicitly: the default, 1, is below StarterMissions'
+floor of 2 and fails option validation.
 """
 import io
 import os

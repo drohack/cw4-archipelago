@@ -59,11 +59,6 @@ public class SlotStateTests
         Assert.Empty(s.PendingChecks);
     }
 
-    // Real location names, deliberately. SlotState treats them as opaque
-    // strings so "Home - Totems" tested the same behaviour, but that name
-    // stopped existing when objectives became per-instance, and a test reading
-    // as the authority on a name it gets wrong is how two harnesses came to
-    // assert against locations the world does not have.
     [Fact]
     public void ReconcileChecked_MergesServerSet_AndDropsPending()
     {

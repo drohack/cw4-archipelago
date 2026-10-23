@@ -5,8 +5,8 @@ namespace CW4Archipelago;
 
 /// <summary>
 /// The IL2CPP-injected MonoBehaviour. Kept as a THIN SHIM: no statics, no
-/// logic (statics on injected types correlated with EXCEPTION_STACK_OVERFLOW
-/// during mission load - see research-findings). All work lives in ModCore.
+/// logic (proven: injected-monobehaviours-are-thin-shims
+/// (docs/proven-requirements.json)). All work lives in ModCore.
 /// </summary>
 public class ModBehaviour : MonoBehaviour
 {

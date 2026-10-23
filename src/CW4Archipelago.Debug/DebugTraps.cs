@@ -9,14 +9,13 @@ namespace CW4Archipelago.Appliers;
 /// <summary>
 /// The "trap:" and "boon:cache" commands that are not a player's trap or boon:
 /// readbacks, live tuning, the spore-aim experiment, the emitter burst, and a
-/// single-ware resource cache with full logging. All of it used to sit in the
-/// mod's TrapEffects / BoonEffects, compiled into every player's install; the
-/// mod now holds only what a received item actually fires.
+/// single-ware resource cache with full logging. The mod holds only what a
+/// received item actually fires.
 ///
 /// The player's tuned values are constants in TrapEffects. "trap:set" does not
 /// change them: it sets overrides HERE, which the "trap:" commands pass as
-/// arguments - every trap method takes its amounts as parameters, with 0
-/// meaning "the tuned default". So a value can still be tried live, and a
+/// arguments - the tunable trap methods take their amounts as parameters, with
+/// 0 meaning "the tuned default". So a value can still be tried live, and a
 /// received trap item always fires exactly what ships.
 /// </summary>
 internal static class DebugTraps
@@ -175,15 +174,15 @@ internal static class DebugTraps
         ModCore.Log.LogInfo(
             $"TRAP tuning: shipped spores={Shipped("SporeCount")} payload={Shipped("SporePayload")} " +
             $"creepDepth={Shipped("CreepDepth")} r={Shipped("CreepRadius")} off={Shipped("CreepOffset")} " +
-            $"energy={Shipped("EnergyFraction")} stun={Shipped("StunSeconds")}s | " +
+            $"energy={Shipped("EnergyFraction")} stun={Shipped("StunSeconds")}s (0 = each unit's STUN_TIME) | " +
             $"target={(_sporeScatter ? "Scatter" : "PlayerBuilding")} emit=x{emitMul}/{emitSec:0.#}s | " +
             $"overrides: {(Overrides.Count == 0 ? "none" : string.Join(" ", Overrides.Select(kv => $"{kv.Key}={kv.Value:0.##}")))}");
     }
 
-    /// <summary>Coordinate sanity check. GetCellX/GetCellY convert world->cell,
-    /// but the game exposes no inverse, and GetCreeperVertex(cellX, cellY) does
-    /// NOT return a world position - trusting it put spawned test units at
-    /// negative cells. This proves what the mapping actually is.</summary>
+    /// <summary>Coordinate sanity check: GetCellX/GetCellY samples, the rift
+    /// lab's world position and cell, and GetCreeperVertex(50,50), which is NOT
+    /// world space (proven: cell-equals-world-xz
+    /// (docs/proven-requirements.json)).</summary>
     internal static void Coord()
     {
         var gs = Live("coord");
@@ -216,8 +215,9 @@ internal static class DebugTraps
 
     /// <summary>Spike experiment: fire a wave in one targeting mode and report
     /// where each live spore is actually aimed, as a distance to the nearest
-    /// player structure. This is how RANDOM vs STRUCTURE was settled - a
-    /// screenshot cannot tell you what a spore is aiming AT.</summary>
+    /// player structure and to the nearest unit of any owner. Results:
+    /// docs/design/2026-08-26-traps-spike.md "Spore targeting: two traps, and
+    /// why neither uses the game's STRUCTURE mode".</summary>
     internal static void Aim(string mode)
     {
         var gs = Live("aim");
@@ -326,10 +326,10 @@ internal static class DebugTraps
 
     // --- emitter burst (timed, self-restoring) -----------------------------
     //
-    // The spike's seventh trap. Not a player's trap any more: it no-ops on any
-    // mission that ships no emitters (measured absent on story1, story5 and
-    // story8; present on story2 (1), story3 (2), story4 (4), story6 (3), story7
-    // (2)), so Emitter Overdrive Trap is never generated and the mod does not
+    // The traps spike's seventh effect. It no-ops on a mission with no
+    // emitters (proven: emitters-absent-on-some-missions
+    // (docs/proven-requirements.json)), so Emitter Overdrive Trap is not
+    // generated (apworld/cw4/items.py, POOL_TRAP_ITEMS) and the mod does not
     // apply it. Kept here so the effect can still be exercised.
 
     /// <summary>How long enemy emitters run boosted, and by how much. ALWAYS
@@ -451,8 +451,7 @@ internal static class DebugTraps
     ///
     /// <paramref name="useCreate"/> selects CreateProducedWares over
     /// SetProducedWares, so a run can measure which write the sim honours
-    /// instead of guessing. This repo has already been caught writing a
-    /// recomputed summary (gs.energyStore) and moving nothing but the HUD.</summary>
+    /// instead of guessing.</summary>
     internal static void CacheOne(string which, int amount, bool useCreate)
     {
         var gs = GameSpace.instance;
@@ -461,7 +460,7 @@ internal static class DebugTraps
         int ware = BoonEffects.WareId(which);
         if (ware < 0)
         {
-            ModCore.Log.LogWarning($"BOON resource cache: '{which}' is not a ware this mission defines");
+            ModCore.Log.LogWarning($"BOON resource cache: '{which}' is not one of bluite, redon, greenar, liftic");
             return;
         }
         if (amount <= 0) amount = BoonEffects.CacheWareAmount;

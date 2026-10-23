@@ -3,75 +3,46 @@ namespace CW4Archipelago.Core;
 /// <summary>
 /// One-shot BENEFICIAL items, the mirror of TrapRules.
 ///
-/// Why these exist as a category: every other filler kind in the pool has a
-/// ceiling. The ERN upgrades stop at four copies, and the two energy upgrades
-/// stop at whatever count reaches their configured maximum. Capping them was
-/// deliberate - a copy that does nothing is the defect that got build limits
-/// pulled - but it means no cumulative item can absorb the leftover slots.
+/// Every cumulative item stops at a ceiling (the ERN upgrades at
+/// ern_upgrade_copies, at most four; the energy upgrades at the count that
+/// reaches their maximum), so none can absorb leftover slots. A one-shot effect
+/// does not saturate, so boons are what pads the pool (apworld/cw4/items.py
+/// PAD_ITEMS).
 ///
-/// A one-shot effect can. Each firing is independent, so the tenth copy is
-/// worth exactly what the first was, for the same reason a trap does not
-/// saturate. That makes it the only honest shape for a padding item.
-///
-/// Fired through TrapApplier, which already walks the received list once with a
-/// persisted counter - traps and boons need identical "exactly once, and not
-/// again on reconnect" semantics, so they share it rather than having two.
+/// Fired by TrapApplier through the same exactly-once counter as traps
+/// (SlotState.TrapsApplied).
 /// </summary>
 public static class BoonRules
 {
-    /// <summary>Fill every player weapon's ammo to full, once.
-    ///
-    /// Confirmed working in game. Deliberately leaves no lasting change behind,
-    /// which is what makes it repeatable without saturating.</summary>
+    /// <summary>Fill every player weapon's ammo to full, once. Leaves no
+    /// lasting change, so it is repeatable.
+    /// proven: ammo-resupply-fills-weapons (docs/proven-requirements.json)</summary>
     public const string AmmoResupply = "Ammo Resupply";
 
-    /// <summary>Drop a slug of energy into the rift lab's store, once. Granted
-    /// as a FRACTION of the current ceiling rather than a flat number, so it
-    /// stays meaningful after storage upgrades raise that ceiling.
-    ///
-    /// KNOWN WEAKNESS, and the reason it is filler rather than useful: it does
-    /// nothing when the store is already full, which in an established base is
-    /// most of the time. It pays out when it is most wanted - mid-build, or
-    /// after an Energy Drain trap - and is wasted otherwise. That is acceptable
-    /// for a one-shot filler and would not be for anything stronger.</summary>
+    /// <summary>Energy into the rift lab's store, once, as a FRACTION of the
+    /// current ceiling so it scales with storage upgrades. Does nothing when the
+    /// store is already full.</summary>
     public const string EnergyCache = "Energy Cache";
 
-    /// <summary>Make every player unit impervious for a while, once.
-    ///
-    /// Replaced "Field Repair", which set health to full. A health write is not
-    /// enough - CW4 has four kill paths and a clamp sees only damage - so this
-    /// uses the game's own impervious flag plus a lift of
-    /// DESTROY_ON_UNEVEN_TERRAIN, exactly as the dev tools' indestructible
-    /// cheat does.
-    ///
-    /// Map content is never touched: an indestructible map object can make a
-    /// mission unwinnable.</summary>
+    /// <summary>Make every unit GameUtil.IsPlayerUnit accepts impervious for a
+    /// while, once. That filter also accepts SuperTower, a neutral tower a map
+    /// can pre-place that becomes the player's once connected, so shielding it
+    /// is intended. Mechanism: BoonEffects.Shield.</summary>
     public const string FieldShield = "Field Shield";
 
-    /// <summary>Top up every player factory with whatever wares it can hold.
+    /// <summary>Top up every player factory with whatever wares it can hold, once.
     ///
-    /// ONE item rather than one per ware, and that is a measured decision. A
-    /// factory only holds wares the MISSION gives it a channel for: on story2
-    /// liftic had channel 2 while bluite, redon and greenar had none at all. So
-    /// a per-ware item would be structurally dead on most maps, for a reason
-    /// the player can neither see nor act on - which is much worse than the
-    /// accepted "you have not built a factory" whiff.
-    ///
-    /// Verified in game: stacks (10 -> 20 -> 30), clamps at Factory.MAX_WARES
-    /// of 360, reports when already full, and whiffs cleanly with no factory
-    /// and with no channel.</summary>
+    /// One item, not one per ware: a factory only holds wares its mission gives
+    /// it a channel for, so a per-ware item would be dead on most maps
+    /// (BoonEffects.ResourceCache).
+    /// proven: resource-cache-stacks-and-clamps (docs/proven-requirements.json)</summary>
     public const string ResourceCache = "Resource Cache";
 
-    /// <summary>Temporary ERN surges - one per upgrade, six names.
-    ///
-    /// Each grants its upgrade at the game's OWN 100 percent ceiling for one
-    /// EFFICIENCY_TIME, with no portal and no docked ERN required. They are the
-    /// biggest reason the padding is bearable: ten boon names instead of four
-    /// cuts how many copies of any one a player sees to about a third.
-    ///
-    /// Deliberately capped at 100 percent, so the permanent
-    /// "Progressive ERN Efficiency Cap" items remain strictly better - a surge
-    /// is a taste of an upgrade, not a substitute for owning it.</summary>
+    /// <summary>Temporary ERN surges, one per upgrade: the upgrade at the game's
+    /// own 100 percent ceiling for one EFFICIENCY_TIME, no portal or docked ERN
+    /// needed. Capped at 100 percent so the permanent Efficiency Cap items stay
+    /// strictly better.
+    /// proven: ern-surge-needs-no-portal (docs/proven-requirements.json)</summary>
     public const string SurgePrefix = "ERN Surge: ";
 
     private static string SurgeItem(string upgrade) => SurgePrefix + upgrade;

@@ -4,7 +4,7 @@
     python tools/reachability.py 19              # one campaign mission, by NUMBER
     python tools/reachability.py --span          # the SPAN roster
 
-THE MODEL, from the designer's rules (2026-09-15):
+THE MODEL, from the designer's rules:
 
     Towers can only be built so far apart, so gaps need bridging. Pylons
     provide a longer reach but have a bigger base. Porters can go any distance
@@ -18,12 +18,11 @@ placement range. A gap wider than that splits the map, and crossing it needs a
 pylon (longer reach), a porter (any distance, needs a landing spot) or a
 platform (open space, and the greenar chain).
 
-WHY COMPONENTS RATHER THAN A FLOOD FILL FROM THE RIFT LAB, which is what the
-plan originally said: there IS no rift lab at mission load. Measured - story2
-dumps zero player units even after the sim ticks, so the player places it. A
-flood fill needs a source and there is none. Components need no source: they
-describe the map's own connectivity, and the landing site only decides which
-component is "free".
+WHY COMPONENTS RATHER THAN A FLOOD FILL FROM THE RIFT LAB: there IS no rift lab
+at mission load (proven: no-player-units-at-mission-load,
+docs/proven-requirements.json). A flood fill needs a source and there is none.
+Components need no source: they describe the map's own connectivity, and the
+landing site only decides which component is "free".
 
 WHAT DECIDES WHETHER THIS IS MEASUREMENT OR A DRESSED-UP GUESS: Founders. Its
 five totems are split by rules.OBJECTIVE_INSTANCE_EXTRA - 2, 3 and 4 need
@@ -33,7 +32,7 @@ right and still fails this. It has to put 1 and 5 in one component and 2, 3 and
 4 outside it.
 
 THE RESULT IS ONE-DIRECTIONAL, AND THIS IS THE MOST IMPORTANT LINE IN THE FILE.
-The designer, 2026-09-16: "creep increases as the game plays so some places that
+The designer: "creep increases as the game plays so some places that
 are reachable in the first tic are not later as the enemy advances." Terrain
 connectivity is therefore an OPTIMISTIC bound - it describes the map at its
 emptiest, before the creeper has taken anything.
@@ -46,12 +45,10 @@ So the two answers are not symmetric:
     CONNECTED -> a mover MAY STILL BE NEEDED. The route exists on an empty map
                  and the creeper may own it by the time you get there.
 
-A THIRD BLIND SPOT, and Archon is the worked example: ENVIRONMENTAL HAZARDS.
-Archon is the only campaign map with creeper raining constantly, so one of its
-caches sits inside the starting shield and the other does not. That requirement
-is real, and this analysis cannot see any part of it - the map is 100 percent
-land in a single connected component. Terrain says "walk anywhere"; the map says
-"not without a shield".
+A THIRD BLIND SPOT: ENVIRONMENTAL HAZARDS. Archon is one connected component
+(proven: archon-single-land-component), yet its far cache, out in the rain,
+needs Shield and Factory in logic (proven: archon-cache-requirements; both in
+docs/proven-requirements.json).
 
 Use this to ADD requirements, never to remove them. That is also exactly the
 conservative policy chosen for SPAN: require rather than assume, because a
@@ -79,14 +76,14 @@ MAPS = os.path.join(REPO, '.aptest', 'maps')
 # an over-eager analysis fails: a map it wrongly splits shows up here, instead
 # of quietly hardening the logic months later.
 #
-# TERRAIN IS STATIC, WITH ONE EXCEPTION. The designer, 2026-09-16: "founders is
-# odd as it builds a land bridge as the level plays, which is why the TERP
-# method is valid", and "no other map changes shape as the level plays (in the
-# main campaign)". So a measurement taken at mission start is the whole truth
-# for 19 of 20 Farsite maps, and for Founders it is the truth at t=0 - which is
-# exactly when the mover question is asked. NOTHING GUARANTEES THE SAME FOR
-# SPAN, and a map that grows its own bridge would read as needing a mover here
-# and not need one in play.
+# TERRAIN IS STATIC, WITH ONE EXCEPTION: Founders grows a land bridge as it
+# plays (proven: founders-land-bridge-terp-crossing
+# (docs/proven-requirements.json)), and no other campaign map changes shape. So
+# a measurement taken at mission start is the whole truth for 19 of 20 Farsite
+# maps, and for Founders it is the truth at t=0 - which is exactly when the
+# mover question is asked. NOTHING GUARANTEES THE SAME FOR SPAN, and a map that
+# grows its own bridge would read as needing a mover here and not need one in
+# play.
 EXPECT_SINGLE = {
     1: 'Farsite', 2: 'Home', 4: 'Ruins Repurposed', 5: 'We Know Nothing',
     6: 'We Were Never Alone', 7: 'Hints', 8: 'Serious', 9: 'More and More',
@@ -108,45 +105,28 @@ EXPECT_SPLIT_TOTEMS = {
 
 EXPECT_SPLIT_ONLY = {
     3: 'Not My Mars: MISSION_SOFT Pylon-or-Porter to cross the gap',
-    17: 'Sequence: Reclaim and nullify 12-14 need a mover',
+    17: 'Sequence: Reclaim needs a mover; nullify 12-14 need Chronat or a mover',
 }
 
-# ARCHON MOVED TO EXPECT_SINGLE, and the reason is worth being honest about.
-#
-# It used to sit here because (12, "Collect") required a Pylon, and this tool
-# disagreed - Archon is 100 percent land in one component, so nothing there can
-# need a Pylon to REACH it. The disagreement was investigated and the TABLE was
-# wrong: the worksheet only ever said a pylon helps with one of the two caches,
-# and the designer's corrected spec (2026-09-16) makes the near-centre cache
-# Terp-only and the far one weapon-plus-shield-and-factory.
-#
-# So this tool no longer disagrees with rules.py on any campaign mission. That
-# is NOT twenty-six independent confirmations: on this one mission the target
-# moved because the tool complained. It is still evidence - the complaint was
-# correct and a real logic bug came out of it - but it is a corrected
-# disagreement, not a prediction that held.
+# Archon (12) is in EXPECT_SINGLE: it is one component, and its requirements
+# are buried caches and rain, not a gap (proven: archon-single-land-component,
+# archon-cache-requirements; docs/proven-requirements.json). rules.py's Archon
+# entry was set from this tool's answer, so Archon is not independent evidence
+# for the tool.
 
-# BURIED CACHES - a second, separate question. The designer, 2026-09-16: "item
-# caches can be burried, which need a terp to get to." That is why a Terp on a
-# Collect objective is excluded from the reach baseline above: it means DIG, not
-# bridge.
-#
-# But it may be measurable in its own right. A buried cache sits under terrain,
-# so the terrain height AT its cell should separate the buried ones from the
-# exposed ones. rules.py already classifies them, so the hypothesis can be
-# tested rather than assumed - and if the heights do not separate, that is a
-# real answer and the idea gets dropped.
-#
-# Sequence is the valuable case: its two caches DIFFER (instance 1 is the buried
-# right-side one, instance 2 is reachable with a weapon), so it is a within-map
-# control of the same kind Founders gives for reach.
+# BURIED CACHES - a second, separate question. The designer: "item caches can
+# be burried, which need a terp to get to." That is why a Terp on a Collect
+# objective is excluded from the reach baseline above: it means DIG, not bridge.
+# KNOWN_BURIED is the control for the elevation test in main(). Sequence is the
+# within-map case: instance 1 is the buried right-side cache, instance 2 is
+# reachable with a weapon.
 KNOWN_BURIED = {
     16: {'all': True, 'note': 'The Compound: (16, Collect) needs Terp'},
     18: {'all': True, 'note': 'Wallis: (18, Collect) needs Terp'},
     19: {'all': True, 'note': 'Founders: (19, Collect) needs Terp + Chronat'},
     17: {'per': {1: True, 2: False},
          'note': 'Sequence: cache 1 buried, cache 2 weapon-only'},
-    1: {'all': False, 'note': 'Farsite: caches are free'},
+    1: {'all': False, 'note': 'Farsite: neither cache is buried (cache 2 needs a weapon)'},
     2: {'all': False, 'note': 'Home: cache is free'},
     5: {'all': False, 'note': 'We Know Nothing: cache is free'},
     13: {'all': False, 'note': 'The Experiment: cache is free'},
@@ -200,10 +180,9 @@ def components(land, w, h, reach):
     """Label land cells; two are joined when within `reach` cells of each other.
 
     Euclidean distance, a round neighbourhood like a tower's placement radius.
-    This used to be Chebyshev (a square), on the theory that erring generous at
-    the diagonals was safe - but it merged components that are really apart and
-    under-reported mover requirements, which is the false-green direction. See
-    the comment in the loop below.
+    Chebyshev (a square) would let a diagonal step reach about 1.41x the range,
+    merging components that are really apart and under-reporting mover
+    requirements - the false-green direction.
     """
     comp = [[-1] * w for _ in range(h)]
     sizes = []
@@ -225,12 +204,7 @@ def components(land, w, h, reach):
                     for nx in range(max(0, x - reach), min(w, x + reach + 1)):
                         if not row[nx] or crow[nx] >= 0:
                             continue
-                        # EUCLIDEAN, not Chebyshev. Chebyshev lets a diagonal
-                        # step reach reach*sqrt(2) - about 15.6 cells at range
-                        # 11 - which merged components that are really apart. It
-                        # cost two control failures (m3, m12) in the direction
-                        # that matters: under-reporting a mover requirement is
-                        # what produces a false green.
+                        # Euclidean, not Chebyshev - see the docstring.
                         if (nx - x) * (nx - x) + dy2 > reach * reach:
                             continue
                         crow[nx] = cid
@@ -288,18 +262,11 @@ def analyse(mission):
     for u in cache:
         cid, _d = nearest_component(comp, land, w, h, u['x'], u['y'])
         cachecomps.append(cid)
-        # BURIED = the cache sits BELOW the terrain column above it.
-        #
-        # The first version compared the column HEIGHT against a classification
-        # and did not separate - buried caches sat at heights 8-9, exposed ones
-        # spanned 1-9. Two things were wrong: height is not the question (a tall
-        # column with the cache on top is exposed), and the dump clamped every
-        # height above 9, so a cache at elevation 15 under a height-15 column
-        # looked like it sat 6 units ABOVE a height-9 one.
-        #
-        # Elevation minus column height separates cleanly: exposed caches read
-        # exactly 0, buried ones -5 to -9, on all ten classified campaign caches
-        # including Sequence's within-map pair.
+        # Column height at the cache cell, for the buried-cache test in main():
+        # a cache is buried when its elevation is BELOW the column (proven:
+        # buried-cache-elevation-delta, docs/proven-requirements.json). Height
+        # alone does not separate them - a tall column with the cache on top is
+        # exposed.
         ch = terrain_height(ter, u['x'], u['y'])
         cacheheights.append((u['x'], u['y'], u.get('worldY'), ch))
     return {'mission': mission, 'totems': rows, 'cachecomps': cachecomps,
@@ -309,10 +276,8 @@ def analyse(mission):
 def nullify_control():
     """Do nullify targets land where rules.py says a mover is needed?
 
-    The component analysis had only ever been run on TOTEMS, because the map
-    dump did not say which units were nullifiable. It does now (CAN_NULLIFY),
-    and nullify targets are the larger class - 163 of SPAN's objectives against
-    95 totems - so this is the bigger half of the question.
+    Nullify targets come from the dump's nullifiable flag (CAN_NULLIFY), and
+    they are SPAN's largest objective class.
 
     Two campaign missions require a mover for EVERY nullify target:
         m11 Shattered  (11, "Nullify") includes ["Porter", "Platform"]
@@ -390,12 +355,10 @@ SPAN_GUIDS = [
 def span_report():
     """Run the validated analysis over SPAN and report what it finds.
 
-    ADDITIVE ONLY. The campaign control once failed on Archon, a map that is
-    100 percent land, until the table was corrected (see "ARCHON MOVED" above) -
-    and that case shows a mover requirement that is not about a gap is invisible
-    to this. Combined with creep advance, a map
-    reported as one component may STILL need a mover. A split is evidence; a
-    non-split is not evidence of absence.
+    ADDITIVE ONLY. A map reported as one component may still need a mover
+    (creep advance) or a non-terrain answer (Archon's rain needs a Shield - see
+    the module docstring). A split is evidence; a non-split is not evidence of
+    absence.
     """
     print('== SPAN: component structure ==')
     print('%-18s %-10s %-6s %-8s %s' % ('map', 'size', 'land%', 'comps', 'totem components'))
@@ -495,7 +458,7 @@ def main():
     failed += nf_
 
     print('')
-    print('== buried caches: does terrain height at the cache cell separate them? ==')
+    print("== buried caches: does the cache's elevation minus its terrain height separate them? ==")
     buried_h, exposed_h = [], []
     for n in missions:
         known = KNOWN_BURIED.get(n)

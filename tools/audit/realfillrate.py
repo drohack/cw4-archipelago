@@ -1,13 +1,8 @@
 """Measure generation the way generation actually happens.
 
-fillrate.py drives the world's UNIT TESTS, which is fine for comparing rule
-changes but stopped telling the truth once World.pre_fill began placing this
-world's own progression: CW4TestBase switches that off so access tests keep
-working, so every test_fill in that sweep exercises the OLD path. A 20,000-seed
-sweep looked unchanged for exactly that reason.
-
-This runs the real pipeline instead - every generation step, then
-distribute_items_restrictive - so whatever pre_fill does is included.
+fillrate.py drives the world's unit tests. This runs the real pipeline instead -
+every generation step, then distribute_items_restrictive - so whatever pre_fill
+does is included, with our own fill switchable (OWN_FILL=0).
 
 Run from inside an Archipelago clone:
 
@@ -66,8 +61,7 @@ def build_and_fill():
     # Called through the MODULE, not a name imported at the top: the positive
     # control below monkeypatches Fill.distribute_items_restrictive, and a
     # directly-imported reference would keep pointing at the real function - so
-    # the control would silently pass while testing nothing. It caught exactly
-    # that on the first run of this file.
+    # the control would silently pass while testing nothing.
     Fill.distribute_items_restrictive(mw)
     return world
 
@@ -116,8 +110,10 @@ for i in range(N):
         # multiworld.fulfills_accessibility and aborts on a false result
         # (Main.py's fulfills_accessibility submit, and its
         # "Game appears as unbeatable" FillError), so a fill that strands
-        # locations shows up
-        # there rather than here unless this asks.
+        # locations shows up there rather than here unless this asks. Under a
+        # normal (non -O) Python, fulfills_accessibility raises FillError
+        # instead of returning False, which ends this run rather than counting
+        # the seed (docs/backlog.md).
         #
         # It matters for this world specifically: placing our own progression
         # skips the priority pass and accessibility_corrections that

@@ -4,35 +4,17 @@ using System.Linq;
 namespace CW4Archipelago.Core;
 
 /// <summary>
-/// What survives a connect, and what must not.
-///
-/// This decision used to live inline in ApClient.OnLoginSuccess, in the plugin,
-/// where no test could reach it - and it was wrong in three ways at once,
-/// because the function built a brand-new SlotState and carried only the
-/// pending checks into it. It is pure logic, so it belongs here.
-///
-/// Archipelago's own reference client (CommonClient.py) is the model. It keys a
-/// session on (seed_name, team, slot) and calls reset_session_state() when that
-/// identity changes, explicitly "before stale checks/goal are replayed". Its
-/// docs make the same two requirements of any client:
-///
-///   * "The client must send those location checks on connection so that they
-///     are not permanently lost" - docs/adding games.md, a HARD requirement.
-///     So offline progress is pushed, never discarded, and never reverted.
-///   * A flag "to signal that status should be updated to Goal after
-///     reconnecting" - so a goal earned offline is replayed too.
-///
-/// The server is authoritative for what has been CHECKED. Everything else here
-/// is local bookkeeping the server cannot tell us.
+/// What survives a connect, and what must not. A session is (seed, slot).
+/// Offline checks and an offline goal are replayed, never discarded; the server
+/// is authoritative for what is CHECKED, and everything else here is local
+/// bookkeeping it cannot tell us. Rationale, and the reference client it follows:
+/// docs/design/2026-09-04-offline-and-disconnects.md "The reference client is the model".
 /// </summary>
 public static class SessionReconcile
 {
     /// <summary>Is this in-memory state the same session we are joining?
-    ///
-    /// Both halves matter. Comparing the slot NAME alone (which is what the
-    /// code here used to do) treats "Droha" in one seed as "Droha" in another,
-    /// and location names are identical across seeds - so a check earned in one
-    /// multiworld was replayed into the next one the same player name joined.
+    /// Seed and slot both: location names are identical across seeds, so the
+    /// slot name alone would replay one multiworld's checks into another.
     /// </summary>
     public static bool SameSession(SlotState state, string seed, string slot)
         => state.Seed == seed && state.Slot == slot;
@@ -70,8 +52,7 @@ public static class SessionReconcile
 
         // Everything we still owe: what either source had queued, minus what the
         // server already knows about. Displayed as checked AND still queued -
-        // the two are not the same thing, and folding them together is how a
-        // pending re-send was once deduped away and never sent.
+        // two different states.
         foreach (var loc in carried.SelectMany(s => s.PendingChecks).Distinct())
         {
             if (acknowledged.Contains(loc))

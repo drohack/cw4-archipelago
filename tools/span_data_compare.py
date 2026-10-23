@@ -10,19 +10,19 @@ checks four things per map against the frozen table:
   caches        gs.infocaches              -> SPAN_INSTANCE_COUNTS[n][0]
   slots         the objectives the map ENABLES -> SPAN_OBJECTIVE_SLOTS[n]
 
-SLOT 3, HOLD, IS EXCLUDED ON BOTH SIDES. No Farsite mission uses it, there is no
-location for it, and span_data drops it by construction - so a map that enables
-it is expected to differ here and the maps that do are listed in
-tools/span_notes.py.
+SLOT 3, HOLD, IS EXCLUDED ON BOTH SIDES: span_data drops it (see
+SPAN_OBJECTIVE_SLOTS in apworld/cw4/span_data.py), and the maps that enable it
+are listed in tools/span_notes.py.
 
 TWO DIFFERENT QUESTIONS, depending on which log you point it at, and it is worth
 being clear which one a green run has answered:
 
-  .aptest/span-survey.txt        the dump span_data.py was GENERATED from. A pass
-                                 says the generator did not garble anything -
-                                 useful, and cheap, but it cannot notice the game
-                                 changing underneath, because both sides trace to
-                                 the same 2026 measurement.
+  .aptest/span-survey.txt        the survey span_data.py took its objective SLOTS
+                                 from. A pass says the generator did not garble
+                                 the slots and that the survey's GameSpace counts
+                                 agree with the counts taken from the map dumps
+                                 (.aptest/maps). It cannot notice the game
+                                 changing underneath.
   a fresh tools/span-data-check.sh run
                                  26 maps booted again, now. A pass says the game
                                  still agrees. This is the one that catches a
@@ -43,8 +43,6 @@ span = runpy.run_path(os.path.join(REPO, 'apworld', 'cw4', 'span_data.py'))
 MISSIONS = span['SPAN_MISSIONS']
 COUNTS = span['SPAN_INSTANCE_COUNTS']
 SLOTS = span['SPAN_OBJECTIVE_SLOTS']
-# The notes are generated alongside span_data.py but kept out of it, because
-# span_data.py ships in the .apworld and nothing in generation reads them.
 NOTES = runpy.run_path(os.path.join(REPO, 'tools', 'span_notes.py'))['SPAN_NOTES']
 
 BY_GUID = {guid: n for n, (guid, _title) in MISSIONS.items()}

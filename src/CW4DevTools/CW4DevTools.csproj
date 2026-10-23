@@ -1,13 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- CW4 Dev Tools: a SEPARATE BepInEx plugin, deliberately not part of the
-       randomizer. It is a development aid for surveying missions (instant
-       builds, all buildings, infinite resources, indestructible buildings) and
-       ships in no release. The randomizer must never depend on it, and it must
-       never depend on the randomizer - run either, both, or neither.
+  <!-- CW4 Dev Tools: a separate dev-only plugin that ships in no release (see
+       docs/developing.md "CW4 Dev Tools (separate plugin)"). It must never
+       reference the randomizer, and the randomizer must never reference it.
 
-       Build prerequisites are the same as the main mod: src\GameDir.props and a
-       CW4 install with BepInEx run once. The game must be CLOSED to build. -->
+       Needs src\GameDir.props and a CW4 install with BepInEx run once, like
+       the main mod. The game must be CLOSED to build. -->
 
   <Import Project="..\GameDir.props" Condition="Exists('..\GameDir.props')" />
 
@@ -88,9 +86,8 @@
   </ItemGroup>
 
   <!-- Its own plugin folder, so it can be deleted or disabled on its own. -->
-  <!-- Build with -p:SkipDeploy=true to compile WITHOUT installing into the
-       game. Every build used to re-create the plugin folder, which quietly
-       re-enabled this mod in the middle of a vanilla test session. -->
+  <!-- -p:SkipDeploy=true compiles without installing into the game, so a
+       build does not re-create (re-enable) a parked plugin folder. -->
   <Target Name="DeployToGame" AfterTargets="Build" Condition="'$(SkipDeploy)' != 'true'">
     <Copy SourceFiles="$(TargetDir)CW4DevTools.dll" DestinationFolder="$(GameDir)\BepInEx\plugins\CW4DevTools" />
     <Message Importance="high" Text="Deployed CW4DevTools to $(GameDir)\BepInEx\plugins\CW4DevTools" />

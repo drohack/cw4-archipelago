@@ -12,8 +12,10 @@ checks send you your units.
 Missions are open: any mission whose unlock you hold is playable in any order.
 The goal is to beat **Founders**, and it takes more than reaching it - the finale
 is unwinnable until you have beaten a configurable number of other missions
-(12 of 19 by default). Ever After is a twentieth mission the campaign hides
-behind a cutscene; the mod places it on the map as an ordinary mission.
+(12 of 19 by default). Ever After is a twentieth mission the campaign parks off
+the visible level select; the mod moves the mission in that twentieth slot onto
+the map beside slot 18 (Ever After beside Wallis on a campaign-only seed), as an
+ordinary mission.
 
 ## Install
 
@@ -51,16 +53,21 @@ received items.
   completed, so nullifying the far target first sends that target's check
 - Items applied live: unit unlocks, mission unlocks, progressive ERNs, energy
   storage and base generation, ten one-shot boons, and six optional traps
-- Per-mission logic derived from a manual playthrough, with a casual tier that
-  brings snipers and missiles forward in the spheres
-- Randomized starter missions - any mission with a collectible reachable without
-  a weapon can open the game, not just Farsite
+- Per-mission logic derived from a manual playthrough, with casual and easy
+  tiers that bring snipers and missiles forward in the spheres (easy also asks
+  for both a cannon and a mortar from The Experiment onward)
+- Randomized starter missions - any mission with a cache you can take holding
+  nothing (rift lab and one tower) can open the game, not just Farsite
 - Mission gating: locked missions cannot be launched or save-loaded
 - Finale gate: the last mission is genuinely unwinnable until the count is met -
-  its objective panel says so, and the planet reads as locked
-- Mission map tracker: red / yellow / green / grey per Archipelago convention,
-  plus the native "?" for locked planets (which cannot be clicked into a dead
-  popup). Objective icons are corrected to match the checks that actually exist
+  its objective panel says so, and its final objective's marker on the map
+  reads red
+- Mission map tracker: each objective marker on an unlocked planet is coloured
+  by the best check left for that objective - green if any is in logic, yellow
+  if none is but one can be reached out of logic, red only when nothing left
+  can be reached, and grey once all its checks are done. Locked planets keep
+  the native "?" (which cannot be clicked into a dead popup). Objective icons
+  are corrected to match the checks that actually exist
 - Connect / auto-connect / reconnect with a per-slot offline cache, offline play
   from that cache when no server is reachable (see
   [docs/design/2026-09-04-offline-and-disconnects.md](docs/design/2026-09-04-offline-and-disconnects.md)),
@@ -69,8 +76,10 @@ received items.
 - **SPAN Experiments, experimental and off by default** (`span_missions`): mixes
   the game's 26 SPAN maps into the level select alongside the campaign. The
   spiral still holds 20 missions, the goal is still Founders, and locked slots
-  still show the native "?". The logic for those 26 maps was DERIVED from the
-  game data rather than played, so it over-requires rather than under-requires -
+  still show the native "?". A SPAN map is beaten by completing any one of its
+  objectives in full. The logic for those 26 maps was DERIVED from the
+  game data rather than played, so it is a floor: a SPAN map may need more than
+  its logic says -
   see [what is measured and what is not](docs/design/span-requirements-worksheet.md)
   if you play them, and report what a map really needed
 - Main menu slimmed to Farsite (SPAN hidden behind a config toggle) with the
@@ -79,8 +88,9 @@ received items.
   semi-transparent message box in the bottom-left during a mission, colored
   with the Archipelago palette; it scales with the UI Scale setting. Filtered
   to messages relevant to you by default, with a Me/All toggle to show every
-  player's activity, plus an always-on input row to chat and run !commands
-  in-game (game hotkeys and map zoom are suppressed while it has focus)
+  player's activity, plus an input row to chat and run !commands in-game,
+  hidden only while the box is collapsed (the game ignores its hotkeys and map
+  zoom while you type in the box or the pointer is over it)
 
 What each mission and check requires:
 [docs/randomizer-logic.md](docs/randomizer-logic.md) (generated from the rules).
@@ -98,7 +108,9 @@ tier lands are still judged from measurement rather than from play.
 
 **The SPAN Experiments are experimental**, which is a stronger caveat than the
 rest of this page carries - and it is a caveat about the LOGIC, not about the
-plumbing. The plumbing is tested: 50,000 seeds generate with zero failures, and
+plumbing. The plumbing is tested: 50,000 seeds, 30,000 of them with SPAN on,
+generated with zero failures
+([measured here](docs/design/2026-09-14-fill-reliability.md)), and
 `tools/span-e2e-test.sh` drives a real seed in the real game through the level
 select, the unlock gate, launching a SPAN map, sending its checks, its autosave
 and loading that save back.
@@ -106,8 +118,8 @@ and loading that save back.
 What is untested is what those 26 maps actually REQUIRE. Nobody has played one to
 find out, and three whole classes of requirement - creep advance, reach that is
 not about terrain, environmental hazards - are invisible to every measurement
-behind them. Expect a seed that is harder than it needs to be rather than one
-that cannot be finished, and
+behind them. So the logic is a floor rather than the full picture: expect that a
+SPAN map may need more than its logic says, and
 [report what you find](docs/design/span-requirements-worksheet.md) - it is a
 four-question form.
 
@@ -133,8 +145,9 @@ plugin in this repo.
 
 ### Building
 
-1. Install the [.NET SDK](https://dotnet.microsoft.com/download) (net6.0 target;
-   any SDK 6 or newer works).
+1. Install the [.NET SDK](https://dotnet.microsoft.com/download), 10 or later:
+   the plugins target net6.0, but the Core tests target net10.0 (see
+   [docs/developing.md](docs/developing.md), "Build setup").
 2. Do steps 1 and 2 of the player install above: BepInEx into the game folder,
    then launch the game once so the interop assemblies exist.
 3. Copy `src/GameDir.props.example` to `src/GameDir.props` and point it at your
@@ -155,8 +168,9 @@ BepInEx scans subfolders recursively, so move it out of `plugins/` entirely.
 ### Using CW4DevTools
 
 Cheats are hotkeys held with a modifier (Left Ctrl by default) and are also
-config entries in `BepInEx/config/com.droha.cw4devtools.cfg`, editable while the
-game runs. An on-screen strip lists what is active, so a mission played with
+config entries in `BepInEx/config/com.droha.cw4devtools.cfg`. The file is read
+at launch, so edit it with the game closed; mid-mission, use the hotkeys. An
+on-screen strip lists what is active, so a mission played with
 cheats cannot be mistaken for a vanilla one.
 
 | Key | Does |
@@ -183,9 +197,9 @@ file is written, logging results to
 unattended:
 
 ```
-echo "boot:story2"     > "$CW4/BepInEx/cw4ap-commands.txt"
-echo "item:Cannon"     > "$CW4/BepInEx/cw4ap-commands.txt"
-echo "glyphs:dump Home" > "$CW4/BepInEx/cw4ap-commands.txt"
+echo "boot:story2"     > "$CW4_DIR/BepInEx/cw4ap-commands.txt"
+echo "item:Cannon"     > "$CW4_DIR/BepInEx/cw4ap-commands.txt"
+echo "glyphs:dump Home" > "$CW4_DIR/BepInEx/cw4ap-commands.txt"
 ```
 
 Commands cover connecting, granting items, sending checks, booting missions,
@@ -204,7 +218,8 @@ loading saves, and dumping tracker, objective, unit and UI state. See
   probes, as their own plugin so no release contains them
 - `apworld/cw4/` - the Archipelago world (Python)
 - `docs/` - design and research documentation
-- `tools/` - one directory, grouped by name prefix: `check_*` gate a release,
+- `tools/` - one directory, grouped by name prefix: `check_*` are the release
+  and documentation gates (`check_slotdata.py` excepted, a harness helper),
   `gen_*` generate a checked-in file, `*-test.sh` and the batteries drive the
   live game, and `tools/audit/` holds the offline measurement scripts that run
   inside an Archipelago clone

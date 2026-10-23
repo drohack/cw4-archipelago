@@ -111,9 +111,11 @@ Inscryption, Hylics 2: none. Ours: **DONE** - six trap items in the pool (seven
 have item ids; Emitter Overdrive is not generated, and the mod ignores one that
 arrives anyway) at
 `trap_percentage` (default 50), each with its own frequency weight, fired on
-receipt by `TrapApplier`. Note two shipped under different names than this doc
-uses: "creeper surge" is `Rift Breach Trap` and "weapon drain" is
-`Ammo Drain Trap`. "Emitter burst" would have been `Emitter Overdrive Trap`.
+receipt by `TrapApplier`. Note four shipped under different names than this doc
+uses: "creeper surge" is `Rift Breach Trap`, "weapon drain" is
+`Ammo Drain Trap`, "spore strike (scatter)" is `Spore Scatter Trap` and
+"targeted spore strike" is `Spore Strike Trap`. "Emitter burst" would have been
+`Emitter Overdrive Trap`.
 
 ### Filler
 Subnautica has weighted `filler_items_distribution`; BRC has tiered REP;
@@ -155,7 +157,8 @@ requirement groups; no UT.
   folder; Inscryption per-save folders; Overcooked! 2 per-game save dir).
 - Reconnect: most have NO auto-reconnect and lean on local-check replay; ours
   auto-retries 3x, which is ahead. (Since 2026-09-04 it retries without limit,
-  backing off to 60s, as CommonClient does.)
+  as CommonClient does, but caps the backoff at 60s, which CommonClient does
+  not.)
 - Player commands: Hylics 2 exposes `/popups /deathlink /checked /respawn
   /airship(unstuck) /help` and `!` chat.
 

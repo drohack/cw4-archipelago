@@ -1,18 +1,11 @@
-"""Turn an instance dump into the mod's MapCells table.
+"""Turn an instance dump into src/CW4Archipelago.Core/MapCells.cs.
 
-Cache positions are MAP data: they do not change with a save, a seed or a
-playthrough. That makes the cell a perfectly good identity for a cache - the
-problem was never the id, it was that a COLLECTED cache is destroyed, so the
-live scene can only list what is LEFT.
+Cache positions are fixed map data, so the mod can know a mission's full cache
+set even after some were collected - a collected cache is destroyed, so the
+live scene only lists what is LEFT (proven: cache-pickup-is-destroyunit
+(docs/proven-requirements.json)).
 
-The first fix recorded the intact set the first time the mod saw a mission
-(SlotState.CacheCells, since removed). That works but is weaker than it needs
-to be: it cannot help a save whose caches were taken before the mod was ever
-installed, because
-by then the full set has never been observed. Since the set is fixed map data,
-the mod can just KNOW it. This generates that table from a dump.
-
-    bash tools/instance-dump.sh "$(cat missions.txt)"     # all 20 missions
+    bash tools/instance-dump.sh "$MISSION_LIST"   # newline-separated storyN|Title, all 20
     python tools/gen_mapcells.py
 
 Instance order is (cellY, cellX) ascending, the same rule as
@@ -31,17 +24,14 @@ OUT = os.path.join(REPO, 'src', 'CW4Archipelago.Core', 'MapCells.cs')
 def parse(path):
     """{mission: {kind: [(x, y), ...]}} keyed off the GAME's own block marker.
 
-    Deliberately not the harness's "===== first storyN (Title)" header. That
-    header carries a title read from a caller-supplied list, and a CRLF list put
-    a carriage return inside it - which Python's splitlines() treats as a line
-    break, so every header parsed as two lines, no mission was ever identified,
-    and all 22 caches were attributed to the last block standing. The game's own
+    Deliberately not the harness's "===== first storyN (Title)" header: that
+    title comes from a caller-supplied list and can carry a carriage return,
+    which splitlines() treats as a line break. The game's own
     "INST DUMP: mission=storyN" line has nothing interpolated into it.
 
-    The FIRST block for a mission wins: the harness deliberately boots Shattered
-    twice for its determinism check, and re-boots Farsite for the cache-identity
-    phase where one cache has already been taken. A later, shorter block must
-    not overwrite the intact one.
+    The FIRST block for a mission wins: the harness boots Shattered a second
+    time for its determinism check, and that later block must not overwrite
+    the first.
     """
     text = io.open(path, encoding='utf-8').read()
     missions = {}
@@ -94,16 +84,10 @@ def main():
             del caches[n]
 
     # A PARTIAL DUMP MUST NOT SHRINK THE TABLE. The guard above catches a
-    # partial ROW; nothing caught a partial FILE. instance-dump.sh takes a
-    # mission list, so re-running it for two missions leaves a two-mission dump
-    # on disk - and this generator would then rewrite MapCells.cs with only
-    # those two, exit 0, and say "wrote ...". Found on 2026-09-17: the dump
-    # here covered 5 of the 20 missions from a re-run three days earlier, and
-    # regenerating dropped ELEVEN missions out of a compiled artifact.
-    #
-    # Cache positions are MAP data - they only change if the game moves a cache
-    # - so shrinking is essentially always the harness, not the game. Requiring
-    # a flag makes the rare real case explicit and the common accident loud.
+    # partial ROW; this catches a partial FILE. instance-dump.sh takes a
+    # mission list, so re-running it for a few missions leaves a partial dump.
+    # Cache positions only change if the game moves a cache, so dropping a
+    # mission needs --shrink.
     existing = set()
     if os.path.exists(OUT):
         existing = {int(m) for m in re.findall(r'^\s*\[(\d+)\] = new\[\]',
@@ -139,8 +123,8 @@ namespace CW4Archipelago.Core;
 /// This exists because caches are the one counted objective whose instances
 /// cannot be identified from live state. A nullified structure keeps standing
 /// wearing IsSuppressed() and a finished totem keeps totemComplete, so both can
-/// be named at any time. A collected cache is DESTROYED - measured on Farsite,
-/// mustCollect 2 to 1 and the InfoCache objects in the scene 2 to 1 - and
+/// be named at any time. A collected cache is DESTROYED (proven:
+/// cache-pickup-is-destroyunit (docs/proven-requirements.json)) and
 /// UnitManager carries no id of its own, so there is nothing left to ask.
 ///
 /// The cell IS a stable identity, though, and cache positions are MAP data:

@@ -1,12 +1,13 @@
 """Options for Creeper World 4.
 
 Everything tunable lives here with a sensible default - no hard-coded counts.
-Archipelago Range options are integers, so fractional values travel as TENTHS
-and percentages as whole percents; each docstring says which.
+Archipelago Range options are integers, so percentages travel as whole
+percents; each docstring says which values are percents.
 
 HOUSE RULE: AN OPTION'S DOCSTRING IS FOR THE PLAYER. Archipelago shows it as the
 website tooltip and writes it into every generated template ("Options'
-docstrings are used as their user-facing documentation", docs/options api.md).
+docstrings are used as their user-facing documentation", Archipelago's
+docs/options api.md).
 So it says what the option does and what values it takes, in a few sentences.
 Why a default is what it is, what was measured and what was tried goes in the
 comment above the class, which no player ever has to scroll past. The shipped
@@ -18,49 +19,25 @@ from dataclasses import dataclass
 from Options import Choice, OptionGroup, PerGameCommonOptions, Range, Toggle
 
 
-# Cannon and Mortar are interchangeable in logic - every rule that wants offense
-# accepts either - so which one a seed hands you first was decided by the fill,
-# not by the logic. Measured over 20 seeds it is a clean coin flip, 10 to 10.
-# (An earlier count said 13-7; it read the spoiler's playthrough, which lists
-# only the items needed to WIN and so cannot see the redundant half of an OR
-# pair. Reversing the pair in the rules produced identical seeds either way, so
-# list order does not choose the winner.) A coin flip is fine, but it is not a
-# choice; this makes it one.
+# Cannon and Mortar are interchangeable in logic, so which arrives first is
+# otherwise the fill's coin flip; this makes it a choice. It changes placement
+# (early items, see opening.force_early_weapon), never logic, and barely moves
+# when the other weapon arrives. See docs/randomizer-design.md "Which weapon
+# opens the seed".
 #
-# `random` is not defined here and does not need to be: Archipelago accepts it
-# for any Choice and picks among the values below, per seed. Defining it is in
-# fact forbidden - Options.py asserts "Choice option 'random' cannot be manually
-# assigned" - which is why the default is the string rather than a value.
-#
-# WHAT IT DOES NOT DO is make the other weapon arrive later. That was measured
-# wrong once and the mistake is worth recording: comparing "Cannon with no
-# forcing" against "Cannon when Mortar is forced" compares an item that opens
-# half the seeds against one that never does, and shows a large regression where
-# almost nothing moved. Comparing BY ROLE over 20 seeds each (2026-09-01, before
-# the own fill existed - see below):
-#
-#                     opening weapon      second weapon
-#     no forcing      median 2 (1 to 4)   median 9, 67% in
-#     random          median 1 (always)   median 10, 75% in
-#     mortar          median 1 (always)   median 8, 67% in
-#
-# The second weapon lands about two thirds of the way in whatever you choose:
-# that is a property of an OR pair, not of this option.
-#
-# This never changes LOGIC, only placement. A rule saying "this mission needs a
-# mortar specifically" would be false wherever a cannon also works, so the
-# honest lever is Archipelago's early-items placement, which is what this uses.
-#
-# FROM 2026-09-03 TO 2026-10-06 IT DID NOTHING ON SOLO SEEDS: our own
-# progression fill placed every CW4 item before Archipelago's early step looked
-# for them. See opening.force_early_weapon and opening.place_own_progression.
+# `random` is Archipelago's, not defined here: Options.py forbids assigning it
+# ("Choice option 'random' cannot be manually assigned"), which is why the
+# default is the string rather than a value.
 class EarlyWeapon(Choice):
-    """Which weapon you are guaranteed first: Cannon or Mortar.
+    """Which weapon you usually get first: Cannon or Mortar.
 
     Either can do everything the logic asks of a weapon, so this only picks
-    your opening. The chosen one is placed in a check you can reach at the
-    very start. Mortar is the slower start, Cannon the brisker one. The other
-    weapon still turns up later in the seed.
+    your opening. It is usually placed in a check you can reach at the very
+    start; with another game present and only one such check the mission
+    unlock takes it, and when the world widens a narrow opening itself the
+    weapon goes first only where it opens something (still first in over 99
+    percent of those seeds). Mortar is the slower start, Cannon the brisker
+    one. The other weapon still turns up later in the seed.
     """
     display_name = "Early Weapon"
     option_mortar = 0
@@ -68,26 +45,13 @@ class EarlyWeapon(Choice):
     default = "random"
 
 
-# FOUR IS THE CEILING, not a preference: the fourth copy lands exactly on the
-# upgrade's maximum and a fifth would do nothing at all.
-#
-# THE DEFAULT IS 2, NOT 4, AND THAT IS MEASURED. The ERN Portal gates nothing in
-# logic, so it is placed at random; over 40 seeds it landed at median sphere 11
-# of about 18. At 4 copies that put 48 items in the pool and an average of 21.6
-# of them - 45 percent - arrived BEFORE the portal that makes them work, with a
-# worst seed of 47 of 48. The designer hit exactly this in play (2026-09-14):
-# "i was getting ERN upgrades, but never got the ERN port ... the ERN upgrades
-# to the port itself were useless." At 2 copies that is 24 items, and the slots
-# freed go to the energy upgrades, which pay out the moment they arrive.
-#
-# THE MAXIMA DO NOT MOVE. The per-copy step is the maximum divided by this
-# count, so the last copy always lands exactly on ern_rate_max / ern_cap_max.
-# It did not always work that way: the plugin used to divide by a hardcoded 4
-# because the count was never sent to it, so lowering this silently lowered the
-# CEILING - 2 copies capped efficiency at 150 percent and rate at 250. The count
-# now travels in slot data (ern_upgrade_copies). A seed generated before that
-# change sends no key and the plugin falls back to 4, which is what those seeds
-# were built with.
+# Four is the top of the range (items.ERN_UPGRADE_MAX_COPIES matches it);
+# whatever the count, the last copy lands exactly on the maximum. The default
+# is 2 because the ERN Portal gates nothing in logic and so tends to arrive
+# late; at 4 copies nearly half the upgrades arrived before the portal that
+# makes them work (measured over 40 seeds, see CHANGELOG.md). The maxima do not
+# move with this: the per-copy step is the rise above 100 percent divided by
+# the count, which travels in slot data.
 class ErnUpgradeCopies(Range):
     """How many copies of each ERN port upgrade are in the pool, 0 to 4.
 
@@ -115,15 +79,15 @@ class ErnRateMax(Range):
     default = 400
 
 
-# Measured effect at 200 percent: Mine Production triples production, Move
-# Speed is about 2.8x, Fire Rate doubles, Fire Range takes a cannon from 9 to
-# 13 cells, Energy Production is +62.5 percent.
+# proven: ern-upgrade-effects-at-ceiling (docs/proven-requirements.json); see
+# docs/ern-upgrade-measurements.md.
 class ErnCapMax(Range):
     """How strong an ERN upgrade can get once you hold every Efficiency Cap
     copy, as a percent of the game's own ceiling, 100 to 400.
 
-    At 200, Mine Production triples, Fire Rate doubles and a cannon's range
-    goes from 9 to 13 cells. Build Speed has its own setting.
+    At 200, compared with an undocked slot, Mine Production triples, Fire
+    Rate doubles and a cannon's range goes from 9 to 13 cells (the game's own
+    ceiling gives 11). Build Speed has its own setting.
     """
     display_name = "ERN Efficiency Cap Maximum"
     range_start = 100
@@ -131,17 +95,10 @@ class ErnCapMax(Range):
     default = 200
 
 
-# It needs its own value because the game shortens build time steeply and
-# non-linearly. Measured, with a 363-tick baseline:
-#
-#     100 percent -> 186 ticks     the game's own ceiling
-#     150 percent ->  99 ticks     1.88x the 100 percent rate
-#     160 percent ->  78 ticks
-#     170 percent ->  54 ticks
-#     200 percent ->  33 ticks     about 11x base, and the curve floors out
-#
-# At the shared 200 percent this one item would dwarf every other upgrade, so
-# the default is 150.
+# Its own value because the game shortens build time steeply and non-linearly:
+# 150 is about 1.88x the game's ceiling, while at the shared 200 this one item
+# would dwarf every other upgrade. proven: ern-build-speed-ceiling
+# (docs/proven-requirements.json)
 class ErnCapMaxBuildSpeed(Range):
     """The same ceiling for Build Speed only, 100 to 400.
 
@@ -167,12 +124,14 @@ class ProgressiveErns(Range):
 
 
 # Without this the finale is gated only by its own unlock and its own building
-# requirements, and a seed could be won having played as few as nine of the
-# twenty missions. Requiring a count spreads progression across the campaign by
-# construction. Counts missions other than Founders, so the maximum is 19.
+# requirements, and a seed could be won having played as few as two of the
+# twenty missions, typically 7 to 15 (missions with a check in the spoiler
+# playthrough, 5000 seeds at the defaults with this option at 0). Requiring a
+# count spreads progression across the campaign by construction. Counts missions
+# other than Founders, so the maximum is 19.
 class MissionsForFinale(Range):
-    """How many other missions you must be able to beat before the finale,
-    Founders, can be won, 0 to 19.
+    """How many other missions you must beat before the finale, Founders,
+    can be won, 0 to 19.
 
     This spreads a seed across the campaign rather than letting it be won in
     a handful of missions. 0 turns the requirement off.
@@ -184,20 +143,17 @@ class MissionsForFinale(Range):
 
 
 # Standard is lean on purpose: snipers and missile launchers are survival aids
-# the worksheet repeatedly calls nice-to-have, so they gate nothing (except The
-# Compound, whose saw blades die to nothing else). A standard seed may legally
-# hand you anti-air in the finale and leave the middle of the campaign a grind.
-# Casual's anti-air is real logic rather than a suggestion, so Archipelago
-# guarantees one is obtainable BEFORE those missions are in logic, which pulls
-# it into an earlier sphere.
+# the worksheet repeatedly calls nice-to-have, so they gate only where play
+# showed they must (Snipers on The Compound, Wallis and Sequence). A standard
+# seed may legally hand you anti-air in the finale. Casual's anti-air is real
+# logic, so Archipelago guarantees one is obtainable BEFORE those missions are
+# in logic, which pulls it into an earlier sphere.
 #
-# Easy (droha, 2026-10-06) asks what casual asks until The Experiment, the
-# designer's "small spike in map difficulty", and from there all four of
-# Sniper, Missile Launcher, Cannon and Mortar. Mission numbers are STORY
-# numbers, as casual's are, so every SPAN map gets all four; and it applies to
-# every check on those missions except the free caches, again as casual does.
-# See rules.EASY_FULL_FROM. The values run in the order they assume more, and 2
-# is not a reordering of 0 or 1, so no existing yaml changes meaning.
+# Easy asks what casual asks until The Experiment (rules.EASY_FULL_FROM), then
+# all four of Sniper, Missile Launcher, Cannon and Mortar, on every check except
+# the free caches. Mission numbers are STORY numbers, so every SPAN map gets all
+# four. The values run in the order they assume more, so no existing yaml
+# changes meaning.
 class LogicDifficulty(Choice):
     """How much the logic assumes you have before it expects a mission.
 
@@ -223,12 +179,17 @@ class LogicDifficulty(Choice):
 #
 #   - creep advance, so a route that exists on an empty map may be gone by the
 #     time you need it
-#   - reach requirements that are not about terrain at all (Archon needs a
-#     Pylon on a map that is 100 percent land)
-#   - environmental hazards (Archon again: it rains, so one of its caches sits
+#   - reach requirements that are not about terrain at all (Archon is 100
+#     percent land, yet its far cache needs a Shield or a Pylon to get there)
+#   - environmental hazards (Archon: it rains, so one of its caches sits
 #     inside the starting shield and the other does not)
 #
-# Logic is therefore conservative - it over-requires rather than under-requires.
+# SPAN logic is experimental: it models a map as a weapon, a Nullifier for the
+# nullify and reclaim checks, a Factory where totems need one and a mover on
+# three maps (rules.py, SPAN section) - a floor, not the truth. A SPAN map is
+# beaten by completing any one of its objectives in full, so its Mission
+# Complete asks for the map's own requirements plus what one objective needs.
+# Hold objectives get no location.
 # docs/design/span-requirements-worksheet.md is how a player reports back.
 class SpanMissions(Toggle):
     """Mix the game's 26 SPAN Experiment maps in with the campaign.
@@ -236,38 +197,25 @@ class SpanMissions(Toggle):
 
     The level select still holds 20 missions and the goal is still Founders;
     the other 19 are drawn from the campaign and the SPAN maps together. No
-    one has finished a seed with these yet, and their logic is cautious, so
-    expect a seed harder than it needs to be rather than one that cannot be
-    finished.
+    one has finished a seed with these yet, and their logic is derived from
+    map data rather than play, so a SPAN mission may need more than its logic
+    says.
     """
     display_name = "SPAN Experiments"
 
 
-# MINIMUM IS 2, AND USED TO BE 1. One starter gives exactly one location
-# reachable with no items, and Archipelago's fill places progression one item at
-# a time without looking ahead: a single item that opens nothing ends the seed.
-# That was measured at 12 percent of one-starter seeds originally, cut to about
-# 1.3 percent by early items and bootstrap_opening, and after the 2026-09-03
-# logic review it sat at 0.25 percent - still one seed in 400 failing to
-# generate.
-#
-# Two further fixes were measured against it. Merging the greenar pair into one
-# item (the campaign's biggest dud class) took one starter to 0.25 percent and
-# TWO starters to 0.014 percent - one failure in 7200 seeds. Additionally
-# forcing one starter to be a mission a weapon can open took one starter to
-# 0.056 percent, still not zero, and bought nothing at two starters, so it was
-# not adopted - it would have cost the varied openings that make random
-# starters interesting.
-#
-# So one starter is not supportable and the floor is 2. The designer's rule for
-# this, 2026-09-03: "we want to try for a default of 2, and get 1 as a
-# possibility without errors. But if 1 is too hard then limit the minimum to 2."
+# Minimum 2: one starter gives a one-location opening, where a single item that
+# opens nothing ends the seed; it still failed to generate on about 0.25 percent
+# of seeds, against 0.014 percent at two. See docs/randomizer-design.md "Fixing
+# the fill, measured (2026-09-03)".
 class StarterMissions(Range):
     """How many missions start unlocked, 2 to 6.
 
-    They are drawn at random from the missions whose first cache needs no
-    weapon, so there is always something to do from the first minute. More
-    starters means a wider opening and fewer unlock items in the pool.
+    They are drawn at random from missions with a cache you can take holding
+    nothing (the rift lab and one tower), so there is always something to do
+    from the first minute. With SPAN Experiments on, one of them may instead
+    be Far York Farm. More starters means a wider opening and fewer unlock
+    items in the pool.
     """
     display_name = "Starter Missions"
     range_start = 2
@@ -275,9 +223,6 @@ class StarterMissions(Range):
     default = 2
 
 
-# The pool has far more locations than real items, and the leftovers are split
-# between traps and useful filler. Every trap is temporary and recoverable by
-# design - none can make a mission unwinnable.
 class TrapPercentage(Range):
     """Percent of the filler slots that hold a trap, 0 to 100.
 
@@ -291,7 +236,7 @@ class TrapPercentage(Range):
 
 
 class TrapWeightSporeStrike(Range):
-    """Relative weight of Spore Strike Trap, which drops spores on one of your
+    """Relative weight of Spore Strike Trap, which aims spores at your
     buildings. 0 to 100; 0 means never."""
     display_name = "Trap Weight: Spore Strike"
     range_start = 0
@@ -308,9 +253,9 @@ class TrapWeightSporeScatter(Range):
     default = 100
 
 
-# The yaml key still says creeper_surge: the item was renamed on 2026-09-07
-# because "surge" reads as emitters ramping up, which is not what it does, but
-# renaming the OPTION would invalidate every existing yaml for no benefit.
+# The yaml key is trap_weight_creeper_surge while the item is Rift Breach Trap:
+# yamls that use the key stay valid, and the item is not called a "surge"
+# because that reads as emitters ramping up, which is not what it does.
 class TrapWeightCreeperSurge(Range):
     """Relative weight of Rift Breach Trap, a slab of creeper that lands a
     short way from your rift lab. 0 to 100; 0 means never."""
@@ -347,9 +292,8 @@ class TrapWeightAmmoDrain(Range):
     default = 100
 
 
-# The rift lab's own store is about 100, so the 900 ceiling is roughly 1000
-# total. Paired with the copy count: the per-copy value is derived from the two,
-# so the last copy lands exactly on this maximum and no copy is ever wasted.
+# The rift lab's own store is 100, so the 900 ceiling is about 1000 total.
+# proven: energy-store-is-riftlab-ammo (docs/proven-requirements.json)
 class EnergyStorageMax(Range):
     """How much more energy the rift lab can store once you hold every
     Progressive Energy Storage, 0 to 900.
@@ -363,12 +307,9 @@ class EnergyStorageMax(Range):
     default = 200
 
 
-# RAISED FROM 8 TO 20 to absorb the slots freed by halving ern_upgrade_copies.
-# Because the per-copy value is the maximum divided by this count, more copies
-# costs nothing and creates no dead items: the same total benefit arrives in
-# smaller, more frequent pieces, and every piece pays out immediately instead of
-# waiting on an ERN Portal. That is the whole trade - 24 items that might do
-# nothing for half the run, swapped for 24 that never do nothing.
+# More copies cost nothing and create no dead items: the per-copy value is the
+# maximum divided by this count, so the same total arrives in smaller pieces
+# that each pay out at once.
 class EnergyStorageCopies(Range):
     """How many Progressive Energy Storage items are in the pool, 0 to 36.
 
@@ -381,15 +322,14 @@ class EnergyStorageCopies(Range):
     default = 20
 
 
-# For scale, CW4's own production is about 3 to 4 energy/sec, so the default of
-# 10 roughly triples the economy at full stack and the 100 ceiling is a cheat
-# setting.
+# The "about 1 per second" below: docs/research-findings.md "Energy: the store
+# is the rift lab's ammo (2026-08-30)". The 100 ceiling is a cheat setting.
 class BaseGenerationMax(Range):
     """How much extra energy per second the rift lab makes once you hold every
     Progressive Base Generation, 0 to 100.
 
-    The game's own production is about 3 to 4 per second, so the default of
-    10 roughly triples it at full stack.
+    The game's own production measured about 1 per second at GEN 1, so the
+    default of 10 is a large boost at full stack.
     """
     display_name = "Base Generation Maximum"
     range_start = 0
@@ -397,9 +337,7 @@ class BaseGenerationMax(Range):
     default = 10
 
 
-# Raised from 8 to 20 alongside energy_storage_copies, and for the same reason.
-# 0.5 energy/sec per copy against CW4's own 3 to 4/sec is still a step you feel,
-# and it lands the moment the item does.
+# Same trade as EnergyStorageCopies.
 class BaseGenerationCopies(Range):
     """How many Progressive Base Generation items are in the pool, 0 to 36.
 

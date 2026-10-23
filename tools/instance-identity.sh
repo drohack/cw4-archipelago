@@ -1,24 +1,18 @@
 #!/bin/bash
 # The end-to-end assertion for per-structure identity: completing a PARTICULAR
-# structure must send THAT structure's location.
+# structure must send THAT structure's location. Completes one totem on
+# Shattered and one cache on Farsite, finds out from the game WHICH cell became
+# done, ranks it independently in this script, and requires the mod to have
+# sent exactly that instance - and not the other. Why this shape:
+# docs/in-game-testing.md "\"A check fired\" is not \"the right check fired\"".
 #
-# This is the assertion that would have caught the original bug. Every existing
-# harness asserted only that "a location fired" - `totem 1 sent exactly once` and
-# friends - which a high-water mark satisfies perfectly while attaching the check
-# to the wrong structure. So the shape here is deliberately different: complete
-# one totem, find out from the game WHICH cell became done, compute that cell's
-# rank independently in this script, and require the mod to have sent exactly
-# that instance.
-#
-# Shattered is the fixture because its three totems are far apart and its cells
-# sort to a useful order - (54,48)=1, (201,141)=2, (18,185)=3 - so the totem the
-# game happens to complete first is very unlikely to be rank 1. Under the old
-# code every first completion sent "Totem 1", so a mismatch here is exactly the
-# regression this replaces.
+# Shattered's three totems sort to (54,48)=1, (201,141)=2, (18,185)=3.
+# totem:complete finishes the first incomplete totem in GameSpace's HashSet
+# (undefined order), so the negative half below SKIPs when that is Totem 1.
 #
 # A SERVER IS REQUIRED, unlike instance-dump.sh: a check is only sent for a name
-# in SlotState.AllLocations, which comes from slot data, so an offline run would
-# pass by never sending anything at all.
+# in SlotState.AllLocations, which comes from the server's location list on
+# connect, so an offline run would pass by never sending anything at all.
 set -u
 
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh" \
@@ -137,9 +131,9 @@ CHECKS=$(since | grep "LOCATION CHECK: Shattered - Totem")
 echo "$AFTER" | sed 's/^.*INST TOTEM/    INST TOTEM/'
 echo "$CHECKS" | sed 's/^.*LOCATION CHECK/    LOCATION CHECK/'
 
-# Rank the completed cell INDEPENDENTLY, by the documented rule: (cellY, cellX)
-# ascending, 1-based. Computed here rather than read from the mod, so the mod
-# cannot mark its own homework.
+# Rank the completed cell INDEPENDENTLY, by InstanceIndex.Assign's rule:
+# (cellY, cellX) ascending, 1-based. Computed here rather than read from the
+# mod, so the mod cannot mark its own homework.
 EXPECT=$(CELLS="$AFTER" python -c "
 import os, re
 rows = []
@@ -160,10 +154,8 @@ for n in $EXPECT; do
 done
 [ "$OK" = 1 ] && [ -n "$EXPECT" ]; verdict $? "the location sent matches the completed structure's rank"
 
-# And the negative half. If the completed totem is NOT rank 1, then "Totem 1"
-# must not have been sent - that is precisely what the old high-water mark did
-# on every first completion, so this is the assertion that separates the two
-# implementations.
+# Negative half: a completed totem that is NOT rank 1 must not send "Totem 1",
+# which a count-based rule would.
 if [ -n "$EXPECT" ] && ! echo "$EXPECT" | grep -qw 1; then
   if echo "$CHECKS" | grep -q "LOCATION CHECK: Shattered - Totem 1"; then
     verdict 1 "Totem 1 was NOT sent for a totem that is not rank 1"
@@ -171,7 +163,7 @@ if [ -n "$EXPECT" ] && ! echo "$EXPECT" | grep -qw 1; then
     verdict 0 "Totem 1 was NOT sent for a totem that is not rank 1"
   fi
 else
-  echo "  SKIP  Totem 1 was NOT sent (the game completed rank 1 this run, so there is nothing to distinguish)"
+  echo "  SKIP  Totem 1 was NOT sent (rank 1 was completed this run, or none was - nothing to distinguish)"
 fi
 
 echo "step 3b/5: collecting a PARTICULAR cache sends THAT cache's check"
@@ -198,9 +190,9 @@ if wait_since "New GameSpace" 60; then
   echo "    remaining after : $(printf "%s" "$CAFTER" | tr "\n" " ")"
   echo "    checks sent     : $(printf "%s" "$CHECKS" | tr "\n" " ")"
 
-  # The instance is computed HERE from the cell that vanished, by the documented
-  # rule - (cellY, cellX) ascending - so the mod is not asked to confirm its own
-  # answer.
+  # The instance is computed HERE from the cell that vanished, by
+  # InstanceIndex.Assign's rule - (cellY, cellX) ascending - so the mod is not
+  # asked to confirm its own answer.
   EXPECTC=$(BEFORE="$CBEFORE" AFTER="$CAFTER" python -c "
 import os
 def cells(v):
@@ -219,7 +211,7 @@ gone = [i for i, c in enumerate(order, 1) if c not in after]
 print(' '.join(str(g) for g in gone))
 ")
   echo "    expected instance by cell rank: [$EXPECTC]"
-  [ -n "$EXPECTC" ]; verdict $? "exactly one cache disappeared"
+  [ -n "$EXPECTC" ]; verdict $? "a cache disappeared"
 
   OKC=1
   for n in $EXPECTC; do
@@ -239,12 +231,12 @@ print(' '.join(str(g) for g in gone))
   fi
 else
   verdict 1 "two caches present to tell apart (Farsite did not load)"
-  verdict 1 "exactly one cache disappeared"
+  verdict 1 "a cache disappeared"
   verdict 1 "the check sent names the cache that was taken"
   verdict 1 "the untouched cache was NOT checked"
 fi
 
-echo "step 4/5: the server recorded it"
+echo "step 4/5: the server recorded the totem check"
 sleep 2
 FOUND=0
 for n in $EXPECT; do

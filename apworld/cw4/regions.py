@@ -9,10 +9,7 @@ ONE REGION PER MISSION THE SEED CONTAINS, which is world.mission_roster rather
 than 1..20 - with the SPAN Experiments on, the 20 are drawn from 46.
 
 REGION NAMES ARE NOT SPECIFIERS. "mission21" is an internal key; what the GAME
-calls that mission is locations.mission_specifier(21), which is a map guid. They
-were both "storyN" while the campaign was the only thing here, and keeping that
-spelling for a SPAN mission would have invented a "story21" the game has never
-heard of.
+calls that mission is locations.mission_specifier(21), which is a map guid.
 """
 from BaseClasses import Region
 

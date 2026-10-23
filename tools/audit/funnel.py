@@ -1,8 +1,5 @@
 """Find a narrow-opening seed that fails to fill, then ask WHY.
 
-Written for starter_missions: 1; it now defaults to 2, the option's floor (see
-STARTERS below).
-
 The funnel itself is fine and intended - the first mission has one free check, it
 can hand you an unlock to another mission with one free check, and so on until a
 weapon turns up. The question is whether a failing seed is
@@ -12,6 +9,9 @@ weapon turns up. The question is whether a failing seed is
 
 Reachability with every item collected answers that: if all-state reaches every
 location and satisfies the goal, the seed is winnable and the fill simply failed.
+NOTE: the diagnosis below builds a fresh world at the same options, not the
+failing seed, so it shows the opening's shape rather than whether that seed
+was winnable.
 
 Run from inside the Archipelago clone.
 """
@@ -22,14 +22,7 @@ import sys
 
 AP = os.getcwd()
 SEEDS = int(sys.argv[1]) if len(sys.argv) > 1 else 60
-# DEFAULTED TO "1" UNTIL 2026-09-17, which had stopped being a value the option
-# would accept: the StarterMissions floor became 2 on 2026-09-03 because one
-# starter could not be made to generate reliably. So running this with no
-# arguments - the way the docs describe it - died on option validation before it
-# hunted a single seed, and had done for a fortnight. Audit 2 read this file and
-# did not catch it, because reading a tool does not run it.
-#
-# Pass "1" explicitly if a future change lowers the floor again.
+# Defaults to 2, StarterMissions' floor. Pass a value to override.
 STARTERS = sys.argv[2] if len(sys.argv) > 2 else "2"
 
 os.environ.setdefault("SKIP_REQUIREMENTS_UPDATE", "1")
@@ -89,7 +82,7 @@ class Probe(WorldTestBase):
 
 
 print("", flush=True)
-print("-- diagnosing the shape of the opening (any seed, same structure) --", flush=True)
+print("-- diagnosing the opening of a fresh world at the same options (not the failing seed) --", flush=True)
 t = Probe()
 t.setUp()
 mw = t.multiworld
@@ -117,7 +110,8 @@ print(f"  locations reachable with EVERYTHING: {len(locs) - len(unreachable)}/{l
 print(f"  goal satisfiable with everything: {bool(mw.completion_condition[player](allst))}",
       flush=True)
 
-# How wide does the funnel get, step by step, if you always take the best item?
+# How wide does the funnel get? Round 1 is the empty state; round 2 follows
+# collecting every progression item, so it is the all-state upper bound.
 print("", flush=True)
 print("  widening the funnel, collecting everything reachable each round:", flush=True)
 state = CollectionState(mw)
@@ -130,9 +124,8 @@ for step in range(1, 9):
     for l in new:
         seen.add(l.name)
     print(f"    round {step}: {len(reach)} reachable ({len(new)} new)", flush=True)
-    # Collect the whole item pool's worth of progression that sits in reach -
-    # we have no placement yet, so approximate by collecting every progression
-    # item once, which is the upper bound on what this round could yield.
+    # No placement exists yet, so collect every progression item of this
+    # player once, regardless of reach.
     if step == 1:
         for item in mw.itempool:
             if item.advancement and item.player == player:

@@ -1,17 +1,12 @@
 #!/usr/bin/env bash
 # Re-derive span_data.py from the live game, for all 26 SPAN maps.
 #
-# WHY THIS EXISTS. Every SPAN requirement in the randomizer is computed from
-# three numbers per map - how many totems, how many nullify targets, how many
-# caches - plus which objective slots the map enables. Those numbers were
-# measured once, during the survey, and then FROZEN into apworld/cw4/span_data.py
-# with mission numbers 21..46 that can never be reordered because location ids
-# are positional.
-#
-# Nothing has checked them since. A game patch that adds an emitter to one map,
-# or a transcription slip in the generator, would change what a seed contains and
-# show up as a player unable to finish a mission - with no test failing anywhere.
-# This boots every map and asks the game again.
+# Every SPAN requirement is computed from per-map counts in
+# apworld/cw4/span_data.py - totems, nullify targets, caches (measured by
+# tools/map-dump.sh) and enabled objective slots (tools/span-survey.sh). This
+# boots every map, asks the game again and compares with
+# tools/span_data_compare.py: a game patch or a generator slip would otherwise
+# change what a seed contains with no test failing.
 #
 # It needs no Archipelago server and makes no checks: it drives CW4DevTools
 # directly and compares the log against the table. The randomizer stays installed
@@ -37,13 +32,9 @@ demobonus3 demobonus4"
 
 send() { printf '%s\n' "$1" > "$DEVCMD"; sleep "${2:-3}"; }
 
-# A STRAY HARNESS IS THE MOST EXPENSIVE FAILURE HERE, and it does not announce
-# itself: another run still writing to the command file clobbers ours, the game
-# executes whichever line survived, and our assertions find nothing while the log
-# plainly shows the feature working. That reads as a product regression and costs
-# an afternoon - it did. TaskStop does NOT reliably kill a bash child, so this is
-# a direct test of the actual hazard rather than a hope. See
-# docs/in-game-testing.md, "Two ways a run silently corrupts itself".
+# Abort if another run is writing to the command file: write a sentinel, wait,
+# check it survived. A stray run clobbers ours silently. See
+# docs/in-game-testing.md "Two ways a run silently corrupts itself".
 guard_command_file() {
   local target="$1" sentinel="guard-$$-$RANDOM"
   printf '%s\n' "$sentinel" > "$target"

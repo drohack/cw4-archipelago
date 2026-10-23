@@ -12,7 +12,7 @@
 #
 #   story19  Founders  totems 2,3,4 need Platform-or-Terp; 1 and 5 do not
 #                      (rules.OBJECTIVE_INSTANCE_EXTRA) - a WITHIN-MAP split,
-#                      which is the strongest possible control: a analysis that
+#                      which is the strongest possible control: an analysis that
 #                      just says "big map, needs a mover" cannot fake it
 #   story11  Shattered totem 3 needs Porter-or-Platform; 1 and 2 do not
 #   story2   Home      no mover requirement anywhere - the negative control
@@ -77,13 +77,13 @@ for m in $MISSIONS; do
   send "sim:run" 2
   sleep 8
   send "sim:pause" 2
-  # Windows path - Unity's File.WriteAllText will not resolve a git-bash one.
   # Totem ware demand in the same pass. Campaign totems want liftic, which is
   # why the randomizer requires the Factory - but the wanted ware is authored
   # PER MAP, so on SPAN it has to be measured rather than inherited.
   send "totems:dump" 4
   # What the ware indices actually mean, in the game's own words.
   send "wares:names" 3
+  # Windows path - Unity's File.WriteAllText will not resolve a git-bash one.
   send "map:dump $GAME_DIR/mapdump.txt" 8
   if [ -f "$GAME_DIR/mapdump.txt" ]; then
     mv "$GAME_DIR/mapdump.txt" "$OUTDIR/$m.map"

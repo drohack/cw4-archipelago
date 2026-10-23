@@ -8,9 +8,10 @@ namespace CW4Archipelago.Core;
 /// OutOfLogic = yellow (reachable, not in logic), InLogic = green, Done = grey
 /// (finished).
 ///
-/// Partial - some remaining checks in logic, some not - is a status but not a
-/// colour of its own: TrackerView draws it green, because a mission with a
-/// check that can be taken right now should read as takeable.
+/// A group of checks (a mission, or one map marker) takes the best colour of
+/// what is left in it: green if any check is in logic, else yellow if any is
+/// out of logic, else red. Partial - some remaining checks in logic, some not -
+/// is a status but not a colour of its own: TrackerView draws it green.
 /// </summary>
 public enum TrackerStatus
 {
@@ -33,11 +34,10 @@ public static class TrackerRules
         if (!MissionRules.IsUnlocked(state, mission))
             return TrackerStatus.Locked;
 
-        // A location entry is COMPLETE - the apworld folds the mission's own
-        // requirements into it, except where a per-instance waiver deliberately
-        // drops them. This used to AND the mission's requirements back in,
-        // which defeated the waiver: Farsite's first cache is free, and the
-        // mission needs a weapon, so the free cache read as out of logic.
+        // A location entry is COMPLETE (rules.requirement_groups): the apworld
+        // folds the mission's requirements in, except where a waiver
+        // (rules.WAIVES_MISSION_REQUIREMENTS, rules.WAIVES_INSTANCE) drops them,
+        // so they must not be ANDed back in here.
         if (!Satisfies(state, state.Hints.ForLocationStrict(location)))
             return TrackerStatus.Locked;                 // cannot be reached at all
         if (!Satisfies(state, state.Hints.ForLocation(location)))
@@ -48,7 +48,8 @@ public static class TrackerRules
     public static TrackerStatus MissionStatus(SlotState state, int mission)
     {
         // The finale reads as LOCKED until enough missions are beaten, even
-        // though its own checks are reachable. It cannot be won yet, and a map
+        // though its checks other than Custom and the neutron reactor's Nullify
+        // (see FinaleLock) are reachable. It cannot be won yet, and a map
         // that showed it as playable would be lying about the one thing the
         // player most needs to know.
         if (mission == MissionRules.FinalMission && !MissionRules.FinaleCounts(state))
@@ -72,18 +73,17 @@ public static class TrackerRules
         if (statuses.All(s => s == TrackerStatus.Done))
             return TrackerStatus.Done;
 
-        // Judge on what is LEFT to do. One unreachable check used to paint the
-        // whole mission red, which hid the fact that another check on it could
-        // be taken right now - the single most useful thing the map can say.
-        // A mission with both is Partial, which the map draws green; red is
-        // for a mission with nothing left that can be reached.
+        // Judge on what is LEFT to do, tiered by the best of it: any check in
+        // logic makes the group green (Partial when mixed), otherwise any check
+        // out of logic makes it yellow, and it is red only when nothing left can
+        // be reached.
         var remaining = statuses.Where(s => s != TrackerStatus.Done).ToList();
-        if (remaining.All(s => s == TrackerStatus.Locked))
-            return TrackerStatus.Locked;
         if (remaining.All(s => s == TrackerStatus.InLogic))
             return TrackerStatus.InLogic;
-        if (remaining.All(s => s == TrackerStatus.OutOfLogic))
+        if (remaining.Any(s => s == TrackerStatus.InLogic))
+            return TrackerStatus.Partial;
+        if (remaining.Any(s => s == TrackerStatus.OutOfLogic))
             return TrackerStatus.OutOfLogic;
-        return TrackerStatus.Partial;
+        return TrackerStatus.Locked;
     }
 }

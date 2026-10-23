@@ -2,33 +2,21 @@
 
 `docs/tests.md` calls these "generic tests are run on every World to ensure basic
 functionality" - they are the closest thing Archipelago has to a spec compliance
-check. Nothing in this repo ran them until 2026-09-04, when a single manual run
-immediately found a real violation.
+check.
 
-AP_TEST_WORLDS would limit auto-loading to our world alone, but **it does not
-exist in 0.6.7** - our declared minimum, what CI pins, and what the dev clone is
-checked out at. It arrived after that release. Setting it on 0.6.7 does nothing
-at all, silently, which is how this script's first CI run failed: unscoped, it
-picked up `test_no_failed_world_loads` - another world in the checkout failing
-to import - and reported it as our spec violation.
-
-The way to get scoping on 0.6.7 is to DELETE the other worlds from a throwaway
-checkout, which is what CI does. Measured for this world: 322 tests in 239s
-becomes 208 tests in about one second, and the 114 lost tests were other
-people's games - ours keep test_fill, test_ids, test_reachability and
-test_world_manifest.
-
-Do NOT reach for `unittest -k "Creeper World 4"` instead. It looks equivalent
-and is a trap: only the manifest tests generate a class per world, so -k matches
-3 tests of 322 and silently skips test_fill, test_ids and test_reachability,
-which loop over worlds inside the test body.
+AP_TEST_WORLDS would scope the run to our world, but it does not exist in 0.6.7
+(our declared minimum, and what CI pins): setting it there silently does
+nothing, and an unscoped run reports other worlds' failures, such as
+test_no_failed_world_loads, as ours. Scoping on 0.6.7 means deleting the other
+worlds from a throwaway checkout, which is what CI does - see
+docs/developing.md "Testing", tier 2b, for why that and not `unittest -k`.
 
 So the mode is DETECTED rather than assumed:
 
 * PRUNED (CI): only our world and the suite's fixtures are present, so EVERY
   failure is ours - including nameless ones like test_no_failed_world_loads,
   which is precisely the case an unpruned run has to throw away.
-* UNPRUNED, no scoping flag (a full 0.6.7 tree): all 91 worlds run and only
+* UNPRUNED, no scoping flag (a full 0.6.7 tree): every world runs and only
   failure lines naming our game count. A nameless failure is dropped here, so
   prefer a pruned run when it matters.
 * SCOPED via AP_TEST_WORLDS (a tree newer than 0.6.7): kept for the day the
@@ -63,8 +51,9 @@ EXPECTED = {
 }
 
 
-# The suite's own fixture worlds, plus the shared underscore packages some
-# worlds import. 0.6.8 names the first two in worlds/__init__._SUITE_FIXTURE_WORLDS.
+# The suite's own fixture worlds (0.6.8 names them in
+# worlds/__init__._SUITE_FIXTURE_WORLDS). Underscore packages are skipped by
+# checkout_is_pruned instead.
 FIXTURE_WORLDS = {"generic", "apquest"}
 
 

@@ -1,8 +1,9 @@
 """Location tables for Creeper World 4.
 
 ONE CHECK PER INSTANCE. Every totem, every nullifiable enemy and every info
-cache is its own location, plus one for the rift jump (mission complete). That
-is 236 locations, against 58 when there was a single check per objective TYPE.
+cache is its own location, plus one for the rift jump (mission complete). The
+236 campaign ids come first and are frozen (TestLocationIdsNeverMove); the
+SPAN locations follow them.
 
 Two consequences worth stating:
 
@@ -12,16 +13,10 @@ Two consequences worth stating:
 - Instances are numbered by IDENTITY, not activation order. "Totem 3" is one
   particular totem: the mod ranks a mission's structures by map cell,
   (cellY, cellX) ascending, and sends the check belonging to the structure that
-  was finished. Location names and ids are unchanged by this - the ORDER they
-  arrive in is what changed.
-
-  It matters because the tables below and in rules.py hang DIFFERENT
-  requirements off different instances (Sequence's five targets under the dark
-  tower need a Chronat; Shattered's top-left totem needs a mover). Under the old
-  activation-order rule those requirements landed on whichever structure the
-  player happened to finish Nth, which is how Shattered's mover-gated totem came
-  to read as free. Difficulty is therefore NOT monotonic in the index: Sequence's
-  two easy targets are instances 6 and 11.
+  was finished. rules.py hangs DIFFERENT requirements off different instances
+  (Sequence's five targets under the dark tower need a Chronat; Shattered's
+  top-left totem needs a mover), so difficulty is NOT monotonic in the index:
+  Sequence's two easy targets are instances 6 and 11.
 
 Counts come from the campaign survey recorded in
 docs/design/mission-requirements-worksheet.md, which was measured from the game
@@ -102,9 +97,8 @@ def mission_complete_location_name(mission: int) -> str:
 def location_names_for_mission(mission: int) -> list:
     """Every location belonging to one mission, in table order.
 
-    Shared so that the location table, the name groups and the opening-width
-    calculation cannot disagree about what a mission contains - they each used to
-    rebuild this list from INSTANCE_COUNTS by hand.
+    The campaign half of _build_locations builds the same list in its own
+    loop; every other caller uses this.
     """
     caches, totems, nullifiable = ALL_INSTANCE_COUNTS[mission]
     names = [instance_location_name(mission, "Cache", i) for i in range(1, caches + 1)]
@@ -120,9 +114,9 @@ def location_names_for_mission(mission: int) -> list:
     return names
 
 
-# SPAN missions 21..46, merged in for LOOKUP only. The Farsite tables above are
-# untouched: they are what the first 236 ids are built from, and this file's
-# whole contract is that those do not move.
+# SPAN missions 21..46, merged into ALL_* tables, which build the SPAN
+# location block and serve every lookup. The campaign tables above are
+# untouched: the first 236 ids are built from them alone.
 #
 # Reclaim and Custom come from the measured objective slots (2 and 5). Slot 3,
 # Hold, is absent from SPAN_OBJECTIVE_SLOTS by construction - see span_data.py.
@@ -138,23 +132,26 @@ SPAN_MISSION_NUMBERS = tuple(sorted(SPAN_MISSIONS))
 
 ALL_MISSION_NUMBERS = tuple(range(1, 21)) + SPAN_MISSION_NUMBERS
 
-# What a SPAN map needs completed is the set of objective slots the map itself
-# enables - the game's own answer, read off the live map, not a judgement call.
-# Hold is already absent from SPAN_OBJECTIVE_SLOTS (span_data.py), so a map whose
-# only extra objective is a Hold simply requires one objective fewer here. That
-# under-requires rather than over-requires, which is the wrong direction, but the
-# alternative is inventing a location for an objective the model cannot express.
-# The four maps affected are listed in tools/span_notes.py.
+# A SPAN map is won by completing any ONE of its objectives in full, so none is
+# required individually except where the game itself flags one: Chanson's Custom
+# (slot 5), the only SPAN slot with the game's required flag set
+# (docs/design/span-survey.md "Almost nothing is a required objective").
 ALL_REQUIRED_OBJECTIVES = dict(REQUIRED_OBJECTIVES)
-ALL_REQUIRED_OBJECTIVES.update(
-    {n: sorted(slots) for n, slots in SPAN_OBJECTIVE_SLOTS.items()})
+ALL_REQUIRED_OBJECTIVES.update({n: [] for n in SPAN_MISSIONS})
+ALL_REQUIRED_OBJECTIVES[39] = [5]
+
+# The objectives any one of which wins a SPAN map: every slot it enables. Hold
+# is absent from SPAN_OBJECTIVE_SLOTS (span_data.py), so on the four maps that
+# have one (tools/span_notes.py) winning by Hold is not modelled, and their
+# Mission Complete asks for one of the other objectives instead.
+SPAN_WIN_OBJECTIVES = {n: sorted(slots) for n, slots in SPAN_OBJECTIVE_SLOTS.items()}
 
 
 def mission_specifier(mission: int) -> str:
     """What the GAME calls this mission - the string the plugin launches.
 
-    Farsite missions are "storyN"; a SPAN map is its guid. Verified by booting
-    all 26: specifier == guid on every one (docs/design/span-survey.md).
+    Farsite missions are "storyN"; a SPAN map is its guid. proven:
+    span-guid-is-launch-specifier (docs/proven-requirements.json)
     """
     if mission in SPAN_MISSIONS:
         return SPAN_MISSIONS[mission][0]

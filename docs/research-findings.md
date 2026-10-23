@@ -1,16 +1,14 @@
 # Creeper World 4 + Archipelago: Feasibility Research
 
-**Started 2026-08-24; appended to through 2026-08-31 across six sessions.** Every
-fact was verified against the installed game on this machine, not recalled from
-documentation - but "verified" means verified ON ITS DATE. Later sessions overturn
-earlier conclusions in a dozen places.
+**Started 2026-08-24; appended to through 2026-09-18.** Every fact was verified
+against the installed game on this machine, not recalled from documentation - but
+"verified" means verified ON ITS DATE.
 
-**How to read it.** This is an append-only log, and its chronology is NOT
-monotonic: the newest material sits at both the front and the back with older
-material in between, so position does not tell you recency. Where a later finding
-overturns an earlier one, the earlier one carries a `SUPERSEDED` or `CORRECTED`
-marker pointing forward. If you find a confident claim with no such marker and it
-disagrees with the code, trust the code and add the marker.
+**How to read it.** This is a log, and its chronology is NOT monotonic: the newest
+material sits at both the front and the back with older material in between, so
+position does not tell you recency. Where a later finding overturned an earlier
+one, only the current fact is kept. If you find a claim here that disagrees with
+the code, trust the code and fix the claim.
 
 **Current verdict per topic** - the answer, and where the reasoning is:
 
@@ -106,7 +104,8 @@ exists publicly. This would be the first.
 
 ## Unit naming: build-pane keys vs unit names (2026-08-28)
 
-**Three different name spaces, and mixing them up costs hours.**
+**Four different name spaces, and mixing them up costs hours.** The first three
+are below; the fourth, BUTTON object names, is in "A fourth name space".
 
 1. **Build-pane keys** - the `BuildUnitManager` availability flags:
    `cannonAvailable`, `pylonAvailable`, `minerAvailable`, `riftLabAvailable`...
@@ -134,11 +133,9 @@ exists publicly. This would be the first.
 
 ### Airship, bertha and sweeper are CMOD units (2026-08-28, CORRECTED)
 
-An earlier version of this section concluded these three "do not exist", because
-they are absent from all three name sources (`unitConstants`, build ghosts,
-`LeftPane.BuildUnitX`). **That conclusion was wrong.** They exist as **CMOD
-units** - CW4's custom-unit system - which is why the `CustomUnitBuildPane` looked
-empty and why they are missing from every name list.
+These three are absent from all three name sources (`unitConstants`, build
+ghosts, `LeftPane.BuildUnitX`) because they are **CMOD units** - CW4's
+custom-unit system - which is also why the `CustomUnitBuildPane` looks empty.
 
 A CMOD unit's `GetDataName()` returns a **GUID**, never a name, so no name
 whitelist can ever match one. Confirmed in-game:
@@ -156,20 +153,19 @@ data-driven, so new custom units are handled without code changes, and it cleanl
 separates the 3 player units from the 8 map/editor-only ones. Implemented as
 `IsPlayerCmod` in both mods.
 
-**CMODs register LAZILY, and measuring before that fooled a whole investigation
-(2026-09-01).** `GameSpace.cmods` reports 0 player-buildable on every campaign
-mission at load. Turn the availability flags on - by god mode's AllBuildings, or
-by the randomizer granting the items, both work identically - and it becomes:
+**CMODs register LAZILY (2026-09-01).** `GameSpace.cmods` reports 0
+player-buildable on every campaign mission at load. Turn the availability
+flags on - by god mode's AllBuildings, or by the randomizer granting the
+items, both work identically - and it becomes:
 
     DEVTOOLS cmods: 3 player-buildable: AIRSHIP[ca8dfbe4] BERTHA[b2d47782] SWEEPER[c5b44bd0]
 
 So a scan of all 20 missions reading zero does NOT mean the campaign has no
-custom units; it means nothing had asked for them yet. That reading, plus
-`pane:dump`'s unreliable ON/off, led to a confident and wrong conclusion that
-Airship, Bertha and Sweeper were dead items in the pool. They are not. Their
-buttons are the CMODUNITBUTTON slots - one in the AIR pane, two in SPECIAL -
-which is three buttons for three units, and they are absent from
-CustomUnitBuildPane entirely.
+custom units; it means nothing had asked for them yet (and `pane:dump`'s ON/off
+is no help either - see "Two oracles that do NOT work" below). Airship, Bertha
+and Sweeper are live items. Their buttons are the CMODUNITBUTTON slots - one in
+the AIR pane, two in SPECIAL - which is three buttons for three units, and they
+are absent from CustomUnitBuildPane entirely.
 
 The lesson is the one this file keeps relearning: a zero is not a finding until
 something has been made non-zero on purpose. See "Power zones" for the same
@@ -201,27 +197,21 @@ with a count of 1 - which is every hand-built one - do not appear in it. Read
 `playerUnits=` and `withAmmo=` instead, or the units-on-map dump. That cap cost an
 hour of confusion here.
 
-NOTE 2026-08-31: this said "both mods" from the start but was only true of
-CW4DevTools for three days - the randomizer's `GameUtil.IsPlayerUnit` had no
-CMOD branch at all, so trap stun, ammo drain and spore targeting silently
-skipped the player's airship, bertha and sweeper. Found by a documentation
-audit, not by play. It is now genuinely in both.
+Verified: spawning `c5b44bd0-...` (SWEEPER) logs `instant-built`.
 
-Verified: spawning `c5b44bd0-...` (SWEEPER) now logs `instant-built`, where before
-it was skipped entirely.
+**Enemy units build too.** `Pod` appeared as "building but not in the player
+list". The whitelist is what keeps enemies out.
 
-Also corrected: **enemy units DO build.** `Pod` appeared as "building but not in
-the player list", so "enemy structures do not build" - used earlier to justify a
-diagnostic - is false. The whitelist is what keeps enemies out, not that.
+`porter` is not a registry name at all - see "A fourth name space" below.
 
-`porter` is resolved as of 2026-08-31 - see "A fourth name space" below. It was
-never a registry name at all.
-
-Note the list in both mods contains the literal string `"porter"`, which makes a
-naive audit report it as covered. It is not: `GetDataName()` can only ever
-return a registry name, so that entry can never match. `DevTools.ReportSkippedBuild`
-exists to catch precisely this - it warns when a unit is under construction but
-fails the player filter, which is what a placed porter should trigger.
+Note both mods' player lists hold the literal string `"porter"`
+(`DevTools.PlayerKeys` directly, `GameUtil.IsPlayerUnit` through `UnitRules`'
+build-pane keys), which makes a naive audit report it as covered. It is not:
+`GetDataName()` can only ever return a registry name, so that entry can never
+match. `DevTools.ReportSkippedBuild` warns when a unit is under construction
+but fails the player filter. A placed
+porter does not trip it, because its real units (`DeliveryPad`, `DeliveryDrone`)
+are whitelisted - see "A fourth name space".
 
 ### A fourth name space: BUTTON object names (2026-08-31)
 
@@ -243,18 +233,15 @@ of the six align by name which pins the ordering):
 | TERP | `TerpButton` | `terp` |
 | PORTER | **`DeliveryPadButton`** | `porter` |
 
-**This resolves the contradiction with "Corrections and panel-flag results
-(v0.23 final)" further down this file.** That entry said *"'Reactor' and
-'DeliveryPad' are INTERNAL names for the MINER and PORTER buttons"* - correct
-about the BUTTONS. The mapping table above it says `miner -> Collector` - correct
-about the UNITS. Both are right; they are describing different name spaces, and
-`SuperTowerButton` for PYLON is the third of the same kind.
+So a button name is not a unit name: `ReactorButton` is the MINER's button and
+places a `Collector`, `SuperTowerButton` is PYLON's and places a `TowerBridge`,
+and `DeliveryPadButton` is the PORTER's. "Corrections and panel-flag results
+(v0.23 final)" further down records the same button names.
 
 So the porter is the DELIVERY family, and `DeliveryPad`, `DeliveryDrone`,
 `StoragePad` and `Stash` were **already** in both mods' whitelists - per-unit
-effects were covering porters, and the "STILL UNRESOLVED" note overstated the
-risk. `spawn:Porter` places nothing, consistent with "porter" being a build-pane
-key only.
+effects were covering porters. `spawn:Porter` places nothing, consistent with
+"porter" being a build-pane key only.
 
 **CONFIRMED by building one, same day.** A button's object name does not prove
 which prefab it places - PYLON's button is `SuperTowerButton` while its unit is
@@ -271,12 +258,11 @@ remembering if a projectile ever needs classifying.
 
 **Two oracles that do NOT work, so nobody re-tries them:**
 
-- **The build-ghost dump.** `DevTools.DumpUnits` claims ghost -> prefab ->
-  `GetDataName()` is "the decisive mapping with no guessing". It is not: every one
-  of the ~60 ghosts reports `(no UnitManager)`, so the prefab carries no
-  `UnitManager` to read a name from. The ghost NAMES are still useful (they are
-  registry names, and there is no `PorterBuildGhost` at all, which is itself the
-  clue that porter is not a unit name).
+- **The build-ghost dump.** `DevTools.DumpUnits` reads ghost -> prefab ->
+  `GetDataName()`, but every one of the ~60 ghosts reports `(no UnitManager)`:
+  the prefab carries no `UnitManager` to read a name from. The ghost NAMES are
+  still useful (they are registry names, and there is no `PorterBuildGhost` at
+  all, which is itself the clue that porter is not a unit name).
 - **`pane:dump`'s ON/off for availability.** It reads `activeInHierarchy`, which
   on the struct tab reflects PAGING, not availability - all six buttons read `=ON`
   with zero items granted. `DEBUG UNITS: structButtons=N` is the reliable count.
@@ -301,11 +287,10 @@ it. `DEVTOOLS ENEMY=false (88)`, alphabetical:
     TowerBridge, Transformer, Ultrac, VineRoot, Wall, Workall
 
 No `Porter`. `UnitConstants.ENEMY` reads false for all 88, so the split the dump
-prints is not a player/enemy answer - see the discriminators above.
+prints is not a player/enemy answer - see the discriminators below.
 
-`Strider`, `Workall`, `Transformer` and `Max` - the "unverified candidates" a
-comment once offered for the porter - all spawn successfully and read `=other`.
-They are map/editor units, not the player's.
+`Strider`, `Workall`, `Transformer` and `Max` all spawn successfully and read
+`=other`. They are map/editor units, not the player's.
 
 Verified: `CreateUnitAtPosition("pylon")` and `("miner")` return **null**;
 `("TowerBridge")` and `("Collector")` place successfully.
@@ -319,22 +304,21 @@ indestructible ignored them. Fixed by carrying the real names as aliases
 
 Also present in the registry and absent from `UnitRules` entirely: `SuperTower`,
 `Reactor`, `DeliveryPad`, `StoragePad`, `Stash`, `TerpDrone`, `GreenarDrone`.
-`SuperTower` is ambiguous - it has a player build button but also appears
-pre-placed on maps, so classifying it as the player's is a judgement call.
-
-**CAUTION added 2026-08-31.** These were called "player-buildable" on the
-strength of a button existing, and the fourth-name-space finding shows that
-reasoning is unsafe: `ReactorButton` is the MINER's button and places a
-`Collector`, so nothing here demonstrates the registry unit `Reactor` is ever
-placed by the player. `Reactor`, `StoragePad` and `Stash` sit in both mods'
-whitelists on this unverified basis. Harmless - a whitelist that is slightly
-too generous costs nothing, whereas missing one of the player's buildings is a
-visible bug - but do not cite this list as proof that a unit is buildable.
+This is not a list of player-buildable units: a button existing proves nothing
+(see "A fourth name space" - `ReactorButton` is the MINER's button and places a
+`Collector`), so nothing here demonstrates the registry unit `Reactor` is ever
+placed by the player. `SuperTower` also appears pre-placed on maps, as a
+neutral tower that becomes the player's once connected. `SuperTower`,
+`Reactor`, `StoragePad` and `Stash` sit in both mods' whitelists on this
+unverified basis. Harmless - a whitelist that is slightly too generous costs
+nothing, whereas missing one of the player's buildings is a visible bug - but
+do not cite this list as proof that a unit is buildable.
 
 **Two player/enemy discriminators that do NOT work:**
 
-- `UnitManager.enemy` (per instance): hostile `Pod`, `Ultrac` and `SuperTower`
-  all report `false`; only `Emitter` reports `true`.
+- `UnitManager.enemy` (per instance): the hostile `Pod` and the neutral `Ultrac`
+  and `SuperTower` (towers that become the player's once connected) all report
+  `false`; only `Emitter` reports `true`.
 - `UnitConstants.ENEMY` (per type, in `UnitData`): reads `false` for **all 88**
   types, so it is a default template, not per-map truth.
 
@@ -347,6 +331,11 @@ annoyance, but missing one hostile type would make an emitter indestructible.
 remaining progress - using them as a fallback flags every finished building.
 `CompleteTheBuild(force: true)` finishes a unit and skips its remaining cost.
 
+**How to re-derive the unit names:** `CW4DevTools`, Home key (or
+`DumpUnitsOnStart`). It logs the full `unitConstants` registry, every
+`<Name>BuildGhost`, and each unit on the map with its type, data name and
+whether the player filter accepts it.
+
 ## Ever After (story20) is parked off the galaxy map (2026-08-29)
 
 The player reported not being able to find "Ever After" on the Farsite level
@@ -357,29 +346,22 @@ select, even after beating Founders. It is not missing and it is not locked:
     DEVPLANET 'Ever After' guid=story20 unlocked=True links=0 world=(36,59,-67) screen=(-9432,23230) onScreen=False
 
 All 21 planets (story0..story20) exist on the level select and every one reports
-(**NOTE: a later section calls them 'SpanNetworkPlanet (0..19)', which is 20
-objects. The two cannot both be right. `planets:dump` prints `DEVPLANETS count=`
-and `DEVLINES count=`, so this is one command away from being settled; it has
-not been. Nothing in the mod depends on the total - it resolves planets by
-title - so this is untidiness rather than a live hazard.**)
 `unlocked=True`. The whole campaign spiral sits inside roughly x -10..4, z 13..19;
-story20 sits at x=36, z=-67 - about 90 units away, far outside the framed view
-and unreachable by "Center View". It is also the terminal node (`links=0`), so
-the line that would lead the eye to it runs off-screen as well.
+story20 sits at x=36, z=-67 - about 88 units away (world space), far outside
+the framed view and unreachable by "Center View". It is also the terminal node
+(`links=0`), so the line that would lead the eye to it runs off-screen as well.
 
 It renders correctly once the camera is there - `span:goto story20` centres the
 view on it and the planet appears fully unlocked, green ring and objective icons
 and all, alone in empty space. So this is not a rendering fault and not a lock:
-the planet is simply placed about 82 units from a campaign that spans roughly
-20x16 units, with no visible line leading to it. The Farsite view (`Span`) pans
-by free drag. **CORRECTION: there ARE clamp fields** - `SpanMissionNetwork`
-carries `minDragX`/`maxDragX`/`minDragY`/`maxDragY`, which `planets:dump` reads
-and reports, so whether a planet can be reached depends on those limits and not
-on its position alone. This section's conclusion ("unsignposted, not
-unreachable") was therefore never established. It stopped mattering because the
-mod MOVES Ever After onto the map next to Wallis rather than relying on a drag,
-but do not cite the no-clamp claim. Original text: a player CAN drag there - across a
-screen of empty starfield, with nothing indicating a direction.
+the planet is simply placed about 88 units (world space) from a campaign that
+spans roughly 20x16 units, with no visible line leading to it. The Farsite
+view (`Span`) pans by drag. `SpanMissionNetwork` carries drag clamps
+(`minDragX`/`maxDragX`/`minDragY`/`maxDragY`), which `planets:dump` reads and
+reports, but whether they bound this screen is not settled - so whether a player
+can drag to story20 at all was never established. It does not matter for the
+randomizer, which moves the planet onto the map next to Wallis rather than
+relying on a drag.
 
 The connection is real in the data: every planet links to the next, `story19 ->
 story20`, and story20 is the terminal node with no outgoing link.
@@ -391,7 +373,7 @@ which fits: the epilogue appears to be intended as a story continuation rather
 than a map selection.
 
 **There is also no line to it.** The map holds 19 line objects for 20
-connections, and none of them is the ~82-unit one Founders -> story20 would
+connections, and none of them is the ~88-unit one Founders -> story20 would
 need: that link is simply never drawn. Note that `SpanNetworkPlanet.lines` reads
 empty on EVERY planet and is not where the lines live - each line is a child of
 a planet's `lineContainer`, a `SpanNetworkPlanetLine` whose `LineRenderer` runs
@@ -399,14 +381,20 @@ in LOCAL space from the origin to the neighbour's offset. `SetEnd` takes that
 local offset.
 
 **Fixed in the randomizer** (`Appliers/FinalePlacement.cs`): on entering the map,
-story20 is moved beside Founders and the missing line is created. The spot is
-chosen by sampling directions around Founders at the map's own
+the twentieth slot (story20 in vanilla; with `span_missions` on, usually a SPAN
+map) is moved beside slot 18 (Wallis on a campaign-only seed), to its
+right, and a line from Wallis to it is created; Wallis keeps its line to
+Founders. It hangs off Wallis rather than Founders because Founders is the goal
+mission and the stranded planet is a side branch. The spot is chosen by sampling
+24 directions in the right-hand half-circle around Wallis at the map's own
 nearest-neighbour spacing and taking the one with the most clearance, so it is
 deterministic and does not collide with the spiral; the new line copies its
-appearance from a line the game built rather than hard-coding colours. All
-cosmetic - no unlock, objective or mission content changes, and clicking the
-planet boots story20 exactly as before. Verified in game: the planet lands at
-local (6.8, -1.7) and the line is indistinguishable from its neighbours.
+appearance from a line the game built rather than hard-coding colours. The
+same pass hides the tutorial planet (story0), which is not part of the
+randomizer. None of it changes an unlock, an objective or mission content, and
+clicking the moved planet launches the mission on that slot exactly as before.
+Verified in game: the planet lands at local (6.8, -1.7) and the line is
+indistinguishable from its neighbours.
 
 Re-derive with `story:open`, then `planets:dump` and `span:goto story20`.
 
@@ -429,8 +417,10 @@ Granting ammo directly persists and the store keeps rising naturally from the
 new level (`ammo 23 -> 423`, then 427, 430, 434), so it is real energy rather
 than a display value.
 
-**So: `+generation` adds to `commandBase.ammo` per tick; `+storage` adds to
-`commandBase.MAX_AMMO`.** Both are single fields, both stick, and both restore.
+**So: `+generation` adds to `commandBase.ammo` every frame, scaled by frame time
+(`EnergyGranter`); `+storage` adds to `commandBase.MAX_AMMO`.** Both are single
+fields and both stick; the storage ceiling can be restored to the mission's own
+value, while generated energy is a grant (it is spent like any other energy).
 
 **And the energy is genuinely SPENT, not just displayed.** That check matters
 because the generation display passed a casual look and turned out to be
@@ -452,8 +442,9 @@ player more sustained building before they stall, which is exactly what a
 | +20/sec bonus added to `commandBase.ammo` | 167, 252, 336 | ~21/sec |
 
 The base has NO production-rate field (`PACKET_REQUEST_RATE` governs requests,
-not output), so adding to the rift lab's ammo per tick IS the generation lever -
-indistinguishable from the base producing more, because the store is its ammo.
+not output), so adding to the rift lab's ammo every frame, scaled by frame time
+(`EnergyGranter`), IS the generation lever - indistinguishable from the base
+producing more, because the store is its ammo.
 
 Note the HUD GEN figure will not move: it is computed from the network. The
 energy is real regardless, which is the opposite of the old bug where the figure
@@ -474,11 +465,8 @@ else:
 | `Tower.efficiency` | no measurable effect on generation |
 
 The proof that the summaries are cosmetic: with `statEnergyGeneration` pinned at
-3,000,001 the store still filled at the same rate as it did at GEN 1.
-(That rate is the ~1/sec measured in the table above; an earlier version of
-this line said ~2/sec, which contradicted its own baseline. The rate is not
-the point - UNCHANGED is - but a proof that cites two different numbers for
-one measurement is a weaker proof than it needs to be.)
+3,000,001 the store still filled at the same rate as it did at GEN 1 - the
+~1/sec baseline in the table above.
 
 **This was a live bug in CW4DevTools.** InfiniteResources (F7) wrote
 `energyStore` and `energyProduction`, so it showed millions of GEN and delivered
@@ -542,7 +530,8 @@ becomes non-null - which is the landing click that was believed unscriptable.
   A screenshot showing `Time: 0:05.0` after 120 seconds is what caught this.
 - *Eleven cells is the tower range.* Horizontally. **Range is 3D and height
   counts**, so nine-cell hops that measure fine on a flat map dump are over range
-  wherever the ground steps. Hops of three are safe on any terrain.
+  wherever the ground steps. `build:chain` therefore hops 6 cells by default and
+  halves a hop that gets no closer (proven: `tower-range-is-3d`).
 
 **A lab cannot be placed next to most things.** It needs a footprint, and on Home
 the nearest cell the game will accept one on is **20 cells from the cache**.
@@ -554,11 +543,12 @@ the cache is collected for real: `mustCollect` 1/1 -> 0/1, `infoCaches` 1 -> 0,
 and the randomizer's objective slot 4 reads `DONE`. First scripted REAL pickup -
 not `cache:destroy` faking the consequence.
 
-**What this does NOT prove, and the distinction matters.** The harness freezes
-the creeper, makes units indestructible, and force-places a lab wherever the
-game will take it. Those are exactly the constraints a real playthrough has to
-satisfy, so a PASS here means "a network that reaches this cache collects it",
-never "a player can reach this cache". Randomizer logic questions - buried
+**What this does NOT prove, and the distinction matters.** The harness
+force-places a lab on whatever cell the game will accept (and with `--instant`
+skips build time), which skips part of what a real playthrough has to do to get
+there; FreezeCreeper and Indestructible are pinned off. So a PASS here means "a
+network that reaches this cache collects it", never "a player can reach this
+cache". Randomizer logic questions - buried
 caches needing a Terp, caches under creep, caches behind enemy lines - are
 untouched by it and must not be answered from it.
 
@@ -584,6 +574,9 @@ on, which held `health` at `MAX_HEALTH` every frame.
 overrides `DestroyUnit`. Together they mean **a unit can vanish at full health**,
 so no health clamp can ever be a complete "indestructible".
 
+`UnitConstants` also carries `IMPERVIOUS` as a per-TYPE default; the per-instance
+`UnitManager.impervious` is what actually gates damage at runtime.
+
 Consequence for both mods: to make something unkillable against DAMAGE and
 TERRAIN, set `impervious = true` and clear `DESTROY_ON_UNEVEN_TERRAIN` rather than
 fighting the health bar. That is not the whole story - see the next section. To
@@ -593,11 +586,6 @@ therefore off-limits under the traps design rule (temporary and recoverable
 only).
 
 ## Nullification is a fourth removal path, and `impervious` does not stop it (2026-08-29)
-
-Recorded here because `Appliers/FinaleLock.cs` and `DevCommands.cs` both cite this
-file for these facts and, until 2026-08-31, none of them were in it. A dangling
-citation is worse than no citation: the reader concludes the recipe above is
-complete.
 
 **Nullifying is not damage.** The obelisk reactors on Founders ship `impervious`
 already and are still nullifiable. So the "unkillable" recipe in the section above
@@ -610,8 +598,7 @@ The switch is `UnitManager.CAN_NULLIFY`, and it has two traps:
    means writing every frame.
 2. **Worse, the unit leaves `GameSpace.nullifiableUnits` and never comes back
    within the mission.** That is a soft-lock waiting to happen if the unit was an
-   objective, and it makes the per-instance nullify counter register a phantom
-   nullification, because progress is measured by that set shrinking.
+   objective.
 
 Both are why `CW4DevTools` dropped its per-frame `CAN_NULLIFY` hold, and why the
 randomizer's finale lock does NOT write unit state at all. It filters
@@ -627,13 +614,11 @@ vanilla and still nullifiable, which is how the whole thing was measured.
 named for it, and `Nullifier.FireAtUnit` is private and fires repeatedly while the
 beam is up rather than once on success. So nullify PROGRESS is the one counted
 objective with no event, and `LocationWatcher` finds it by polling
-`nullifiableUnits` about once a second.
+`nullifiableUnits` about once a second for suppressed units.
 
-**CORRECTION (2026-09-05): a nullified structure is marked by
-`UnitManager.IsSuppressed()`, and `nullifiableUnits` NEVER shrinks.** The
-sentence above and the one in the CAN_NULLIFY section - "progress is measured by
-that set shrinking" - were both wrong, and they cost two failed fixes before
-anyone measured it. What was measured, on We Were Never Alone:
+**A nullified structure is marked by `UnitManager.IsSuppressed()`, and
+nullifying never shrinks `nullifiableUnits`.** Measured on We Were Never Alone
+(2026-09-05):
 
 | | all 9 nullified (loaded save) | fresh start |
 |---|---|---|
@@ -644,31 +629,21 @@ anyone measured it. What was measured, on We Were Never Alone:
 | `IsMissionObjectiveComplete(0)` | true | false |
 
 Nullifying neither removes the unit from the set nor destroys it, so ANY rule
-that counts what is left reports zero forever - which is why no nullify check
-had ever been sent by the poll, on a fresh mission or a resumed one. Count the
-SUPPRESSED units instead (`NullifyRules`), and keep
+that counts what is left reports zero forever. Count the SUPPRESSED units
+instead (`NullifyRules`), and keep
 `IsMissionObjectiveComplete` as a second source, since it is the only signal
 that survives a reload.
 
 Reproduce it with the debug plugin: `null:dump` prints per-unit state for every
-nullify target, and `loadsave:<storyN>` reaches the resumed case that `boot:`
-cannot.
+nullify target, and `loadsave:<storyN>` (after `clickplanet:<storyN>` opens the
+mission's panel) reaches the resumed case that `boot:` cannot.
 
-One more measured oddity from the same work, also cited by `LocationWatcher` and
-also missing here: **`MissionObjectiveData.enabled` and `count` are unreliable.**
+One more measured oddity from the same work, also relied on by `LocationWatcher`:
+**`MissionObjectiveData.enabled` and `count` are unreliable.**
 Farsite's Collect slot reads `enabled=False` with `count=0` while two collectable
 caches sit on the map, and on a real cache pickup the Collect objective flipped to
 DONE while its `count` never moved off 0. Use the live sets (`mustCollect`,
 `gs.totems`, `nullifiableUnits`), not the objective fields.
-
-
-`UnitConstants` also carries `IMPERVIOUS` as a per-TYPE default; the per-instance
-`UnitManager.impervious` is what actually gates damage at runtime.
-
-**How to re-derive all of this:** `CW4DevTools`, Home key (or
-`DumpUnitsOnStart`). It logs the full `unitConstants` registry, every
-`<Name>BuildGhost`, and each unit on the map with its type, data name and
-whether the player filter accepts it.
 
 ## Open questions (2026-08-24) - ALL ANSWERED, kept for the record
 
@@ -686,7 +661,9 @@ all three closed". Do not treat this section as a to-do list.
 
 ## Probe result (2026-08-24): VALIDATED
 
-A throwaway BepInEx plugin (`cw4-probe/`) proved the core mechanism live:
+A throwaway BepInEx plugin (later kept in this repo as `CW4APProbe`, since
+deleted - git history keeps it; see docs/developing.md) proved the core
+mechanism live:
 
 - Whitelisted riftLab/tower/pylon/cannon, locked all other 22 types, enforced
   every frame in `MonoBehaviour.Update`.
@@ -694,7 +671,8 @@ A throwaway BepInEx plugin (`cw4-probe/`) proved the core mechanism live:
   to exactly the whitelist. Locking works.
 - Cannon was forced available by code and appeared in the weapons tab even
   where the mission would provide it - forcing units ON works too.
-- Zero errors; mission scripts could not fight the plugin.
+- Zero errors; no mission script fought the plugin at boot (scripted grants
+  come later - see "Full-campaign sweep").
 
 ### Key API surface (interop `Assembly-CSharp.dll`)
 
@@ -731,8 +709,10 @@ First run generates interop assemblies automatically (takes ~1 min).
 
 ## Probe v0.11 (2026-08-24): programmatic mission launch VALIDATED
 
-Full hands-free chain works: game launch -> autoboot command -> mission
-running with locks enforced. Zero UI interaction.
+Full hands-free chain: game launch -> autoboot command -> LoadingScreen.LoadGame
+reaches StartMission, zero UI interaction. (The process then died during
+StartMission; the cause was the injected class's structure, not the launch
+path - see "RESOLUTION".)
 
 ### The correct launch API
 
@@ -745,7 +725,7 @@ running with locks enforced. Zero UI interaction.
 - LoadingScreen has its own statics (fileToLoad/embeddedLoad/category/...)
   and an async load coroutine; LoadGame() is the static entry the UI uses.
 - Booting on Galaxy's first frame crashes natively; waiting ~10s after the
-  Galaxy scene arrives works. Readiness signal TBD.
+  Galaxy scene arrives works.
 
 ### Crash lessons (cost several hours - do not repeat)
 
@@ -765,10 +745,12 @@ running with locks enforced. Zero UI interaction.
 - BuildButton visibility is DYNAMIC (each button re-checks flags per frame):
   live LOCKING works instantly.
 - Button CREATION is static at pane build: live UNLOCKING needs a pane
-  rebuild - UnitBuildPane.Refresh() is NOT enough. **ANSWERED below:
-  `UnitBuildPane.SetEnabledButtons()`, which CREATES missing buttons.** Was: TBD
-  (candidates: SetEnabledButtons, gameObject toggle, Show; test via pane:
-  commands in probe v0.11).
+  rebuild - UnitBuildPane.Refresh() is NOT enough;
+  `UnitBuildPane.SetEnabledButtons()` CREATES missing buttons (see "Live
+  unlock: SOLVED including button creation" below). That was the probe's
+  recipe; the shipped mod never calls SetEnabledButtons directly - it rebuilds
+  through `LeftPane.RefreshUnitBuildPanes` (`GameUtil.NativeRefresh`; see "UI
+  refresh recipe - FINAL").
 - Units available at pane-creation time show correctly (mortar test passed
   after mission restart).
 
@@ -785,8 +767,9 @@ running with locks enforced. Zero UI interaction.
 
 ### Launch/focus notes
 
-- Game window spawned from background shell does not take focus; fix with
-  WScript.Shell AppActivate('Creeper World 4') ~12s after launch.
+- Game window spawned from background shell does not take focus.
+  tools/game-key.ps1 takes it with SetForegroundWindow after AttachThreadInput
+  (proven: setforegroundwindow-needs-attachthreadinput).
 - The launching shell exits immediately (Steam-style detach); watch the
   process list or BepInEx log, not the launcher exit.
 
@@ -804,7 +787,7 @@ non-module JIT-code region, coreclr.dll/clrjit.dll frames present. That is a
 managed method (our plugin is the only managed code in-process) recursing to
 stack exhaustion during StartMission.
 
-Binary-search in progress: v0.12 = v0.11 minus ALL Harmony patching.
+Bisected from v0.12 (v0.11 minus ALL Harmony patching); see RESOLUTION below.
 
 Analysis recipe for future crashes:
     py -3.13 -m pip install minidump
@@ -838,31 +821,38 @@ GalaxyMissionPanel (fine).
 - Locking: flags checked per frame by BuildButton - instant.
 - Unlocking mid-mission: set flag, then UnitBuildPane.SetEnabledButtons()
   CREATES missing buttons, then Refresh(). Confirmed visually: mortar
-  removed and re-added live, mid-mission, no restart.
+  removed and re-added live, mid-mission, no restart. This is the probe-era
+  recipe; the shipped mod calls `LeftPane.RefreshUnitBuildPanes` instead (see
+  "UI refresh recipe - FINAL").
 - GetBuildButtons() returns only the ACTIVE TAB's buttons (structures vs
   weapons are separate button sets).
 
 ### No-flash (v0.15)
 
-Hide pane GameObject at first sight in a mission, wait 60 frames while
-enforcement clamps the mission's own grants, SetEnabledButtons + Refresh +
-SetActive(true). Avoids the crash-prone lifecycle/deserialization hooks.
+Hide the panes at Game scene entry (before GameSpace.instance exists, so a
+resumed save cannot flash its stale flags), wait 30 frames while enforcement
+clamps the mission's own grants, then run the reveal (see "Blank struct tab:
+SOLVED" and "Pane system: CLOSED"). Avoids the crash-prone
+lifecycle/deserialization hooks.
 
 ### Autoboot timing
 
-Game boot to menu ~20-30s (unavoidable). Our settle delay at Galaxy before
-LoadGame: 10s, conservative, shrinkable later; only needed for automated
-testing - real players launch from the (AP-gated) galaxy UI.
+Game boot to menu ~20-30s (unavoidable). The probe's settle delay at Galaxy
+before LoadGame started at 10s and was cut to 4s in v0.20; only automated
+testing needed it - real players launch from the (AP-gated) galaxy UI.
 
 ## FINAL PROBE STATE (v0.16) - everything verified
 
 - There are FIVE UnitBuildPane instances per mission: StructUnitBuildPane,
   WeaponUnitBuildPane, AirUnitBuildPane, SpecialUnitBuildPane,
-  CustomUnitBuildPane. ALL pane operations must iterate all of them
-  (Resources.FindObjectsOfTypeAll). The v0.15 miner/refinery leak was caused
-  by rebuilding only all[0].
-- flags diagnostic (actual vs wanted per unit): all 26 matched, no write
-  battle from mission scripts - per-frame enforcement wins cleanly.
+  CustomUnitBuildPane. ALL pane operations must iterate all five:
+  GameUtil.AllPanes reads them off the LeftPane (GameSpace.instance.leftPane,
+  falling back to a liveness-checked Resources scan when GameSpace does not
+  exist yet, as at scene entry), because a raw Resources scan can return
+  destroyed instances (see "Blank struct tab: SOLVED"). The v0.15
+  miner/refinery leak was caused by rebuilding only all[0].
+- flags diagnostic (actual vs wanted per unit): all 26 matched at boot, no
+  write battle from mission scripts.
 - Visual verification is self-service: the in-game `shot:<path>` command (both
   debug channels have it) + Read the PNG. No human eyes needed for pane checks.
   This used to be a PowerShell CopyFromScreen script; `shot:` renders what the
@@ -875,32 +865,36 @@ testing - real players launch from the (AP-gated) galaxy UI.
 
 ### What the real mod inherits from the probe
 - ProbeCore structure (thin injected shim + plain core class)
-- Whitelist enforcement loop + AllPanes rebuild for live item delivery
-- LoadingScreen.LoadGame for mission gating/launch
-- The AP client replaces the file-command channel with the websocket
+- Whitelist enforcement loop, with a LeftPane.RefreshUnitBuildPanes rebuild for
+  live item delivery (UnitGate.RefreshPane)
+- Mission gating as Harmony prefixes on the game's own launch and save-load
+  paths (MissionGate); LoadingScreen.LoadGame survives only in the debug
+  plugin's and CW4DevTools' boot commands
+- The AP client is the mod's channel; file-command channels live on only in
+  the debug plugin and CW4DevTools
 
 ## UI refresh recipe - FINAL (v0.20, user-verified)
 
-**SUPERSEDED - see "Correction to the shared button strip theory" below, which
-overturns the central claim of this section. The heading says FINAL and
-user-verified; it is neither on this point.**
-
-The five UnitBuildPanes share one physical button strip, managed by LeftPane
-(fields: structUnitBuildPane..customUnitBuildPane, structTab..customTab
-toggles, RefreshUnitBuildPanes(), PickActiveTab(), HideAll()).
+The five UnitBuildPanes are separate stacked GameObjects in the same screen
+space, managed by LeftPane (fields: structUnitBuildPane..customUnitBuildPane,
+structTab..customTab toggles, RefreshUnitBuildPanes(), PickActiveTab(),
+HideAll()). The game keeps exactly ONE active: the selected tab's.
 
 - On mission reveal (after no-flash hide): SetActive(true) on all panes,
-  LeftPane.RefreshUnitBuildPanes(), then force a REAL tab-change cycle
-  (weaponTab.isOn=true; structTab.isOn=true). PickActiveTab alone does NOT
-  rebuild the strip when the default toggle is already on (no change event),
-  which left the weapon pane's buttons visible on the struct tab.
+  LeftPane.RefreshUnitBuildPanes(), then force a REAL tab-change cycle: clear
+  all five tab toggles to false, then set structTab.isOn = true (see "Blank
+  struct tab: SOLVED" - the toggles are not in a ToggleGroup), then
+  SetActive(true) only on the pane matching the selected tab toggle.
+  PickActiveTab alone does NOT rebuild when the default toggle is already on
+  (no change event), which left the weapon pane's buttons visible on the
+  struct tab.
 - On live item change: LeftPane.RefreshUnitBuildPanes() ONLY. Never
   PickActiveTab - it yanks the player's selected tab.
 - Only unit changes trigger a refresh; tab/ada commands must not.
 - ADA log dismissal: Resources.FindObjectsOfTypeAll<ADAMessageLog>()[0].Close().
-- Tab switching: LeftPane.<name>Tab.isOn = true.
-- Autoboot settle delay: 4s after Galaxy scene is stable (10s was overkill).
-  TODO: replace timer with a menu-readiness signal.
+- Tab switching: clear all five LeftPane tab toggles, then set the target's
+  isOn = true.
+- Autoboot settle delay: 4s after the Galaxy scene is stable.
 
 Verified end-to-end by automated screenshot sweep (scratchpad screenshots) and
 by the user: initial load clean, live unlock lands in correct tab, no leaks,
@@ -908,38 +902,32 @@ no tab yank, no flash.
 
 ## CORRECTION + full test matrix (v0.21-v0.23)
 
-**Correction to the "shared button strip" theory:** wrong. The five
-UnitBuildPanes are separate stacked GameObjects in the same screen space; the
-game keeps exactly ONE active (the selected tab's). Panes with zero buttons
-render nothing even when active, which masked the bug: our reveal had
-activated all five, so as soon as other panes gained buttons they drew on top
-of the struct tab (and produced overlapping-button artifacts). Invariant to
-maintain: after any pane manipulation, SetActive(true) only on the pane
-matching the selected tab toggle (ResyncStrip in probe v0.23).
+**Leaving all five panes active was a bug, masked because panes with zero
+buttons render nothing even when active.** As soon as other panes gained
+buttons they drew on top of the struct tab (and produced overlapping-button
+artifacts). Invariant to maintain: after any pane manipulation, SetActive(true)
+only on the pane matching the selected tab toggle (ResyncStrip in probe v0.23).
 
 ### Test matrix results (probe v0.21-v0.23, all verified)
 
 - All 26 availability flags: unlocked live; buttons appear on correct tabs
-  (struct: Tower/SuperTower/Miner/Reactor?/GreenarRefinery/Terp/DeliveryPad...,
-  weapon: Cannon/Mortar/Sprayer/Sniper/MissileLauncher/Nullifier, air:
-  Runway/BomberPad/ACBomberPad/RocketPad+custom, special:
-  Platform/Shield/Microrift/Beacon(Chronat)/Bertha/Sweeper). Extra buildables
-  exist beyond the 26 flags: Reactor, DeliveryPad, and mission-embedded CPACK
-  units with GUID names - relevant to item pool design.
+  (struct: Tower/Pylon/Miner/Refinery/Terp/Porter - see "A fourth name space"
+  for their button object names, weapon:
+  Cannon/Mortar/Sprayer/Sniper/MissileLauncher/Nullifier, air:
+  Runway/BomberPad/ACBomberPad/RocketPad+Airship, special:
+  Platform/Shield/Microrift/Beacon(Chronat)/Bertha/Sweeper).
 - Mixed enable/disable combinations: pane counts track exactly, flags never
-  fought by mission scripts (flags diagnostic clean).
+  fought by mission scripts at boot (flags diagnostic clean).
 - Build limits: BuildUnitManager.SetBuildCountLimit/GetBuildCountLimit work -
   unit names must be LOWERCASE ('tower', 'cannon'; 'Tower' fails silently,
-  readback -1). UI badge + behavioral cap still to verify in unpaused play.
-  UPDATE 2026-09-01: setting a limit works and is enforced, but RAISING one does
-  not, because every building's base limit IS -1 (unlimited). UnitGate skipped
-  those on purpose - base+1 over unlimited would cap a unit that had no cap - so
-  `Build Limit +1` items are inert everywhere and are no longer generated.
-  (UPDATE 2026-10-21: UnitGate's limit code was deleted on 2026-10-20, so the
-  mod no longer applies a Build Limit item at all.) Note
-  the readback value -1 is overloaded here: it is both the "wrong case" failure
-  above and the legitimate "unlimited" answer, which is why the two took a while
-  to tell apart.
+  readback -1). Setting a limit works and is enforced (see "COMPLETE: full
+  behavioral validation" below), but RAISING one means nothing, because every
+  building's base limit IS -1 (unlimited) and base+1 over unlimited would cap a
+  unit that had no cap. So the randomizer has no build limits: the
+  `Build Limit +1` items are never generated and the mod does not apply them.
+  Note the readback value -1 is overloaded here: it is both the "wrong case"
+  failure above and the legitimate "unlimited" answer, which is why the two took
+  a while to tell apart.
 - Mission gating: allowed-set + Harmony prefix on GalaxyMissionPanel.OnLaunch
   returning false blocks launch; BootMission also gated. Verified:
   boot:story2 denied while story1/story7 allowed.
@@ -961,21 +949,20 @@ matching the selected tab toggle (ResyncStrip in probe v0.23).
 ### Corrections and panel-flag results (v0.23 final)
 
 - 'Reactor' and 'DeliveryPad' are INTERNAL names for the MINER and PORTER
-  buttons (display names differ). No extra buildables beyond the 26 flags
-  plus mission-embedded CPACK units. Struct tab = exactly 6 buttons fully
-  unlocked; no scroll overflow.
-  **RECONCILED 2026-08-31** - this is about BUTTON object names and it is
-  correct; the `miner -> Collector` row near the top of this file is about UNIT
-  names and is also correct. See "A fourth name space", which adds
-  `SuperTowerButton` for PYLON and settles the porter.
+  buttons (display names differ); these are BUTTON object names, not unit
+  names - see "A fourth name space", which adds `SuperTowerButton` for PYLON.
+  No extra buildables beyond the 26 flags: the GUID-named units are CMODs, and
+  the only player-buildable ones (airship, bertha, sweeper) have flags - see
+  "Airship, bertha and sweeper are CMOD units". Struct tab = exactly 6 buttons
+  fully unlocked; no scroll overflow.
 - factory and ernportal do not use pane buttons: each has a DEDICATED panel
   next to the build pane (Factory ware rows / ERN PORT avail+buried).
   Verified live in both directions: locking removes the panel, unlocking
   restores it, no restart, no artifacts.
 
-Remaining to verify in actual (unpaused) play, one session covers all:
-build-limit cap enforcement while building, mission gating via a real galaxy
-click, victory/depart sequence and gameComplete transition.
+The build-limit cap, gating via a real click and the victory/depart sequence
+were verified in "COMPLETE: full behavioral validation" below; the gameComplete
+transition is not recorded as checked.
 
 ### Real-play validation (user beat story7 with probe active)
 
@@ -983,9 +970,9 @@ Full authentic sequence captured: 4 individual objective triggers in
 completion order (2 optional + 2 main), MISSION COMPLETE on the required
 pair, then SCENE Game->Galaxy on rift jump (depart detectable). Whitelist
 state persisted across missions (story7 -> story6) - correct AP semantics.
-Note: the mission gate and build limits are in-memory plugin state and reset
-on game restart; the real mod repopulates them from the AP server on connect.
-(The real mod ended up with no build limits - see the UPDATE 2026-09-01 above.)
+Note: the probe's mission gate and build limits are in-memory plugin state and
+reset on game restart; the real mod repopulates the gate from the AP server on
+connect, and has no build limits (see the build-limits result above).
 
 ## COMPLETE: full behavioral validation (2026-08-24 end of session)
 
@@ -1000,11 +987,15 @@ User-verified in real gameplay:
 Gaps found by user testing (real-mod TODO, not probe scope):
 1. GATE BYPASS: loading an existing SAVE of a gated mission skips OnLaunch -
    must also gate the save-load path (MissionPanelLoadBox) or clear stale
-   saves per AP slot.
+   saves per AP slot. CLOSED: a MissionPanelLoadBoxRow.OnLoad prefix ("Save-load
+   gate CLOSED").
 2. Gated missions should be GREYED OUT on the galaxy map, not just refuse to
-   launch (StorySelectionPanel / mission marker UI work).
-3. Reveal ordering bug fixed in v0.24 (queued): panes must be active during
-   refresh or buttons never build; enforce single-active only afterwards.
+   launch (StorySelectionPanel / mission marker UI work). DONE: the game's own
+   `GameObject/LockedPlanet` visual, driven by `forceUnlocked` (TrackerView).
+3. Reveal ordering bug, queued for v0.24: panes must be active during refresh
+   or buttons never build; enforce single-active only afterwards. CLOSED: the
+   reveal activates every pane, refreshes, then resyncs to one ("Blank struct
+   tab: SOLVED").
 
 PROBE COMPLETE. Every mechanism the Archipelago mod needs is proven:
 unlocks (26 units + factory/ernportal panels), live delivery both directions,
@@ -1035,7 +1026,8 @@ and all UI objects resolve through `GameSpace.instance.leftPane` (Resources
 scans can return destroyed instances from the previous mission after a
 LoadGame transition - liveness-check everything).
 
-**Regression battery** (scratchpad/battery2.sh): 13/13 pass - three mission
+**Regression battery** (battery2.sh, since deleted - git history has it as
+tools/battery2.sh): 13/13 pass - three mission
 entries including mission->mission transitions, four whitelist combos, limit
 readbacks, state persistence across missions, flag-fight scan, zero errors.
 Log-marker sequencing per boot (the log truncates on game relaunch - reset
@@ -1045,22 +1037,24 @@ markers when the file shrinks).
 
 Booted story1..story20 back-to-back in one session. Every mission:
 reveal=OK, struct pane active+visible with exact whitelist (2 buttons),
-ZERO flag fights - no story mission script contests the whitelist anywhere
-in the campaign. The plugin has uncontested authority over unit
-availability in all 20 missions.
+ZERO flag fights at boot. That is a boot-only result: some missions grant a
+unit later by script, on player progress (Farsite: Cannon; Not My Mars:
+Miner), and the button then stays even if the flag is written back. The mod
+refuses those grants at source (UnitGrantPatch on
+BuildUnitManager.SetAvailable). proven: missions-grant-units-by-script
+(docs/proven-requirements.json)
 
 Objective slots per mission: always 6. Required counts:
   story1:1 story2:3 story3:2 story4:2 story5:2 story6:1 story7:2 story8:1
   story9:2 story10:2 story11:2 story12:2 story13:2 story14:2 story15:3
   story16:2 story17:1 story18:1 story19:2 story20:4
-(Locations table seed: enabled-objective flags per mission still to capture;
-MissionObjectiveData.enabled exists.)
+(MissionObjectiveData.enabled exists but is unreliable - see the end of
+"Nullification is a fourth removal path". The objectives each mission contains
+are held in `MissionRules.MissionObjectives`.)
 
-Still untested (need human clicks or future battery):
-- Resume-from-save path (saves serialize BuildUnitManager state; also the
-  known gate bypass)
-- Pause-menu restart path (last exercised pre-reveal-machine)
-- limit:0 semantics (unit owned but unbuildable - possible AP item design)
+Closed in "Pane system: CLOSED" below: resume-from-save and restarts are
+clean, the save-load gate is closed ("Save-load gate CLOSED"), and limit:0 was
+rejected by design.
 
 ## Pane system: CLOSED (2026-08-25, probe v0.31)
 
@@ -1078,7 +1072,8 @@ Pane/unlock system is DONE. Next: Archipelago websocket client.
 
 ### Campaign facts
 - Full campaign = story0 (tutorial) + story1..story20; STORY PLANET_COUNT=20.
-- SPAN experiments not in embedded story assets; CATEGORY.SPAN exists (stretch).
+- SPAN experiments not in embedded story assets; CATEGORY.SPAN exists; the SPAN
+  Experiments are the experimental `span_missions` option.
 
 ### Save-load gate CLOSED
 Harmony prefix on MissionPanelLoadBoxRow.OnLoad reading
@@ -1093,35 +1088,23 @@ opens the story sector screen from the main menu ("story:open").
   (StoryPlanetMaterial n), objectives array = 6 Image slots for the DETAIL
   panel (sprites Icon_Magic1/Money1/PieChart/Time/Diamond/Terror), all
   Image.color tintable.
-- Overview per-planet markers = 63 SpanNetworkPlanetObjective instances
-  (**STALE: counted with `FindObjectsOfType`, which skips inactive objects, and
-  the mod deactivates every locked planet's marker container. The measured
-  per-mission set in `MissionObjectivesTests` sums to 66.**)
+- Overview per-planet markers = 66 SpanNetworkPlanetObjective instances across
+  the 20 missions (`MissionObjectivesTests.DrawnByTheGame`; `FindObjectsOfType`
+  reports fewer, because it skips inactive objects and the mod deactivates
+  every locked planet's marker container)
   (fields: objective type int, complete bool) under 'Objectives'; each a
   quad mesh. complete=true -> green material, false -> white material
   (SpanNetworkPlanetComplete<N>Material, Shader Forge/
-  SimpleTextureTransparent, NO color property - color baked in texture,
-  game swaps whole materials).
+  SimpleTextureTransparent; the game swaps whole materials on state change,
+  and the colour property is `_color`, lowercase - see "TRACKER VISUALS").
 - GalaxyPlanet (colonies) has native STATUS enum
   {NONE,LOCKED,UNLOCKED,PARTIAL,COMPLETE} + 6 status materials - not used by
   story planets but proves the game's design language.
 
-### Tracker recolor: PROVEN with caveat - SUPERSEDED, see "TRACKER VISUALS" below
-
-The shader-swap and texture-carrying workaround described here was replaced by a
-one-line `material.SetColor("_color", c)`, which is what `TrackerView` does.
-Setting complete=false + swapping instance material shader to
-Sprites/Default + .color => arbitrary colors (red/yellow/grey/blue shown
-live on the map). Caveat: renders as solid squares - glyph texture sits in
-a custom ShaderForge property; fix = carry texture across the swap
-(GetTexture->SetTexture _MainTex) or pre-tint copies of the white texture.
-
 ### material.color lessons
 - Marker/planet materials ignore Unity's `.color` SHORTHAND (which resolves
-  `_Color`) - silent no-op. **This does NOT mean they have no colour property:**
-  the marker property is `_color`, lowercase, and setting it works. See the next
-  section. The original wording ("no such property") led to the opposite
-  conclusion.
+  `_Color`) - silent no-op. The marker property is `_color`, lowercase, and
+  setting it works (next section).
 - The game repaints marker state per frame; one-shot flips of 'complete'
   do show, but material swaps happen on state change only.
 
@@ -1138,13 +1121,11 @@ Verified on-screen: red skull, yellow I, blue I, grey X with all else green.
 - Connector lines: 19x 'SpanNetworkPlanetLine(Clone)' LineRenderers under
   'Lines'; startColor/endColor settable (currently green 0,0.859,0.255).
 - Planet mesh shader = AmplifyStandard: NO color property; has _Contrast,
-  _Emission, _Smoothness ranges (dimming candidates), textures per material.
-  Planet greying still open (contrast/emission experiments, or overlay).
-  **ANSWERED below: `GameObject/LockedPlanet` is the game's own locked visual,
-  driven by `forceUnlocked`. No shader work was needed.**
-- Planet rings: not yet located (not sprites, not lines, not planet children).
-  **ANSWERED below: `SelectionIndicator` and `CompletionIndicator`, both
-  inactive children of the planet.**
+  _Emission, _Smoothness ranges, textures per material. Greying a planet needs
+  no shader work: `GameObject/LockedPlanet` is the game's own locked visual,
+  driven by `forceUnlocked` (see "MISSION MAP: COMPLETE ANATOMY" below).
+- Planet rings: `SelectionIndicator` and `CompletionIndicator`, both inactive
+  children of the planet (not sprites, not lines).
 - Live updates confirmed: all marker changes render same-frame with the
   page open; camera pan/zoom tracks correctly (world-space quads).
 
@@ -1152,18 +1133,20 @@ Verified on-screen: red skull, yellow I, blue I, grey X with all else green.
 
 Archiving mcs.dat fails: Steam Cloud restores it on next launch (observed,
 fresh timestamp). Design pivot: the mod OWNS the mission-select display -
-AP state drives every marker color, planet state, and completeText,
-regardless of mcs.dat contents; launch + save-load gates handle behavior.
+AP state drives every marker colour, each planet's locked state, and the
+completion query (FakeIsMissionObjectiveComplete), regardless of mcs.dat
+contents; launch + save-load gates handle behavior.
 No file fights, no user data loss. (If a truly clean page is ever needed,
 in-game MCS deletion APIs exist - GetMCSEntries/DeleteMCSEntry - but
 display-ownership makes it unnecessary.)
 
 ## MISSION MAP: COMPLETE ANATOMY (2026-08-25, probe v0.46)
 
-The story map planets are 'SpanNetworkPlanet (0..19)' objects (the SPAN
-network prefab system - story and SPAN experiments SHARE this UI; stretch
-goal inherits everything). NOT StorySector.planets (that is a different,
-non-map planet set - all earlier planet tints hit the wrong objects).
+The story map planets are `SpanNetworkPlanet` objects, 21 of them: story0 (the
+tutorial) and story1..story20. This is the SPAN network prefab system - story
+and SPAN experiments SHARE this UI. NOT StorySector.planets (that is a
+different, non-map planet set - all earlier planet tints hit the wrong
+objects).
 
 Per-planet subtree:
   SpanNetworkPlanet (n)   [SpanNetworkPlanet component, SphereCollider]
@@ -1187,16 +1170,10 @@ SpanNetworkPlanet API (all native):
   ** Harmony-patch this to answer from AP state and the whole map renders
   itself natively; call Refresh() per planet for live updates. **
 
-Line colors verified live (red/grey shown). Save archiving verified:
-**SUPERSEDED: the mcs.dat rewrite below was abandoned.** Steam Cloud restores
-the file, and the mod now owns the map's display from AP state and leaves
-mcs.dat alone (`SaveArchiver`: "mcs.dat is left untouched"). Only the
-`saves/farsite` move shipped. `grep xtory` finds nothing in the repo outside
-this file. Original
-text: byte-rename storyN->xtoryN inside mcs.dat (same length, content rewrite -
-Steam Cloud syncs it instead of restoring), saves/farsite move works
-(NOT cloud-restored), full round-trip proven including the game's native
-fresh-campaign "?" display on clean state.
+Line colors verified live (red/grey shown). Save archiving: moving the
+`saves/farsite` files works and is NOT cloud-restored, and it is what the mod
+does (`SaveArchiver`). mcs.dat is left untouched, because the mod owns the map's
+display from AP state (see "Save archiving: Steam Cloud PIVOT").
 
 ## Main menu editing + AP login panel (2026-08-25, probe v0.47-v0.49)
 
@@ -1204,10 +1181,13 @@ fresh-campaign "?" display on clean state.
   (chronomButton, markVButton, coloniesButton, editorButton, farsiteButton,
   spanButton, recordingsButton...) - SetActive(false) works instantly.
   Verified: menu shows only FARSITE EXPEDITION + SPAN EXPERIMENTS.
-- SPAN card shows "1 / 26" - confirms 26 SPAN missions for the stretch goal.
-- Custom floating UI: parent a panel to the game's own root canvas
-  (FindObjectsOfType<Canvas>, first isRootCanvas - 'AchievementCanvas' at
-  menu). Text MUST be TextMeshProUGUI with a TMP_FontAsset borrowed via
+- SPAN card shows "1 / 26" - confirms 26 SPAN missions.
+- Custom floating UI: parent a panel to the game's own root canvas - the
+  topmost root canvas (highest sortingOrder) with an enabled GraphicRaycaster,
+  as MenuUi.BuildPanel picks it; the menu has several overlapping root
+  canvases (proven: main-menu-canvas-sort-orders), and a panel under a
+  covering one renders but takes no clicks. Text MUST be TextMeshProUGUI with
+  a TMP_FontAsset borrowed via
   Resources.FindObjectsOfTypeAll<TMP_FontAsset>() - legacy UI.Text +
   Font.CreateDynamicFontFromOSFont throws interop constraint errors.
   A standalone ScreenSpaceOverlay canvas created from scratch did NOT render;
@@ -1215,10 +1195,6 @@ fresh-campaign "?" display on clean state.
 - Mock ARCHIPELAGO login panel rendered: server box, slot, password,
   CONNECT button, auto-connect, status line. Wiring = real-mod work
   (TMP_InputField for editing, Button.onClick -> AP client).
-
-Screenshot lesson: verify CW4 actually took focus before CopyFromScreen -
-AppActivate can fail and capture unrelated windows; delete such captures
-immediately.
 
 ## AP login panel: INTERACTIVE (probe v0.50-v0.53, user-verified)
 
@@ -1236,8 +1212,8 @@ Construction rules for TMP_InputField in IL2CPP:
 
 ## Collect objective: how a cache pickup actually works (2026-08-31, story2)
 
-**Supersedes the section below, which had it wrong.** A real hands-on pickup in
-"Home" settled it. Before / after collecting the one cache:
+A real hands-on pickup in "Home" settled it. Before / after collecting the one
+cache:
 
 | | before | after a REAL pickup |
 |---|---|---|
@@ -1248,14 +1224,16 @@ Construction rules for TMP_InputField in IL2CPP:
 | `cachePokes` (did InfoCache.Retrieved fire?) | 0 | **0** |
 | `LOCATION CHECK: Home - Cache 1` | - | sent, exactly once |
 
-Four things follow, and three of them corrected an earlier belief:
+Four things follow:
 
 1. **`mustCollect` shrinking IS the pickup signal.** `LocationWatcher` reads it
    correctly, and the check fired end to end with no double-send from the patch
    plus the safety poll.
 2. **The objective's `count` is NOT the collect tally.** It read 0 both before
    and after, while the objective itself flipped to DONE and the HUD showed 1/1.
-   Do not use `MissionObjectiveData.count` for Collect progress.
+   Do not use `MissionObjectiveData.count` for Collect progress;
+   `maxMustCollect - mustCollect.Count` is the count. `counts:dump` prints both,
+   plus every objective's enabled/count/complete state.
 3. **A collected cache is DESTROYED**, not flagged. The `InfoCache` count went to
    zero, so anything reading `retrieved` after the fact reads nothing.
 4. **`InfoCache.Retrieved` is never called on the pickup path.** `cachePokes`
@@ -1263,50 +1241,23 @@ Four things follow, and three of them corrected an earlier belief:
    `CacheRetrievedPatch`, now `CacheDestroyedPatch` after the hook moved) had never
    fired once in play and the once-a-second poll had been doing all of the work,
    silently. The hook is now a postfix on `InfoCache.DestroyUnit`, which is what a
-   pickup actually does.
+   pickup actually does. Calling `Retrieved()` directly on a live cache sets that
+   cache's own `retrieved` flag (0 -> 1) and moves nothing else - `mustCollect`
+   stays 1/1 and the Collect objective stays open: it is the message/lore
+   reveal, not the collection.
 
 That last one is the lesson worth keeping: the patch was APPLIED (the log said
 so), it was on a real method with a plausible name, and it did nothing. Only a
 counter on the postfix plus a human collecting a cache could tell the difference.
-Every event hook in the mod now has such a counter, reported by `perf`.
-(UPDATE 2026-10-21: since 2026-10-20 the counters live in the debug plugin,
-which patches the same game methods itself in
-`src/CW4Archipelago.Debug/ModHooks.cs`, so `perf` still reports them and the
-shipped mod carries none.)
+Both location event hooks (totem completion and cache destruction) now have such
+a counter, reported by `perf`. The counters live in the debug plugin, which
+patches the same game methods itself in `src/CW4Archipelago.Debug/ModHooks.cs`,
+so the shipped mod carries none.
 
-### Earlier, incomplete version of the above (kept for the reasoning)
-
-Measured while trying to test the cache branch of `LocationWatcher` without
-playing the mission. Calling `InfoCache.Retrieved()` on a live cache in "Home":
-
-| | before | after Retrieved() |
-|---|---|---|
-| `InfoCache.retrieved` | 0 | **1** |
-| `GameSpace.mustCollect` / `maxMustCollect` | 1/1 | 1/1 |
-| Collect objective (slot 4) `count` | 0 | 0 |
-| Collect objective complete? | open | open |
-
-So `Retrieved` sets that cache's own flag and moves nothing else. It is the
-message/lore reveal, not the collection. Three consequences:
-
-1. WRONG: "`CacheRetrievedPatch` is a hint, not the signal." It coincides with
-   nothing - measured above, `Retrieved` is not called on a pickup at all. The
-   guess that "the message pops when a cache is collected, so the hook very
-   likely coincides with a pickup" was reasonable-sounding, which is exactly what
-   made it dangerous.
-2. SUPERSEDED: "`cache:take` cannot simulate a pickup." That command has since
-   been REMOVED, not merely superseded. Replaced by
-   `cache:destroy`, which drives `DestroyUnit` - the effect a pickup has.
-3. **The cache path needs a hands-on pickup to confirm end to end.** This one
-   held, and it is what caught the error: synthetic mouse input does not reach
-   CW4's UI, so no script here can close this branch. `tools/cache-handtest.sh`
-   sets up everything either side of the pickup and watches for the check.
-
-Two live signals were expected to agree: `maxMustCollect - mustCollect.Count`
-(what `LocationWatcher` uses) and the Collect objective's own
-`MissionObjectiveData.count`. They do not - `count` never moves. `counts:dump`
-prints both plus every objective's enabled/count/complete state, which is how
-that was caught.
+To exercise the path: debug `cache:destroy` drives `DestroyUnit`, the effect a
+pickup has; `tools/cache-handtest.sh` sets up everything either side of a hand
+pickup and watches for the check; and `tools/cache_autotest.sh` makes a real
+pickup unattended (see "The game's own build path, and a real cache pickup").
 
 ## Objective markers: layout, re-texturing, and Refresh's duplicates (2026-08-31)
 
@@ -1334,11 +1285,10 @@ setter is doing it - it swaps in `SpanNetworkPlanetComplete{index}Material`,
 whose texture is named for the objective TYPE at that index - 0 `ObjNullify`,
 1 `ObjTotem`, 2 `ObjReclaim`, 4 `ObjCollect`, 5 `ObjCustom`. Index 3 (Hold) was
 never observed because no campaign mission draws a Hold marker; do not read the
-list as five consecutive indices. Superseded wording listed:
-`ObjNullify` / `ObjTotem` / `ObjReclaim` / `ObjCollect` /
-`ObjCustom` by index. Re-pointing an icon therefore needs no donor marker, no
-prefab lookup and no material copying. (`spanNetworkPlanetObjectivePrefab` exists
-in the game but its owning type was never confirmed, and this makes it moot.)
+list as five consecutive indices. Re-pointing an icon therefore needs no donor
+marker, no prefab lookup and no material copying.
+(`spanNetworkPlanetObjectivePrefab` exists in the game but its owning type was
+never confirmed, and this makes it moot.)
 
 **3. `SpanNetworkPlanet.Refresh` APPENDS objective markers and never clears the
 container.** Consecutive calls on Farsite: 3 -> 4 -> 5 children. Every Refresh
@@ -1354,7 +1304,7 @@ type but Refresh evidently does not call it for this container.
 **4. `FindObjectsOfType` cannot see most markers.** It skips inactive objects,
 and the mod deactivates the whole `objectiveContainer` of every locked planet -
 so on a fresh slot almost every marker is invisible to it. The first version of
-the donor search reported "no donor with objective=4" on a map that has fourteen
+the donor search reported "no donor with objective=4" on a map that has sixteen
 of them. Walk the planets and use
 `GetComponentsInChildren<SpanNetworkPlanetObjective>(true)`.
 

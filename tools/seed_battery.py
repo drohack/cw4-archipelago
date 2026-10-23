@@ -1,9 +1,9 @@
 """Generate real seeds in bulk and report what the fill actually did.
 
 WHY THIS EXISTS. The apworld suite proves the rules are consistent; it does not
-prove a seed generates. Generation failure is a tail event - the campaign's rate
-was about 1 in 18,000 before place_own_progression absorbed it - so the only
-honest way to talk about it is to run thousands of seeds and count.
+prove a seed generates. Generation failure is a tail event (see
+docs/design/2026-09-14-fill-reliability.md), so the only honest way to talk
+about it is to run thousands of seeds and count.
 
 WHAT IT MEASURES, per configuration:
 
@@ -13,9 +13,8 @@ WHAT IT MEASURES, per configuration:
                   opening.OWN_FILL_ATTEMPTS, so the margin that matters is
                   (cap - deepest observed). A run whose deepest attempt equals
                   the cap has NO margin left and the next unlucky seed fails.
-  roster shape    with SPAN on, how many of the 20 missions came from SPAN, and
-                  how wide the opening was. Both move per seed, and the opening
-                  is the thing most likely to break.
+  roster shape    with SPAN on, how many of the 20 roster missions came from
+                  SPAN.
 
 Run from inside an Archipelago checkout with the world synced in:
 
@@ -50,9 +49,9 @@ GAME = "Creeper World 4"
 CONFIGS = [
     ("span off, default", {}),
     ("span ON,  default", {"span_missions": 1}),
-    # The NARROWEST legal opening. starter_missions bottoms out at 2, and 2 is
-    # where the campaign's own fill failures used to live, so it is the row that
-    # would show a SPAN roster making the opening worse.
+    # The NARROWEST legal opening. starter_missions' floor is 2, which is also
+    # its default, so these rows are the default configuration again on a
+    # different seed stream.
     ("span off, min starters", {"starter_missions": 2}),
     ("span ON,  min starters", {"span_missions": 1, "starter_missions": 2}),
     # Every mission required for the finale, so the finale sits behind the whole
@@ -95,11 +94,11 @@ def main():
     ap.add_argument("--seeds", type=int, default=2000)
     ap.add_argument("--start", type=int, default=1)
     # RAISE THE CAP TO SEE THE TAIL. At the shipped cap the depth histogram is
-    # censored: with a cap of 5 (its value when this was written), a seed that
-    # would have needed 7 attempts is recorded as a failure at 5, and a run with
-    # no failures says only "at most 5", which cannot tell a
-    # comfortable margin from a seed away from disaster. Raising the cap turns
-    # P(fail at cap 5) into the directly observable P(needed more than 5).
+    # censored: with a cap of N, a seed that would have needed N+2 attempts is
+    # recorded as a failure at N, and a run with no failures says only "at
+    # most N", which cannot tell a comfortable margin from a seed away from
+    # disaster. Raising the cap turns P(fail at cap N) into the directly
+    # observable P(needed more than N).
     # See docs/design/2026-09-14-fill-reliability.md.
     ap.add_argument("--cap", type=int, default=0,
                     help="override opening.OWN_FILL_ATTEMPTS (0 keeps the shipped value)")

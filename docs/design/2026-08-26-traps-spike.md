@@ -11,9 +11,10 @@ option, item pool, apply-on-receive, weighting) is a separate decision.
 Verdict up front: **all seven effects work.** Seven traps are in the build -
 spore strike (scatter), targeted spore strike (random building), creeper surge,
 energy drain, emitter burst, unit stun, weapon drain.
-Only re-fog was dropped, recorded as a comment block at the end of
-`TrapEffects.cs` so nobody re-derives it. The decision and the final numbers
-are at the bottom.
+Only re-fog was dropped. It was recorded at the time as a comment block at the
+end of `TrapEffects.cs`; that comment is now a short pointer, and the full
+recipe is under "Not done" below so nobody re-derives it. The decision and the
+final numbers are further down.
 
 Design principle carried in from other AP games (ULTRAKILL's 15s Stamina
 Limiter, DLC Quest's timed spikes): a good trap is temporary and recoverable.
@@ -73,8 +74,9 @@ instead of being trivial late and fatal early.
 ### `UnitManager.enemy` is not a player/enemy discriminator
 
 This is the trap-relevant bug the spike caught. On story3, `enemy` is `true`
-for `Emitter` only - `Pod`, `Ultrac` and `SuperTower`, all hostile, report
-`enemy = false`. A debuff filtered on `!u.enemy` would have **stunned and
+for `Emitter` only - the hostile `Pod` reports `enemy = false`, and so do
+`Ultrac` and `SuperTower`, neutral towers that become the player's once
+connected. A debuff filtered on `!u.enemy` would have **stunned and
 disarmed enemy units, helping the player**, which is the exact opposite of a
 trap.
 
@@ -149,7 +151,7 @@ Numbers tuned against the game's own values, read live with `trap:status`:
 |---|---|---|
 | Spore payload | 20 depth (20,000,000) | **Exactly what CW4's own spores carry** - story7's launchers report `payload = 20000000`. A trap spore hits precisely as hard as a natural one. |
 | Spore count | 2 | story7 fields 2 launchers at `sporeProductionInterval = 3600` (one spore each per 2 min), so 2 at once is already well above natural pressure - and targeted spores actually land. |
-| Spore targeting | two traps: Scatter and PlayerBuilding (default) | Both built on the game's `LOCATION` behaviour with cells we choose. See the targeting section below. |
+| Spore targeting | two traps: Scatter and PlayerBuilding (default) | Scatter uses the game's `RANDOM`; PlayerBuilding uses `LOCATION` with cells we choose. See the targeting section below. |
 | Creeper depth | 2 depth per cell | An emitter pulse is 40-50 depth into one cell every 15 ticks (story3: 40,000,000; story7: 50,000,000). 2 depth over 49 cells is a couple of pulses spread wide - it flows and threatens without drowning a base. |
 | Creeper radius / offset | r=3, 12 cells off the rift lab | Landing ON an undefended base is a near-instant loss, so it lands nearby and the player must react. Falls back to a random cell before the rift lab exists. |
 | Energy drain | 100% of the store | **Proportional, not flat.** A flat amount is invisible late and fatal early: 5 off a store of 100 refilled almost instantly. Verified 100 -> 0 at 100% and 77 -> 38.5 at 50%. Energy regenerates, so it is a setback. |
@@ -186,8 +188,9 @@ earlier reading of this test concluded "STRUCTURE does not target the player",
 which was wrong: distance-to-player is the misleading statistic on a lopsided
 map, and distance-to-any-building is the one that answers the question.
 
-Since a trap should threaten the PLAYER, both shipped variants are built on
-`LOCATION`, choosing the cell ourselves:
+Since a trap should threaten the PLAYER, the targeted variant is built on
+`LOCATION`, choosing the cell ourselves, and the scatter keeps the game's
+`RANDOM`:
 
 - **Spore Strike** (`SporeAim.Scatter`) - game `RANDOM`, arbitrary map points.
   Exactly what CW4's own launchers do, so it is the fair, authentic version and
@@ -200,6 +203,10 @@ Since a trap should threaten the PLAYER, both shipped variants are built on
   bites hardest late when there is something to lose. Spreading across buildings
   rather than always hitting the rift lab keeps it threatening without being
   surgical.
+
+NOTE: the shipped items swap these two labels. "Spore Strike Trap" is
+`SporeAim.PlayerBuilding` and "Spore Scatter Trap" is `SporeAim.Scatter` (see
+"What actually shipped" below).
 
 `SporeAim.RiftLab` aimed every spore at the base. It was never shipped - it is
 surgical enough to feel unfair - and was removed from the mod on 2026-10-20,
@@ -223,7 +230,9 @@ returns mesh-local coordinates: `GetCreeperVertex(50,50)` gives `(18,6,18)`.
 Using it as a world position launched spores from the wrong place and put spawned
 test units at NEGATIVE cells, which quietly invalidated a whole round of
 targeting measurements before the `trap:aim` structure-cell dump exposed it.
-`TrapEffects.CellToWorld` is now the one place that conversion happens.
+`TrapEffects.CellToWorld` is now the one place in the mod that conversion
+happens. (CW4DevTools, a separate plugin that does not reference the mod,
+inlines the same 1:1-plus-height conversion in its `DevCommands` spawn.)
 
 ### The player-unit filter
 
@@ -236,11 +245,14 @@ the lone alias, now in `ExtraPlayerKeys` alongside `ern`.
 **CORRECTION (2026-10-21): not the lone alias.** `pylon`, `miner`, `ernportal`
 and `porter` have no registry name either (`TowerBridge`, `Collector`,
 `ERNInterface`, the Delivery family), and airship, bertha and sweeper are CMODs
-whose data name is a GUID. `ExtraPlayerKeys` in `GameUtil.cs` carries all of them.
+whose data name is a GUID. `ExtraPlayerKeys` in `GameUtil.cs` carries the
+name aliases; the three CMODs are matched separately by `GameUtil.IsPlayerCmod`
+(a non-empty `playerMenuUnitName`), since no name list can match a GUID.
 
 Separately, **`UnitManager.enemy` is not a player/enemy discriminator**: story3
-reports `Pod`, `Ultrac` and `SuperTower` (all hostile) with `enemy = false`, and
-only `Emitter` with `enemy = true`. Filtering a debuff on `!u.enemy` would have
+reports the hostile `Pod`, and the neutral `Ultrac` and `SuperTower` (towers
+that become the player's once connected), with `enemy = false`, and only
+`Emitter` with `enemy = true`. Filtering a debuff on `!u.enemy` would have
 stunned and disarmed enemy units, i.e. helped the player.
 
 Both were only visible because `Status()` prints a `P:` / `-:` type histogram.
@@ -294,8 +306,24 @@ Deliberately out of scope for a spike, and unchanged from the plan:
 - No AP wiring: no trap items, no yaml option, no weighting, no apply-on-receive.
 - No terrain deformation (`LowerTerrain` / `SetTerrain`) - permanent, can
   soft-lock.
-- Re-fog is not in the build; its working implementation is recorded as a
-  comment in `TrapEffects.cs`.
+- Re-fog is not in the build. Its working implementation, in full, so nobody
+  has to re-derive it:
+
+  ```
+  for every cell (x, y) of the map:        // WORLD_CELL_WIDTH x WORLD_CELL_HEIGHT, read per mission
+      if world.GetFogTerrain(x, y) > 0:    // the map's fog DEFINITION
+          world.SetDeFogTerrain(x, y, 0);  // 0 revealed = dark again
+  ```
+
+  Key the scan off `GetFogTerrain`, never `GetIsFogTerrain`: `fogTerrain` is
+  the fog definition, `defogTerrain` is how much has been revealed, and
+  `isFogTerrain` is derived "currently dark" state, so a scan keyed off it
+  finds nothing the moment anything is revealed (see "`isFogTerrain` is derived
+  state, not the fog definition" above). Verified both ways on story15: defogged
+  cells 0 -> 7845 -> 0, screenshots dark -> revealed -> dark (proven:
+  refog-by-setdefogterrain-zero, `docs/proven-requirements.json`). The 224x224
+  scan is one-shot and took 4-5ms. Why it was dropped: "Decision (2026-08-26)
+  and final numbers" above.
 - No `CreateDigitalis`, `CREATEEGG` / `CreateAirSac`, `DAMAGEUNIT` /
   `DESTROYUNIT`, or `CmdSetGameSpeed`. These were candidates from the metadata
   grep; the seven above were enough to answer the question, and the destructive
@@ -309,13 +337,15 @@ Deliberately out of scope for a spike, and unchanged from the plan:
 This report is a spike, kept as written. Two things changed between it and the
 items in the pool, so read the report through these:
 
-**Two traps were renamed.** The spike calls them "emitter burst" and "weapon
-drain"; the items are **Emitter Overdrive** and **Ammo Drain**. The other five
-kept their names: Spore Strike, Spore Scatter, Creeper Surge, Energy Drain,
-(RENAMED 2026-09-07: all seven gained a " Trap" suffix and Creeper Surge became
-Rift Breach Trap - see randomizer-design.md. The spike names are left as written
-here, being what they were called at the time.)
-Unit Stun. All seven are in `TRAP_ITEMS` (`apworld/cw4/items.py`), each with its
+**Four traps were renamed.** The spike calls them "emitter burst", "weapon
+drain", "spore strike (scatter)" and "targeted spore strike"; the items are
+**Emitter Overdrive**, **Ammo Drain**, **Spore Scatter** and **Spore Strike**
+(the item named Spore Strike is the TARGETED one). The other three kept their
+names: Creeper Surge, Energy Drain, Unit Stun. (RENAMED 2026-09-07: all seven
+gained a " Trap" suffix and Creeper Surge became Rift Breach Trap - see
+randomizer-design.md. The spike names are left as written here, being what they
+were called at the time.)
+All seven are in `TRAP_ITEMS` (`apworld/cw4/items.py`), each with its
 own `trap_weight_*` yaml option (six since 2026-10-20, see below), and
 `trap_percentage` defaults to 50.
 
@@ -323,7 +353,7 @@ own `trap_weight_*` yaml option (six since 2026-10-20, see below), and
 and unresolved.** The four missions measured here happened to include three with
 no emitters at all, which overstates it. The 20-mission enemy census in
 [randomizer-design.md](../randomizer-design.md) has emitters at mission start on
-11 of 20 (2, 3, 4, 6, 7, 9, 10, 11, 13, 16, 17), and three more list a "full mix"
+11 of 20 (2, 3, 4, 6, 7, 9, 10, 11, 13, 16, 17), and two more (18, 19) list a "full mix"
 that probably includes them. Enemies can also appear during play, so the true
 figure is better than a start-of-mission count.
 
@@ -350,7 +380,9 @@ Overdrive (one arriving by start_inventory or /send is ignored), the yaml weight
 `trap_weight_emitter_overdrive` is gone, and the effect itself lives only in the
 debug plugin as `trap:emit`. The item NAME still keeps its id. Bringing the trap
 back means moving the effect into `TrapEffects`, restoring the `TrapApplier` case
-and the `TrapRules` constant, and putting it in `POOL_TRAP_ITEMS`.
+and the `TrapRules` constant (and its entry in `TrapRules.All`), restoring the
+`trap_weight_emitter_overdrive` option and its `trap_weights` entry, and putting
+it in `POOL_TRAP_ITEMS`.
 
 **What would reopen it:** the 11-of-20 figure counts emitters at mission START.
 Enemies arrive during play, so real coverage is better and possibly much better.

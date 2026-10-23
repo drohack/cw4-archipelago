@@ -52,7 +52,9 @@ same as the per-attempt failure rate p = 0.0369. That geometric decay is direct
 evidence that the retries are near-independent, which is the assumption the
 whole design rests on and which nothing had previously checked. Because it
 holds, `p**5` is trustworthy rather than hand-waving: **about 1 seed in 14.6
-million**, against 1 in 1,000 with no retry at all.
+million**, against about 1 in 27 (p itself) with a single attempt and no
+retry, and 3 in 3,000 with our own fill switched off entirely (see "The test
+path is not the shipped path").
 
 ## Opening width is the only driver - while the roster is fixed
 
@@ -135,6 +137,13 @@ across five more, 14 of it in the three Pod maps whose loose liftic means their
 totems need no factory. So a mixed roster averages 10.5 - more than the campaign
 - and can still draw almost none of the ten.
 
+NOTE, added 2026-10-22: two Mission Complete changes moved these breadths.
+Sequence's Mission Complete now needs everything its required Collect needs (the
+buried cache's Terp, plus a Nullifier and a Sniper), so a weapon opens one
+Sequence check, not two, and the campaign's breadth is 8. A SPAN map is now won
+by completing any one objective, so a weapon also opens Chanson's Mission
+Complete, and SPAN's sum is 17.
+
 ### Two fixes, and a third thing the fixes taught
 
 1. `MIN_ROSTER_BREADTH`, set to the campaign's own 9 rather than to an invented
@@ -187,6 +196,11 @@ rules. Over the same seeds:
 | our pre_fill ON (what players generate with) | 0 / 16,000 |
 | our pre_fill OFF (what CI was testing) | 3 / 3,000 |
 
+Stated once, for quoting: on 2026-09-14, solo seeds generated with our own
+fill switched off (`OWN_FILL_ATTEMPTS = 0`, as `CW4TestBase` then did for
+`test_fill`) failed with `FillError` 3 times in 3,000 - about 1 in 1,000, the
+rate CI was hitting - and 0 times in 16,000 with it on.
+
 All three off-path failures had the identical shape - a two-location opening
 that did not chain - and all three were recovered on the FIRST attempt when the
 same seed was re-run with our fill on. Nothing was unfillable. See
@@ -202,13 +216,19 @@ world's locations, which is slack a solo seed does not have.
 **Options set after `generate_early` silently do nothing.** The natural shape,
 copied from `tools/audit/realfillrate.py`, is
 `setup_solo_multiworld(World, ("generate_early",))` and then assigning to
-`world.options.<name>.value`. That works for an option read late
-(`logic_difficulty`, `trap_percentage`) and is a silent no-op for one read
-DURING `generate_early` - which `starter_missions` is. A "one starter" variant
+`world.options.<name>.value`. That works for an option read only after
+`generate_early` (`trap_percentage` and `progressive_erns`, both read in
+`items.create_all_items`) and is a silent no-op for one read DURING
+`generate_early` - which `starter_missions` is. A "one starter" variant
 measured plain defaults and would have been reported as a clean harsh case.
 `setup_multiworld` applies its `options` argument before any step runs, so that
-is the only correct seam. `realfillrate.py` is correct today only because all of
-its variants are late-read options.
+is the only correct seam. `logic_difficulty` is read during `generate_early`
+too (`rules.is_casual`, called by `roster.mission_roster`,
+`opening.force_early_mission` and, through `needs_bootstrap`,
+`opening.force_early_weapon`), so `realfillrate.py`'s `notraps`, `alltraps`
+and `noerns` variants are sound but its `casual` variant is not: it sets
+`logic_difficulty` after `generate_early`, and the early-item requests are
+decided as if the seed were standard.
 
 **Every variant must assert its own premise.** The fix for the above is not to
 be more careful, it is to make the run refuse to measure a configuration it has
@@ -233,7 +253,8 @@ OWN_FILL=0 python ../tools/audit/realfillrate.py      # the no-retry path
 The depth measurement is the one this document is about: set
 `opening.OWN_FILL_ATTEMPTS` to 25, generate N seeds, and histogram
 `recorder.of(world).own_fill_attempts` (`apworld/cw4/test/recorder.py`; this is
-what `tools/seed_battery.py --cap 25` does), checking `fulfills_accessibility()` and
-`can_beat_game()` per seed as well - our fill skips the priority pass and
+what `tools/seed_battery.py --cap 25` does). Check `fulfills_accessibility()` and
+`can_beat_game()` per seed as well, which `realfillrate.py` does and
+`seed_battery.py` does not - our fill skips the priority pass and
 `accessibility_corrections` that `distribute_items_restrictive` would otherwise
 run, so "did we strand anything" is a real question rather than a formality.

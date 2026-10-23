@@ -10,11 +10,12 @@ namespace CW4Archipelago.Appliers;
 /// Both levers are on the rift lab, and they are the ONLY real ones CW4 exposes.
 /// GameSpace.energyStore and energyProduction look like the economy and are not:
 /// they are summaries the sim recomputes every tick, so writing them moves the
-/// HUD and delivers nothing. Measured, with the numbers, in
-/// docs/research-findings.md, "Energy: the store is the rift lab's ammo".
+/// HUD and delivers nothing, which is why the GEN readout is left alone.
+/// proven: energy-store-is-riftlab-ammo, energy-production-field-is-a-summary
+/// (docs/proven-requirements.json); see docs/research-findings.md, "Energy:
+/// the store is the rift lab's ammo".
 ///
-///   storage    commandBase.MAX_AMMO   the ceiling construction draws from
-///   generation commandBase.ammo       topped up each frame
+/// The two levers: see EnergyRules (generation topped up each frame).
 ///
 /// Storage captures the mission's own ceiling once, then sets base + bonus every
 /// frame, so nothing accumulates frame over frame and the mission's value is
@@ -22,12 +23,6 @@ namespace CW4Archipelago.Appliers;
 ///
 /// Generation is a grant and is deliberately NOT reverted - a player cannot
 /// un-spend energy, and clawing it back mid-mission would read as a bug.
-///
-/// The GEN readout is left alone on purpose. It is driven by energyProduction,
-/// which the sim recomputes on its own cadence: writing it compounds (a bonus of
-/// 20 displayed as 601) and faking it is exactly what made the old dev-tools
-/// cheat look like it worked while giving no energy at all. The store tells the
-/// truth instead.
 /// </summary>
 public sealed class EnergyGranter
 {

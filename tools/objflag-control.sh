@@ -1,22 +1,12 @@
 #!/usr/bin/env bash
-# What does MissionObjectiveData.required actually MEAN?
+# Control for MissionObjectiveData.required: dumps it on campaign missions whose
+# required slots are known (locations.REQUIRED_OBJECTIVES: story2, story6,
+# story20) beside two SPAN maps. If `required` means "required to win", the
+# known slots read True and the rest False.
 #
-# The SPAN survey read "required=False on 25 of 26 maps" as "these maps have no
-# win condition", which is not a believable reading of a shipped game. The
-# survey had no baseline: it dumped buildings for a Farsite control but never
-# dumped OBJECTIVES for one, so the flag was interpreted against nothing.
-#
-# This is that baseline. The apworld already knows which slots each Farsite
-# mission requires (locations.REQUIRED_OBJECTIVES), from a manual playthrough:
-#
-#     story2  -> [0, 1, 4]     Nullify, Totems, Collect
-#     story6  -> [2]           Reclaim
-#     story19 -> [4, 5]        Collect, Custom      (Founders, the finale)
-#     story20 -> [0, 1, 2, 5]  Nullify, Totems, Reclaim, Custom
-#
-# So if `required` means "required to win", those slots read True and the rest
-# read False. If Farsite ALSO reports required=False everywhere, the flag means
-# something else and the SPAN conclusion is wrong.
+# Result: proven: objective-required-flag-matches-campaign
+# (docs/proven-requirements.json), written up in docs/design/span-survey.md
+# "Almost nothing is a required objective".
 #
 # Usage: tools/objflag-control.sh          (game must be CLOSED)
 set -u

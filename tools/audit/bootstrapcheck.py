@@ -1,14 +1,11 @@
 """Does the casual bootstrap actually ENGAGE? A structural check, not a sample.
 
-The casual FillError rate was about 0.2 to 1 percent, and 0/800 after the fix is
-only ~90 percent confidence on its own - at that rate, zero in 800 comes up
-roughly one time in ten by luck. Proving a sub-percent rate by sampling needs
-thousands of seeds.
-
-Asking whether the MECHANISM turned on is much stronger and costs two seeds:
-bootstrap_threshold should be 3 under casual and 2 otherwise, needs_bootstrap
-should now be true for a casual solo seed at the default two starters, and
-bootstrap_opening should have placed something.
+Proving a sub-percent failure rate by sampling needs thousands of seeds (rates:
+docs/randomizer-audit.md "A zero from an unverified harness is not a
+measurement"). Asking whether the MECHANISM turned on costs two seeds:
+bootstrap_threshold is SAFE_OPENING_MIN + 1 under casual and
+SAFE_OPENING_MIN otherwise, a casual solo seed at the default two starters has
+an opening_width below it, and bootstrap_opening placed something.
 
 Run from inside an Archipelago clone:
 
@@ -42,8 +39,11 @@ def check(ok, label, detail=""):
 
 
 def build(casual):
-    """A solo world with logic_difficulty set BEFORE the gen steps run, so the
-    option is in place for opening_width and needs_bootstrap."""
+    """A solo world with logic_difficulty set AFTER generate_early and before
+    the remaining gen steps. opening_width, bootstrap_threshold and the
+    pre_fill bootstrap see the option; generate_early (the mission roster,
+    force_early_mission and force_early_weapon, and the needs_bootstrap they
+    consult) ran on the default, standard logic."""
     mw = setup_solo_multiworld(CW4World, ("generate_early",))
     w = mw.worlds[1]
     w.options.logic_difficulty.value = 1 if casual else 0
@@ -53,7 +53,7 @@ def build(casual):
 
 
 for casual in (False, True):
-    label = "casual" if casual else "normal"
+    label = "casual" if casual else "standard"
     print(f"{label} logic:", flush=True)
     w = build(casual)
     want = opening.SAFE_OPENING_MIN + (1 if casual else 0)
@@ -65,9 +65,8 @@ for casual in (False, True):
 
     engaged = width < got
     if casual:
-        # This is the whole point of the fix: at the default two starters the
-        # casual opening is too narrow for the fill to survive a dud pick, and
-        # the world now widens it itself.
+        # At the default two starters the casual opening is too narrow for the
+        # fill to survive a dud pick, so the world widens it itself.
         check(engaged, "the bootstrap engages for casual", f"width {width} < {got}")
         placed = recorder.of(w).bootstrapped
         check(bool(placed), "bootstrap_opening placed something",
@@ -76,10 +75,10 @@ for casual in (False, True):
             for loc, item in placed:
                 print(f"          {loc} <- {item}", flush=True)
     else:
-        # Normal logic must be UNCHANGED - the fix is meant to cost nothing
-        # where there was no problem, because bootstrapping trades away the
-        # cross-game placements a narrow opening makes interesting.
-        check(not engaged, "normal logic is untouched", f"width {width} >= {got}")
+        # At the default two starters standard logic must not bootstrap:
+        # bootstrapping trades away the cross-game placements a narrow opening
+        # makes interesting.
+        check(not engaged, "standard logic is untouched", f"width {width} >= {got}")
     print("", flush=True)
 
 print(f"{'ALL CHECKS PASSED' if not fails else str(fails) + ' CHECK(S) FAILED'}", flush=True)

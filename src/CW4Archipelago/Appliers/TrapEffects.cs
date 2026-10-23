@@ -8,22 +8,14 @@ namespace CW4Archipelago.Appliers;
 /// Nothing here may make a mission unwinnable - no terrain deformation, no
 /// destroying the rift lab, no permanent difficulty change.
 ///
-/// Six effects, from the traps spike (docs/design/2026-08-26-traps-spike.md):
-/// spore strike, spore scatter, creeper surge, energy drain, unit stun, weapon
-/// drain. All fire-and-forget, and all depend only on what EVERY mission has
-/// (world grid, energy store, the player's units, the spore system).
+/// One effect per trap in TrapRules.All (Spore Strike, Spore Scatter, Rift
+/// Breach, Energy Drain, Unit Stun, Ammo Drain), from the traps spike
+/// (docs/design/2026-08-26-traps-spike.md). All fire-and-forget, and all depend
+/// only on what EVERY mission has (world grid, energy store, the player's
+/// units, the spore system).
 ///
-/// The spike's seventh, the emitter burst, is not here: it no-ops on any mission
-/// that ships no emitters, so Emitter Overdrive Trap is never generated (see
-/// items.POOL_TRAP_ITEMS) and the mod does not apply it. The effect lives on in
-/// the debug plugin's "trap:emit". Re-fog was dropped outright - see the block
-/// at the end.
-///
-/// THESE RUN IN A PLAYER'S GAME. TrapApplier dispatches every one of them from
-/// received AP items, at trap_percentage. The debug plugin's "trap:" commands
-/// are an additional way in for testing, and everything that exists only for
-/// them - the readbacks, the live tuning parser, the aim experiment - lives in
-/// that plugin, not here.
+/// Emitter Overdrive and re-fog are not shipped: see TrapRules and the spike
+/// doc. TrapApplier fires these from received AP items.
 /// </summary>
 public static class TrapEffects
 {
@@ -34,7 +26,8 @@ public static class TrapEffects
     //  - creeper/spore amounts are fixed-point at 1,000,000 per unit of depth
     //    (World.DIGITALIS_CREEPER_DEPTH is 4,000,000 = depth 4; story3 emitters
     //    carry productionBaseAmt 40,000,000 = the "40" the editor shows).
-    //  - the sim runs at 30 ticks per second.
+    //  - the sim runs at 30 ticks per second. proven:
+    //    riftlab-stun-time-and-tick-rate (docs/proven-requirements.json)
     // ---------------------------------------------------------------------
 
     private const int TicksPerSecond = 30;
@@ -45,17 +38,12 @@ public static class TrapEffects
     private const int SporeCount = 2;
     private const int SporePayload = 20 * Depth;
 
-    /// <summary>Where a spore strike aims. This is OUR mode, not the game's
-    /// enum, because the game's three behaviours do not line up with what a trap
-    /// wants (measured with the debug plugin's trap:aim):
-    ///   game RANDOM    - an arbitrary map point. Used by Scatter.
-    ///   game STRUCTURE - a random building of ANY owner. All 12 test spores
-    ///                    landed exactly on a unit, but on story1 the player
-    ///                    owned 1 of 36 buildings, so it mostly hits scenery and
-    ///                    enemy structures. Not steerable, so not shipped.
-    ///   game LOCATION  - aims exactly where told (distance 0, verified). This
-    ///                    is how PlayerBuilding is implemented: we pick the cell
-    ///                    ourselves.
+    /// <summary>Where a spore strike aims. OUR mode, not the game's enum:
+    /// Scatter uses the game's RANDOM; PlayerBuilding uses LOCATION with a cell
+    /// we pick. The game's STRUCTURE picks a building of any owner and cannot
+    /// be steered. See docs/design/2026-08-26-traps-spike.md "Spore targeting:
+    /// two traps, and why neither uses the game's STRUCTURE mode".
+    /// proven: spore-structure-mode-unsteerable (docs/proven-requirements.json)
     /// </summary>
     private enum SporeAim
     {
@@ -77,8 +65,8 @@ public static class TrapEffects
     /// <summary>Stun window for the player's units, in seconds. 0 means "use
     /// each unit's own STUN_TIME", which is what the game itself applies when
     /// something stuns a unit - the rift lab reports STUN_TIME = 300 ticks = 10s.
-    /// Defaulting to it makes the trap exactly one natural stun rather than a
-    /// number I invented (15s was 1.5x the game's own).</summary>
+    /// Defaulting to it makes the trap exactly one natural stun.
+    /// proven: riftlab-stun-time-and-tick-rate (docs/proven-requirements.json)</summary>
     private const float StunSeconds = 0f;
 
     /// <summary>Fraction of the energy store to take. A flat amount is
@@ -116,12 +104,9 @@ public static class TrapEffects
     private static int ClampX(int x) => Mathf.Clamp(x, 0, World.WORLD_CELL_WIDTH - 1);
     private static int ClampY(int y) => Mathf.Clamp(y, 0, World.WORLD_CELL_HEIGHT - 1);
 
-    /// <summary>Cell -> world. Measured identity: GetCellX(0)=0, GetCellX(50)=50,
-    /// GetCellX(100)=100, and story1's rift lab sits at world (41,7,33) = cell
-    /// (41,33). So x/z pass straight through and only the height needs looking
-    /// up. Do NOT use World.GetCreeperVertex for this - it is mesh-local, not
-    /// world space: GetCreeperVertex(50,50) returns (18,6,18), which put spawned
-    /// units at NEGATIVE cells and launched spores from the wrong place.</summary>
+    /// <summary>Cell -> world: x/z pass straight through and only the height is
+    /// looked up. Not World.GetCreeperVertex, which is mesh-local.
+    /// proven: cell-equals-world-xz (docs/proven-requirements.json)</summary>
     public static Vector3 CellToWorld(int cx, int cy)
     {
         float y = 0f;
@@ -130,7 +115,7 @@ public static class TrapEffects
         return new Vector3(cx, y, cy);
     }
 
-    // --- 1. spore strike --------------------------------------------------
+    // --- spore strike / scatter -------------------------------------------
 
     /// <summary>Trap variant 1 - "Spore Scatter Trap": a scatter at random map
     /// points. Exactly what the game's own launchers do, so it is the fair,
@@ -220,11 +205,10 @@ public static class TrapEffects
             $" payload={payload} ({payload / (float)Depth:0.#} depth) map {w}x{h}");
     }
 
-    // --- 2. creeper surge -------------------------------------------------
+    // --- rift breach (creeper surge) -------------------------------------
 
-    /// <summary>Dumps a shallow patch of creeper a short way off from the rift
-    /// lab. Lands OFF-base on purpose: on top of an undefended start this is an
-    /// instant loss rather than a setback.</summary>
+    /// <summary>Dumps a shallow patch of creeper CreepOffset cells from the rift
+    /// lab.</summary>
     public static void Creep(int radius, int amt)
     {
         var gs = Live("creep");
@@ -235,7 +219,6 @@ public static class TrapEffects
         if (radius <= 0) radius = CreepRadius;
         if (amt <= 0) amt = CreepDepth;
 
-        // Prefer a spot near the base so the player has to react, but not on it.
         int bx, by;
         if (BaseCell(gs, out var cbx, out var cby))
         {
@@ -265,10 +248,11 @@ public static class TrapEffects
             $"at ({bx},{by}); centre {before} -> {after}");
     }
 
-    // --- 3. unit stun -----------------------------------------------------
+    // --- unit stun -------------------------------------------------------
 
-    /// <summary>Stuns the player's units. stunnedCount is a sim-tick countdown
-    /// the game decrements on its own, so this cannot outlive its window even
+    /// <summary>Stuns the player's units in gs.units (flying units, which are
+    /// only in gs.flyingUnits, are not reached). stunnedCount is a sim-tick
+    /// countdown the game decrements on its own, so this cannot outlive its window even
     /// if the mod is unloaded mid-stun. ERNs appear immune (a per-type CAN_STUN
     /// flag), which is fine - they are not weapons.</summary>
     public static void Stun(float seconds)
@@ -286,9 +270,8 @@ public static class TrapEffects
             try
             {
                 if (!IsPlayerUnit(u)) { skipped++; continue; }
-                // CAN_STUN is a per-type flag; it is why ERNs shrugged the stun
-                // off in the spike. Skipping them keeps the log honest instead
-                // of counting units the sim was never going to stun.
+                // CAN_STUN is per type; skip immune units so the log does not
+                // count units the sim was never going to stun.
                 if (!u.CAN_STUN) { immune++; continue; }
                 int ticks = fixedTicks > 0 ? fixedTicks : Math.Max(1, u.STUN_TIME);
                 u.SetStunCount(ticks);
@@ -303,28 +286,14 @@ public static class TrapEffects
         ModCore.Log.LogInfo($"TRAP stun: {n} player unit(s) stunned for {dur}; {immune} cannot be stunned, {skipped} not the player's");
     }
 
-    // --- 4. energy drain --------------------------------------------------
+    // --- energy drain ----------------------------------------------------
 
-    /// <summary>Takes a FRACTION of the energy store. Proportional on purpose:
-    /// a flat amount is invisible late and fatal early (5 off a store of 100
-    /// refilled almost instantly in testing). Energy regenerates, so this is a
-    /// setback, never a loss.
+    /// <summary>Takes this fraction of the energy store (EnergyFraction when 0 or
+    /// less); energy regenerates, so this is a setback, never a loss.
     ///
-    /// WRITES commandBase.ammo, NOT GameSpace.energyStore. This trap wrote the
-    /// latter and was therefore a NO-OP: EnergyGranter's own header says
-    /// energyStore and energyProduction "are summaries the sim recomputes every
-    /// tick, so writing them moves the HUD and delivers nothing". The trap
-    /// moved the number on screen, the sim overwrote it, and nothing was ever
-    /// taken.
-    ///
-    /// It went unnoticed because a drained HUD reading looks exactly like a
-    /// working trap, and energy climbs back on its own - so "it refilled
-    /// quickly" was the expected behaviour anyway.
-    ///
-    /// Its mirror, BoonEffects.EnergyCache, had the right field all along
-    /// (verified moving the store 22.9 -> 47.9), which is what made the
-    /// discrepancy visible: the two halves of one pair were writing different
-    /// fields.</summary>
+    /// Writes commandBase.ammo, the real store, as BoonEffects.EnergyCache
+    /// does; GameSpace.energyStore is a summary the sim recomputes. proven:
+    /// energy-store-is-riftlab-ammo (docs/proven-requirements.json)</summary>
     public static void Energy(float fraction)
     {
         var gs = Live("energy");
@@ -351,7 +320,7 @@ public static class TrapEffects
             $"summary gs.energyStore={gs.energyStore:0.##} is NOT the field written");
     }
 
-    // --- 6. weapon drain --------------------------------------------------
+    // --- ammo drain ------------------------------------------------------
 
     /// <summary>Empties every player weapon. No tuning knob on purpose: "all
     /// weapons go quiet until the packet network refills them" is the whole
@@ -369,16 +338,10 @@ public static class TrapEffects
             try
             {
                 if (!IsPlayerUnit(u)) continue;
-                // NOT THE RIFT LAB, and not a ghost - both fixed to match
-                // BoonEffects.Resupply, which is this trap's exact mirror.
-                //
-                // The two had drifted in opposite directions. The lab's "ammo"
-                // IS the energy store, so this trap was silently emptying the
-                // whole economy to zero on top of the ammo it advertises -
-                // which is a far harsher effect than "Ammo Drain" claims, and
-                // it duplicated the Energy Drain trap by accident. It also
-                // drained units still under construction, which Resupply
-                // skipped.
+                // Skip the rift lab (its ammo is the energy store) and units
+                // still under construction, with the same tests Resupply uses.
+                // Unlike Resupply, this walks gs.units only, so flying units
+                // (the airship, in gs.flyingUnits) are not drained.
                 if (BoonEffects.IsEnergyStore(u)) { stores++; continue; }
                 if (u.isBuilding) { ghosts++; continue; }
                 float a = u.ammo;
@@ -395,21 +358,13 @@ public static class TrapEffects
     }
 
     // ---------------------------------------------------------------------
-    // Proven, deliberately NOT shipped: RE-FOG.
+    // Deliberately NOT shipped: RE-FOG.
     //
     //     for every cell where world.GetFogTerrain(x, y) > 0:
     //         world.SetDeFogTerrain(x, y, 0);
     //
-    // Verified working in both directions on story15 (defogged 0 -> 7845 -> 0,
-    // visually confirmed). Note the three layers, because they are easy to
-    // confuse: `fogTerrain` is the map's fog DEFINITION, `defogTerrain` is how
-    // much has been revealed, and `isFogTerrain` is derived "currently dark"
-    // state - keying a re-fog scan off the last one finds nothing to do the
-    // moment anything is revealed, which cost an hour in the spike.
-    //
-    // Dropped because only fog missions have any fog at all (0 cells across the
-    // first 8 surveyed, 7845 on story15), and on those missions lifting the
-    // darkness IS the objective, so re-fogging reads as progress loss rather
-    // than a setback. Full detail in docs/design/2026-08-26-traps-spike.md.
+    // Works (proven: refog-by-setdefogterrain-zero, docs/proven-requirements.json)
+    // but only fog missions have fog, and there lifting the darkness IS the
+    // objective. See docs/design/2026-08-26-traps-spike.md.
     // ---------------------------------------------------------------------
 }

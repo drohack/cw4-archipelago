@@ -1,20 +1,17 @@
-# Bump the version in the three places it is written, after a release, and open
-# its CHANGELOG section.
+# Bump the version in the three places it is written, and open its CHANGELOG
+# section.
 #
 #   .\tools\bump-version.ps1                 # next patch: 0.1.3 -> 0.1.4
 #   .\tools\bump-version.ps1 -To 0.2.0       # an explicit version
 #   .\tools\bump-version.ps1 -Commit         # also commit it
 #   .\tools\bump-version.ps1 -Commit -Push   # ...and push
 #
-# WHY THIS EXISTS. A version has to identify exactly one code state, and twice
-# it did not: v0.1.1 shipped and main kept calling itself 0.1.1 for twelve
-# commits including an item rename, then v0.1.2 shipped and main sat four
-# commits past it. Both times a player could hold a mod and an apworld that
-# agreed on a version number and disagreed about what the items were called.
-#
-# CI now fails any push where main sits past a shipped tag at that tag's
-# version (the `version` job), so the bump is no longer optional - it is the
-# first thing to do after publishing a release. This script is that step.
+# A version must identify exactly one code state, and CI's `version` job fails
+# any push where main sits past a shipped tag at that tag's version.
+# .github/workflows/post-release-bump.yml does the bump automatically when a
+# release is published - do not also run this after a release, or the version
+# moves twice. This script is the manual path: an explicit -To, or a bump the
+# workflow could not make.
 [CmdletBinding()]
 param(
     [string]$To = "",
@@ -61,24 +58,19 @@ if ($next -eq $current) { throw "already at $next" }
 
 # Refuse to bump ONTO a version that has shipped.
 #
-# Ask the REMOTE and insist on an answer. The local-tag fallback that used to sit
-# here was unsafe for the same reason it is unsafe in package-release.ps1: this
-# clone's `git tag --list` was missing v0.1.10 on 2026-09-17 while origin had it,
-# so the guard would have waved through a bump onto a shipped version. And a
-# failed ls-remote returns empty, which is indistinguishable from "no such tag" -
-# $ErrorActionPreference does not cover native exit codes.
+# Ask origin and insist on an answer: a clone's local tags can be missing a
+# shipped tag, and a failed ls-remote prints nothing, which reads as "no such
+# tag" ($ErrorActionPreference does not cover native exit codes).
 $tagged = & git ls-remote --tags origin "refs/tags/v$next" 2>$null
 if ($LASTEXITCODE -ne 0) {
-    throw ("cannot reach origin to check whether v$next has shipped. Connect, " +
-           "or run 'git fetch --tags' first - local tags alone are not enough.")
+    throw ("cannot reach origin to check whether v$next has shipped. Connect " +
+           "and re-run - a clone's local tags can be missing a shipped one, so they " +
+           "are no substitute.")
 }
 if ($tagged) { throw "v$next is already tagged - pick another version" }
 
-# Write UTF-8 WITHOUT a BOM. Set-Content -Encoding utf8 on Windows PowerShell
-# 5.1 writes one, and the first version of this script did: it put a U+FEFF at
-# the head of archipelago.json, which breaks json.load and would have shipped an
-# apworld the generator cannot read. Caught by reading the diff, where it showed
-# up as a changed first line.
+# Write UTF-8 WITHOUT a BOM: Windows PowerShell 5.1's Set-Content -Encoding utf8
+# adds one, and a BOM at the head of archipelago.json breaks json.load.
 $utf8NoBom = New-Object System.Text.UTF8Encoding $false
 function Write-NoBom([string]$path, [string]$text) {
     [System.IO.File]::WriteAllText($path, $text, $utf8NoBom)
@@ -106,7 +98,7 @@ if ($changelog -notmatch "(?m)^##\s+v$([regex]::Escape($next))\b") {
 
 if ($Commit) {
     & git -C $repo add $csprojPath $pluginPath $worldPath $changelogPath
-    & git -C $repo commit -m "Bump to $next after releasing v$current"
+    & git -C $repo commit -m "Bump to $next from $current"
     if ($LASTEXITCODE -ne 0) { throw "commit failed" }
     Write-Output "committed"
     if ($Push) {

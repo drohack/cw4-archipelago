@@ -81,9 +81,9 @@ public class SpanMissionTests
     [Fact]
     public void SpanMapsNeverDrawAHoldObjective()
     {
-        // There is no location for Hold on either side of the wire. Four SPAN
-        // maps do have one; they are recorded in tools/span_notes.py and given
-        // no objective here, so the icon and the checks stay in agreement.
+        // There is no location for Hold on either side of the wire. SPAN maps
+        // that have one are recorded in tools/span_notes.py and given no
+        // objective here, so the icon and the checks stay in agreement.
         foreach (var entry in SpanMissionTable.Objectives)
             Assert.DoesNotContain(3, entry.Value);
     }

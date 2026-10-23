@@ -42,11 +42,12 @@ class TestDefaults(bases.CW4TestBase):
             self.assertNotIn("+200", item.name)
 
     def test_the_ern_copy_count_travels_too(self) -> None:
-        # The plugin derives the per-copy step as maximum/count, so without this
-        # key it cannot know the step. Its absence does NOT fail loudly - the C#
-        # falls back to 4, which is right for old seeds and wrong for new ones,
-        # so a dropped key would quietly cap a 2-copy seed at 150 percent
-        # instead of 200. Nothing else would notice; this is what notices.
+        # The plugin splits the rise above 100 percent into this many steps, so
+        # without this key it cannot know the step. Its absence does NOT fail
+        # loudly - the C# falls back to 4, which is right for old seeds and
+        # wrong for new ones, so a dropped key would quietly cap a 2-copy seed
+        # at 150 percent instead of 200. Nothing else would notice; this is
+        # what notices.
         data = self.world.fill_slot_data()
         self.assertIn("ern_upgrade_copies", data)
         self.assertEqual(data["ern_upgrade_copies"],
@@ -67,9 +68,7 @@ class TestAllWeightsZero(bases.CW4TestBase):
     """Every trap weight at zero while traps are still asked for.
 
     The draw has nothing to pick, so trap_sequence hands the slots to the boons
-    instead. (This class zeroed the three filler weights until those options
-    were removed on 2026-10-20; the trap weights are the zero-weight case that
-    still exists.)
+    instead.
     """
     options = {
         "trap_weight_spore_strike": 0,
@@ -120,9 +119,8 @@ class TestEarlyWeaponRandom(bases.CW4TestBase):
     options = {"early_weapon": "random"}
 
     def test_exactly_one_weapon_is_forced_early(self) -> None:
-        # "random" is Archipelago's own, for any Choice - the world defines only
-        # mortar and cannon. Defining an option_random is actually forbidden
-        # (Options.py asserts on it), which is why the default is the string.
+        # "random" is Archipelago's own; why the default is the string is on
+        # options.EarlyWeapon.
         early = self.multiworld.local_early_items[self.player]
         forced = [w for w in ("Cannon", "Mortar") if w in early]
         self.assertEqual(1, len(forced), f"expected one early weapon, got {forced}")
@@ -143,17 +141,13 @@ class TestEarlyWeaponDefaultIsRandom(bases.CW4TestBase):
 
 
 class TestEarlyWeaponWithOneStarter(bases.CW4TestBase):
-    """Named for one starter, which was a one-location opening the bootstrap
-    owned. It now runs casual at two starters, the bootstrap's live path.
+    """A two-starter casual seed: a solo opening narrower than its threshold
+    (width 2 < 3), so bootstrap_opening places items instead of early requests.
 
     Archipelago's default battery is off here because `test_fill` generates, and
     what this class is for - that the opening gets widened before the general fill
     sees it - is asserted directly and needs no fill.
     """
-    # starter_missions 1 is no longer selectable - the floor became 2 on
-    # 2026-09-03 because one starter could not be made to generate reliably.
-    # The bootstrap still has exactly one live path: casual logic, whose
-    # threshold (3) is above the two-starter opening width (2).
     options = {"early_weapon": "mortar", "logic_difficulty": "casual"}
     run_default_tests = False
 
@@ -163,13 +157,8 @@ class TestEarlyWeaponWithOneStarter(bases.CW4TestBase):
         self.assertLess(opening_width(self.world),
                         bootstrap_threshold(self.world))
 
-    # LOCAL early items throughout: the Archipelago FAQ's remedy for a
-    # restrictive start is local_early_items, which is satisfied from this
-    # player's OWN early locations rather than possibly another player's world
-    # (Fill.py's early_local_prog_items / early_local_rest_items split).
-    # Identical for a solo seed, correct for a multiworld.
+    # local_early_items, not early_items: see opening.force_early_mission.
     def test_no_early_items_are_requested_at_this_width(self) -> None:
-        # Two requests into one slot is what broke 12 percent of these seeds.
         # At this width, on a solo seed, the bootstrap places instead, so nothing
         # is requested. With another game present the bootstrap does not run and
         # the requests are made - see TestEarlyItemsInAMixedMultiworld.
@@ -190,8 +179,9 @@ class TestEarlyWeaponWithOneStarter(bases.CW4TestBase):
 
     def test_every_bootstrapped_item_opened_something(self) -> None:
         # The whole point: never spend a scarce slot on an item that unlocks
-        # nothing. A lone Factory was half of the Greenar pair (since merged)
-        # and was the item that stranded seed 20100.
+        # nothing (opening.bootstrap_opening; worked example in
+        # docs/randomizer-design.md "The narrow opening, and the bootstrap that
+        # fixes it (2026-09-01)").
         from BaseClasses import CollectionState
         state = CollectionState(self.multiworld)
         before = len([l for l in self.multiworld.get_locations(self.player)
@@ -216,16 +206,15 @@ class TestEarlyWeaponWithOneStarter(bases.CW4TestBase):
 class TestBootstrapStandsDownForOtherGames(bases.CW4TestBase):
     """A mixed multiworld does not need the bootstrap, and pays for it if it runs.
 
-    The funnel is only a single point of failure when this world is the only place
-    its own progression can live. With another game present the fill can park CW4
-    unlocks in that world and fill CW4's opening with that game's items - measured
-    at 0 generation failures in 40 seeds without the bootstrap, against 7 of the
-    opening checks holding a foreign item. Running it anyway drove that to 0.
+    With another game present the fill can park CW4 unlocks in that world, so a
+    narrow opening is no longer a single point of failure (CW4World.needs_bootstrap;
+    docs/randomizer-design.md "The narrow opening, and the bootstrap that fixes
+    it (2026-09-01)"; re-measure with tools/audit/earlysweep.py --shape
+    cw4+1-narrow).
 
-    This test fakes the condition rather than building a real multiworld, which
-    keeps it fast; the real two-game case is covered by measurement.
+    This test fakes the other game rather than building a real multiworld,
+    which keeps it fast.
     """
-    # Casual rather than starter_missions 1, which is no longer selectable.
     options = {"logic_difficulty": "casual"}
     run_default_tests = False
 
@@ -263,7 +252,7 @@ class TestOpeningWidthAtTwoStarters(bases.CW4TestBase):
 class TestBuildLimitsNeverGenerate(bases.CW4TestBase):
     """Build limits are out of the pool, and this is the test that keeps them out.
 
-    The mod no longer applies one, so a build limit in the pool would be a check
+    The mod does not apply one, so a build limit in the pool would be a check
     that pays out nothing. If they ever return to the pool by accident rather
     than by decision, this fails.
     """
@@ -293,16 +282,11 @@ class TestTraps(bases.CW4TestBase):
         pool = [i.name for i in self.multiworld.itempool]
         traps = [n for n in pool if n in TRAP_ITEMS]
         self.assertTrue(traps, "traps should appear at the default 50 percent")
-        # The ERN port upgrades take a fixed block (12 names x
-        # ern_upgrade_copies, 2 at the default). Only what is left after BOTH
-        # splits half traps, half useful - the ERN block is generated before the
-        # trap split, so counting it as a leftover once understated the
-        # denominator (at 4 copies it expected 95 traps where 71 was correct).
-        # Real items are 45 at the defaults (46 below, from before the refinery
-        # was retired; the delta absorbs it), and three FIXED blocks come off
-        # the top before the trap split: the ERN upgrades, and the two energy
-        # upgrades now that their counts are capped. Only what remains after all
-        # of those splits half traps, half padding.
+        # Three FIXED blocks come off before the trap split - the ERN upgrades
+        # (12 names x ern_upgrade_copies) and the two energy upgrades - and only
+        # what remains splits half traps, half boons (items.create_all_items).
+        # Real items are 45 at the defaults; the code below subtracts 46 and the
+        # delta absorbs the difference.
         from ..items import (ERN_UPGRADE_ITEMS, ENERGY_STORAGE_ITEM,
                              BASE_GENERATION_ITEM)
         erns = len([n for n in pool if n in ERN_UPGRADE_ITEMS])
@@ -340,10 +324,8 @@ class TestAllTraps(bases.CW4TestBase):
     options = {"trap_percentage": 100}
 
     def test_every_leftover_can_be_a_trap(self) -> None:
-        # "Every leftover" no longer means the whole pool. The energy upgrades
-        # are a FIXED block sized by their own options, so trap_percentage
-        # cannot displace them - it only governs the slots left after the fixed
-        # blocks. Set their copies to 0 if you want them gone.
+        # trap_percentage governs only the slots left after the fixed blocks, so
+        # the energy upgrades keep their own copy count.
         from ..items import TRAP_ITEMS, ENERGY_STORAGE_ITEM
         pool = [i.name for i in self.multiworld.itempool]
         self.assertTrue([n for n in pool if n in TRAP_ITEMS])
@@ -411,20 +393,11 @@ class TestCasualLogic(bases.CW4TestBase):
         # makes Archipelago place one EARLIER in the spheres, rather than a seed
         # legally leaving it in the finale.
         #
-        # BUILT FROM AN EXPLICIT STATE, not from collect_all_but.
-        #
-        # collect_all_but collects the ITEM POOL, but bootstrap_opening has
-        # already placed some items ON locations and removed them from the pool -
-        # and collecting sweeps reachable locations, so if the bootstrap happened
-        # to place a Sniper the state acquired anti-air and this assertion
-        # failed. That made the test seed-dependent: 1 run in 60 before the logic
-        # was tightened on 2026-09-03, and 6 in 60 after, because stricter rules
-        # give the bootstrap more productive items to choose from.
-        #
-        # Collecting the pool AND the bootstrap's placements, minus anti-air,
-        # with sweeping off, gives "everything this seed contains except anti-air"
-        # - which is the state the assertion is actually about, and is the same
-        # on every seed.
+        # BUILT FROM AN EXPLICIT STATE, not from collect_all_but: collecting
+        # sweeps reachable locations, so a Sniper the bootstrap placed on one
+        # would be picked up and the result would depend on the seed. The pool
+        # plus the bootstrap's placements, minus anti-air, with sweeping off, is
+        # "everything this seed contains except anti-air" on every seed.
         from BaseClasses import CollectionState
         anti_air = {"Sniper", "Missile Launcher"}
         state = CollectionState(self.multiworld)
@@ -456,14 +429,9 @@ class TestCasualLogic(bases.CW4TestBase):
 
 
 class TestEasyLogic(bases.CW4TestBase):
-    """Easy: casual's either-or from the first spores, then BOTH anti-air units
-    and BOTH weapons from The Experiment.
-
-    droha, 2026-10-06, asked first for all four from mission 6, then: "level 6
-    is a bit early for the 2nd weapon ... wherever i said in level order where
-    it starts to get harder". That is mission 13 - see rules.EASY_FULL_FROM.
-    Same reach as casual otherwise: by story number, every check but the free
-    caches.
+    """Easy: casual's either-or anti-air from the first spores, then BOTH
+    anti-air units and BOTH weapons from The Experiment (rules.EASY_FULL_FROM,
+    where the rationale is). Before it, easy asks what casual asks.
     """
     options = {"logic_difficulty": "easy"}
 
@@ -492,8 +460,8 @@ class TestEasyLogic(bases.CW4TestBase):
                                  f"Founders - Cache 1 was reachable without {missing}")
 
     def test_before_it_one_anti_air_unit_is_enough(self) -> None:
-        # The point of the change: mission 6 asks what casual asks, so either
-        # anti-air unit opens it and neither second weapon is needed...
+        # Mission 6 asks what casual asks, so either anti-air unit opens it and
+        # neither second weapon is needed...
         loc = "We Were Never Alone - Nullify 1"
         for missing in ("Sniper", "Missile Launcher", "Mortar", "Cannon"):
             with self.subTest(missing=missing):
@@ -543,7 +511,7 @@ class TestStandardLogic(bases.CW4TestBase):
         self.assertTrue(self.can_reach_location("We Were Never Alone - Nullify 1"))
 
     def test_the_compound_still_needs_its_sniper(self) -> None:
-        # The one hard sniper requirement is independent of the tier.
+        # The Compound's hard sniper requirement is independent of the tier.
         self.collect_all_but("Sniper")
         self.assertFalse(self.can_reach_location("The Compound - Cache 1"))
 
@@ -551,8 +519,9 @@ class TestStandardLogic(bases.CW4TestBase):
 class TestFinaleGate(bases.CW4TestBase):
     # Completion events cannot be withheld - the generator grants them the
     # moment a mission's completion is reachable - so the gate is tested by
-    # holding exactly what the FINALE needs and nothing else. Without the gate
-    # that would be enough to win; with it, twelve missions must be completable.
+    # holding the finale's own unlock and enough to finish it, and no other
+    # mission's unlock. Without the gate that would be enough to win; with it,
+    # twelve missions must be completable and only the starters are open.
     FINALE_ONLY = [
         "Mission Unlock: Founders", "Cannon", "Terp", "Chronat", "Platform",
         "Nullifier", "Greenar Refinery", "Factory",
@@ -609,12 +578,8 @@ class TestFullFinaleGate(bases.CW4TestBase):
 
 
 class TestEmitterOverdriveIsNotGenerated(bases.CW4TestBase):
-    """Emitter Overdrive is out of the pool, and the id map still holds it.
-
-    The traps spike admits an effect only if it fires on essentially every
-    mission or carries a fallback. Emitter Overdrive does neither - it no-ops
-    where a mission has no emitters, which is roughly a quarter to a third of
-    the campaign - so it is not generated (designer, 2026-08-31).
+    """Emitter Overdrive is out of the pool, and the id map still holds it. Why
+    it is not generated is on items.POOL_TRAP_ITEMS.
 
     Both halves are asserted on purpose. Dropping the NAME rather than just the
     pool entry would renumber every item id after it, which is the one thing
@@ -632,8 +597,8 @@ class TestEmitterOverdriveIsNotGenerated(bases.CW4TestBase):
         self.assertNotIn("Emitter Overdrive Trap", POOL_TRAP_ITEMS)
 
     def test_the_other_six_are_still_generated(self) -> None:
-        # A weight-filter bug could silently empty the trap pool; this is the
-        # canary for that.
+        # Six trap kinds stay poolable; pinned so that dropping another from
+        # POOL_TRAP_ITEMS is a deliberate edit.
         from ..items import POOL_TRAP_ITEMS
         self.assertEqual(6, len(POOL_TRAP_ITEMS))
 
@@ -656,11 +621,9 @@ class TestArchipelagoConventions(bases.CW4TestBase):
                 self.assertIn(name, ITEM_NAME_TO_ID, f"group '{group}' names a missing item")
 
     def test_every_item_group_member_can_actually_be_generated(self) -> None:
-        # Stronger than "is a real item", and it is the check that was missing:
-        # "Build Limits" was a group of three items that all existed and none of
-        # which were ever placed. A player writing `non_local_items: [Build Limits]`
-        # got no error and no effect - the same silent failure the docstring above
-        # warns about, arrived at from the other direction.
+        # Stronger than "is a real item": a group of items that exist but are
+        # never generated is the same silent no-op the docstring above warns
+        # about, from the other direction.
         from ..groups import ITEM_NAME_GROUPS
         from ..items import (BASE_GENERATION_ITEM, BONUS_UNIT_ITEMS, ENERGY_STORAGE_ITEM,
                              MISSION_UNLOCK_ITEMS, POOL_TRAP_ITEMS, PROGRESSIVE_ERN,
@@ -687,12 +650,8 @@ class TestArchipelagoConventions(bases.CW4TestBase):
 
     def test_mission_groups_cover_every_location(self) -> None:
         # The per-mission groups should PARTITION the whole location set, so
-        # `exclude_locations: [<mission>]` cannot miss a check.
-        #
-        # Covers all 46 missions, not the original 20. When SPAN locations were
-        # appended this test failed immediately, which is exactly what it is
-        # for: the groups are a yaml-facing promise, and 309 SPAN checks with no
-        # group would have been an exclusion that silently did nothing.
+        # `exclude_locations: [<mission>]` cannot miss a check. All 46 missions,
+        # SPAN included.
         from ..groups import LOCATION_NAME_GROUPS
         from ..items import ALL_MISSION_TITLES
         from ..locations import LOCATION_NAME_TO_ID
@@ -709,9 +668,6 @@ class TestArchipelagoConventions(bases.CW4TestBase):
                 self.assertIn(key, fields, f"preset '{preset}' sets unknown option '{key}'")
 
     def test_option_groups_cover_every_game_option(self) -> None:
-        # A grouped option shows under its heading; an ungrouped one is filed
-        # under a generic bucket, which is how an option quietly becomes hard to
-        # find on the webhost.
         import inspect
         from Options import Option
         from .. import options as opt
@@ -719,9 +675,8 @@ class TestArchipelagoConventions(bases.CW4TestBase):
         # Every Option subclass DEFINED in our options module - which is exactly
         # the set of game-specific options, and needs no guessing about which of
         # Archipelago's common options are inherited.
-        # Less the HIDDEN ones (Visibility.none): an option with no effect is
-        # kept only so an old yaml naming it is not an error, and Archipelago
-        # shows it nowhere, so there is no heading for it to be lost under.
+        # Less any HIDDEN one (Visibility.none), which Archipelago shows
+        # nowhere, so there is no heading for it to be lost under.
         from Options import Visibility
         ours = {
             name for name, obj in vars(opt).items()
@@ -764,15 +719,13 @@ class TestErnUpgradeItems(bases.CW4TestBase):
 
     def test_the_option_decides_the_count_and_the_default_is_two(self) -> None:
         # FIXED counts, not a weighted draw. A draw with replacement could
-        # produce nine copies of one name - five of them inert, because a fifth
-        # copy does nothing - and none of another.
+        # produce more copies of one name than ern_upgrade_copies - the extras
+        # inert, because a copy past ern_upgrade_copies does nothing - and none
+        # of another.
         #
-        # This used to assert ERN_UPGRADE_MAX_COPIES, conflating two different
-        # numbers: the useful CEILING (4, still enforced by the next test) and
-        # the DEFAULT, which dropped to 2 on 2026-09-14 because 45 percent of
-        # ERN upgrades were arriving before the ERN Portal that makes them work.
-        # Pinning the default explicitly means changing it stays a deliberate
-        # edit here rather than something a pool count quietly absorbs.
+        # The DEFAULT (2) and the useful CEILING (ERN_UPGRADE_MAX_COPIES, the
+        # next test) are different numbers; why the default is 2 is on
+        # options.ErnUpgradeCopies. Pinned so changing it is a deliberate edit.
         from ..items import ERN_UPGRADE_ITEMS
         expected = self.world.options.ern_upgrade_copies.value
         self.assertEqual(2, expected, "the default copy count is 2")
@@ -790,10 +743,8 @@ class TestErnUpgradeItems(bases.CW4TestBase):
     def test_ids_are_pinned_so_nothing_renumbers(self) -> None:
         # Ids are positional and the client's map must match the server's, so a
         # name may only ever be APPENDED. Pinning the actual values is a
-        # stronger guard than "the ERN ids are the highest", which was the first
-        # version of this test and broke as soon as a boon item was appended
-        # after them - the ids had not moved at all, only the assertion was
-        # asking the wrong question.
+        # stronger guard than "the ERN ids are the highest", which appending any
+        # later item would break without moving an id.
         from ..items import ITEM_NAME_TO_ID, ERN_UPGRADE_ITEMS, BASE_ID
         self.assertEqual(ITEM_NAME_TO_ID["Mission Unlock: Farsite"], BASE_ID)
         self.assertEqual(ITEM_NAME_TO_ID[ERN_UPGRADE_ITEMS[0]], BASE_ID + 57)
@@ -869,7 +820,7 @@ class TestErnMagnitudeDefaults(bases.CW4TestBase):
 
 class TestBoonPadding(bases.CW4TestBase):
     def test_the_pool_is_padded_with_a_one_shot_item(self) -> None:
-        # Every cumulative filler kind is capped now, so the leftover slots need
+        # Every cumulative filler kind is capped, so the leftover slots need
         # an item with no ceiling. A one-shot effect qualifies: the sixty-third
         # copy refills weapons exactly as well as the first.
         from ..items import BOON_ITEMS
@@ -877,8 +828,10 @@ class TestBoonPadding(bases.CW4TestBase):
         self.assertGreater(pool.count(BOON_ITEMS[0]), 0)
 
     def test_padding_does_not_override_an_explicit_option(self) -> None:
-        # Progressive ERN was the first padder and was wrong for exactly this
-        # reason: a player asking for zero ERNs still received sixty-six.
+        # Asserts only that the padded pool fills every location exactly; it
+        # sets no option. (That an explicit progressive_erns: 0 is honoured is
+        # TestNoErns; why the padder must not be an option-controlled item is on
+        # items.PAD_ITEMS.)
         locations = [l for l in self.multiworld.get_locations(self.player)
                      if l.address is not None]
         self.assertEqual(len(self.multiworld.itempool), len(locations))
@@ -906,19 +859,9 @@ class TestBoonPadding(bases.CW4TestBase):
                              f"padding is lopsided: {counts}")
 
 class TestCasualBootstrap(bases.CW4TestBase):
-    """Casual logic gets a wider opening, because its fill was failing.
-
-    CI hit a FillError in TestCasualLogic.test_fill, which draws a fresh random
-    seed every run - so the passing commit before it proved nothing. Sampling
-    the exact configuration on Archipelago 0.6.7, with a positive control
-    because an unverified zero is worthless, put the rate at roughly 0.2 to 1
-    percent of casual seeds, present both before and after the filler work.
-
-    Casual is the HARSHER setting despite the name: rules._casual_defense adds a
-    defensive requirement from CASUAL_DEFENSE_FROM onward, so more items are
-    needed before the same locations open. At the default two starters the
-    opening is two wide - which clears SAFE_OPENING_MIN (2) while sitting far
-    below the SAFE_OPENING (4 then, 6 now) that opening.py treats as slack.
+    """Casual (and easy) logic get a bootstrap threshold one wider than
+    standard, so the bootstrap widens their two-wide opening. The reasoning is
+    on opening.bootstrap_threshold; re-measure with tools/audit/casualrate.py.
     """
     options = {"logic_difficulty": "casual"}
 
@@ -928,9 +871,8 @@ class TestCasualBootstrap(bases.CW4TestBase):
                          opening.SAFE_OPENING_MIN + 1)
 
     def test_the_bootstrap_engages(self) -> None:
-        # The point of the fix. If this stops being true the sub-percent
-        # FillError comes back, and it will come back as a rare CI flake that
-        # looks like bad luck rather than a regression.
+        # If this stops being true the rare casual FillError comes back, as a
+        # CI flake that looks like bad luck rather than a regression.
         from .. import items, opening
         width = opening.opening_width(self.world)
         self.assertLess(width, opening.bootstrap_threshold(self.world),
@@ -940,11 +882,11 @@ class TestCasualBootstrap(bases.CW4TestBase):
 
 
 class TestNormalLogicBootstrapUnchanged(bases.CW4TestBase):
-    """The casual fix must cost nothing where there was no problem.
+    """The casual and easy threshold must cost standard logic nothing.
 
     Bootstrapping trades away the cross-game placements that make a narrow
     opening interesting (see World.needs_bootstrap), so it is deliberately +1
-    for casual only.
+    for casual and easy only.
     """
     def test_normal_logic_does_not_bootstrap(self) -> None:
         from .. import items, opening
@@ -957,26 +899,9 @@ class TestNormalLogicBootstrapUnchanged(bases.CW4TestBase):
 class TestOwnProgressionFill(bases.CW4TestBase):
     """World.pre_fill places this world's progression itself, and retries.
 
-    WHY IT EXISTS. Archipelago's main fill is greedy with hard-capped
-    backtracking - each item may be swapped at most twice - so it can give up on
-    a SOLVABLE arrangement. It did so on about 1 seed in 18,000, always the same
-    way: the opening failed to chain and it stopped with the world still empty.
-    A world cannot catch or retry the main fill, but it can place its own items
-    and retry, which is what oot and pokemon_emerald do for the same reason.
-
-    Measured over 20,000 default seeds (2026-09-14, superseding an 8,000-seed
-    run made before Not My Mars was tightened): the first attempt failed on 738
-    of them and a reshuffled retry recovered EVERY time - 708 needed 2 attempts,
-    29 needed 3, 1 needed 4, and none reached 5. Zero seeds failed, zero had
-    unreachable locations, zero were unbeatable.
-
-    The cap (5 then, 8 since the SPAN sweep of 2026-09-16) is justified by the
-    SHAPE of that tail rather than by the zero: each level is about 3.7 percent
-    of the one above it, matching the per-attempt failure rate, so attempts are
-    near-independent and 5 alone buys roughly 1 seed in 14.6 million. See the
-    OWN_FILL_ATTEMPTS comment in opening.py for the full
-    distribution and
-    docs/design/2026-09-14-fill-reliability.md for the method.
+    Why, and how the retry cap is set: opening.place_own_progression,
+    opening.OWN_FILL_ATTEMPTS and docs/design/2026-09-14-fill-reliability.md
+    (re-measure with tools/seed_battery.py).
     """
     own_fill = True
 
@@ -1028,20 +953,11 @@ class TestOwnFillCanBeSwitchedOff(bases.CW4TestBase):
 class TestFillRunsTheShippedPath(bases.CW4TestBase):
     """The inherited test_fill must generate the way a real seed generates.
 
-    THE BUG THIS PINS. CW4TestBase turns World.pre_fill's own progression fill
-    off so access assertions keep working, and for a long time that applied to
-    the inherited test_fill too. It should not have: test_fill is about whether
-    the world GENERATES, and generating without our fill is a configuration no
-    player ever gets. CI duly failed on it -
-
-        TestAllWeightsZero.test_fill  seed=43880291297955385029
-        FillError: No more spots to place 25 items.
-
-    - and measuring the two paths over the same seeds separated them cleanly:
-    0 failures in 16,000 seeds with our fill on, 3 in 3,000 with it off. All
-    three off-path failures were recovered on the FIRST attempt when re-run with
-    our fill on, so nothing was unfillable; Archipelago's capped backtracking
-    just could not find an arrangement that existed.
+    CW4TestBase turns the own progression fill off for access assertions, but
+    test_fill is about whether the world GENERATES, and generating without our
+    fill is a configuration no player gets (CW4TestBase.FILL_TESTS;
+    docs/design/2026-09-14-fill-reliability.md "The test path is not the
+    shipped path"; re-measure with tools/audit/realfillrate.py).
 
     `own_fill` is left at its default here on purpose. The class is an ORDINARY
     one, so if the name-keyed exception in CW4TestBase.setUp is ever removed,
@@ -1082,13 +998,11 @@ def _requested(multiworld, player) -> list:
 class TestOwnFillHonoursEarlyItems(bases.CW4TestBase):
     """The early weapon and the early unlock LAND early when our own fill runs.
 
-    THE BUG THIS PINS (2026-10-06). On a seed where every player is CW4,
-    place_own_progression places all of our progression in pre_fill, before
-    Archipelago's distribute_early_items looks for the requested items - so from
-    v0.1.3 on the requests were dropped without a warning. Measured
-    over 2,000 solo seeds: the weapon reached sphere 0 on 27 percent of them,
-    the unlock on 11. Every test above checked that the request was RECORDED,
-    and passed throughout, because none looked at where the item LANDED.
+    On a seed where every player is CW4, place_own_progression places all of
+    our progression in pre_fill, before Archipelago's distribute_early_items
+    looks for the requested items, so it must honour the requests itself. This
+    checks where the items LAND, not just that the request was RECORDED
+    (re-measure over many seeds with tools/audit/earlysweep.py).
 
     Two starters on standard logic is a two-location opening, so the weapon and
     the unlock between them fill it exactly.
@@ -1144,10 +1058,9 @@ class TestOwnFillHonoursEarlyItems(bases.CW4TestBase):
 class TestEarlyItemsOverManySeeds(unittest.TestCase):
     """The same promise over thirty fixed seeds rather than one random one.
 
-    The old code honoured the weapon on 27 percent of seeds, so it would pass a
-    single-seed test now and then; its chance of passing every one of these is
-    far below one in a billion. A plain TestCase, not CW4TestBase, so our own
-    fill runs exactly as it ships.
+    A fill that honoured the requests only some of the time could pass a
+    single-seed test by luck; it cannot pass all thirty. A plain TestCase, not
+    CW4TestBase, so our own fill runs exactly as it ships.
     """
 
     CONFIGS = ({}, {"span_missions": 1}, {"starter_missions": 3})
@@ -1235,11 +1148,12 @@ class TestEarlyPlacementIsUndoneOnRetry(unittest.TestCase):
 class TestEarlyItemsInAMixedMultiworld(unittest.TestCase):
     """With another game present, a narrow opening must still REQUEST early.
 
-    THE HOLE THIS PINS (2026-10-06). force_early_mission and force_early_weapon
-    stood down whenever the opening was narrower than bootstrap_threshold - but
-    bootstrap_opening only runs when every player is CW4. So casual logic at two
-    starters, in a multiworld with any other game, got neither a request nor a
-    bootstrap, and early_weapon did nothing at all. They now ask needs_bootstrap.
+    bootstrap_opening runs only when every player is CW4, so force_early_mission
+    and force_early_weapon defer to the bootstrap only when needs_bootstrap() is
+    true - not on width alone, which would leave casual at two starters in a
+    mixed multiworld with neither a request nor a bootstrap. The weapon also
+    stands down when the opening is fewer than two locations wide
+    (opening.TWO_EARLY_ITEMS), so the unlock gets that slot.
     """
 
     def _world(self, players):
@@ -1287,11 +1201,9 @@ class TestEarlyItemsInAMixedMultiworld(unittest.TestCase):
 class TestLocationIdsNeverMove(bases.CW4TestBase):
     """The 236 Farsite location ids are frozen, whatever else is added.
 
-    WHY THIS EXISTS. Item ids already had a pin
-    (test_ids_are_pinned_so_nothing_renumbers); locations did not, and locations
-    are what a second campaign appends to. A location id that moves breaks every
-    seed already in flight, silently - the client asks the server for a location
-    number and gets somebody else's check.
+    WHY THIS EXISTS. Locations are what new missions append to, and a location
+    id that moves breaks every seed in flight, silently - the client asks the
+    server for a location number and gets somebody else's check.
 
     The hash is deliberately over NAME=ID pairs in emission order, so it fails
     for any of the three ways this can go wrong: a name changed, an id moved, or
@@ -1303,7 +1215,7 @@ class TestLocationIdsNeverMove(bases.CW4TestBase):
     loop in _build_locations, never inside or before it.
     """
 
-    # Measured 2026-09-16, before any SPAN work.
+    # The campaign's 236 locations.
     FARSITE_COUNT = 236
     FARSITE_SHA256 = "c803c5271fee201589976574ad637426859f02031e07c207db32cd1061c06488"
 
@@ -1333,20 +1245,12 @@ class TestLocationIdsNeverMove(bases.CW4TestBase):
 
 
 class TestItemIdsNeverMove(bases.CW4TestBase):
-    """All 105 item ids are frozen, the way the location ids already were.
+    """All 105 item ids are frozen, the way the location ids are.
 
-    WHY THIS EXISTS. Items had a pin before this
-    (test_ids_are_pinned_so_nothing_renumbers) and it was not the same kind of
-    pin: it asserts three positions - 0, 57 and 68 - plus contiguity and
-    uniqueness. A reorder INSIDE UNIT_ITEMS or BOON_ITEMS moves ids while
-    leaving all five of those assertions true. TestLocationIdsNeverMove had
-    already said why that is not enough, in its own docstring: "pinning a
-    handful of ids would miss a reorder in the middle". Locations got the hash
-    and items did not.
-
-    That gap matters now because the world is being split into modules. Nothing
-    in a refactor is supposed to touch _all_names, and this is what says so
-    rather than trusting that it did not.
+    test_ids_are_pinned_so_nothing_renumbers pins three positions - 0, 57 and
+    68 - plus contiguity and uniqueness; a reorder INSIDE UNIT_ITEMS or
+    BOON_ITEMS moves ids while leaving those assertions true. Nothing in a
+    refactor is supposed to touch _all_names, and this is what says so.
 
     Hashing NAME=ID pairs in _all_names order fails for all three ways this goes
     wrong: a name changed, an id moved, or the concatenation order changed.
@@ -1357,7 +1261,7 @@ class TestItemIdsNeverMove(bases.CW4TestBase):
     one of the lists it concatenates.
     """
 
-    # Measured 2026-09-16 on the tree that shipped SPAN, before the module split.
+    # All 105 names, campaign and SPAN.
     ITEM_COUNT = 105
     ITEM_SHA256 = "69ec0ee7a789bae2267ae2b4bc3df9847f5802fd54d585724211593ae996d06d"
 
@@ -1382,13 +1286,10 @@ class TestItemIdsNeverMove(bases.CW4TestBase):
 
 
 class TestSlotDataCarriesTheWorldVersion(bases.CW4TestBase):
-    """The mod compares this against its own to spot a mismatched pair.
-
-    Nothing checked that at runtime until 2026-09-17: no version travelled in
-    slot data, the mod read none, and `required_client_version` was never set,
-    so it sat at AutoWorld's (0, 1, 6) default which admits any client ever
-    built. A v0.1.5 mod on a v0.2.0 seed connected cleanly and desynchronised
-    silently.
+    """The mod compares this against its own to spot a mismatched
+    plugin/apworld pair. `required_client_version` is not set (it stays at
+    AutoWorld's (0, 1, 6) default, which admits any client), so this key is the
+    only runtime check. See the world_version comment in CW4World.fill_slot_data.
     """
 
     def test_the_key_is_present_and_non_empty(self) -> None:
@@ -1409,22 +1310,44 @@ class TestSlotDataCarriesTheWorldVersion(bases.CW4TestBase):
             declared = json.load(fh)["world_version"]
         self.assertEqual(declared, self.world.fill_slot_data()["world_version"])
 
+    def test_it_reads_the_manifest_from_a_zipped_apworld(self) -> None:
+        # A release installs cw4.apworld, which Archipelago imports with
+        # zipimport. There __file__ points inside the zip, so a plain open() of
+        # a path beside it finds nothing; the read has to go through the
+        # package's loader. The tests above load the world from a folder and
+        # cannot see this.
+        import importlib
+        import os
+        import sys
+        import tempfile
+        import zipfile
+        from .. import _world_version
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            archive = os.path.join(tmp, "probe.apworld")
+            with zipfile.ZipFile(archive, "w") as zf:
+                zf.writestr("cw4_zip_probe/__init__.py", "")
+                zf.writestr("cw4_zip_probe/archipelago.json", '{"world_version": "9.8.7"}')
+            sys.path.insert(0, archive)
+            try:
+                importlib.import_module("cw4_zip_probe")
+                self.assertEqual("9.8.7", _world_version("cw4_zip_probe"))
+            finally:
+                sys.path.remove(archive)
+                sys.modules.pop("cw4_zip_probe", None)
+
 
 class TestOwnFillAttemptsIsAReachablePatchPoint(bases.CW4TestBase):
     """Setting opening.OWN_FILL_ATTEMPTS to 0 really does disable the own fill.
 
-    WHY THIS EXISTS, and it is not to test the fill. The constant is a PATCH
-    POINT: test/bases.py, tools/audit/realfillrate.py and tools/seed_battery.py
-    all reach in from outside and assign to it, and place_own_progression reads
-    it as a module global. The two therefore have to live in the same module,
-    and when the own-fill block moved into opening.py on 2026-09-17 that was the
-    thing most likely to break.
+    It is not here to test the fill. The constant is a PATCH POINT:
+    test/bases.py, tools/audit/realfillrate.py and tools/seed_battery.py all
+    assign to it from outside, and place_own_progression reads it as a module
+    global, so the two have to live in the same module.
 
-    Two of the three writers would have failed loudly, because they READ the
-    constant before writing it and would have raised AttributeError against the
-    module it had left. realfillrate.py writes without reading first, so for it
-    the failure is SILENT: the assignment lands on whatever module it names,
-    place_own_progression keeps reading its own, and the measurement quietly
+    If they drift apart, a caller that reads the constant first (bases.py, or
+    seed_battery.py without --cap) fails loudly with AttributeError.
+    realfillrate.py and seed_battery.py --cap write first, so
+    their assignment lands silently on the wrong module and the measurement
     reports the shipped retry depth instead of the requested one. No shim can
     close that - a module __getattr__ fires only on reads of MISSING attributes,
     and an assignment always succeeds.

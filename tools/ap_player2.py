@@ -1,6 +1,7 @@
-# Minimal headless Archipelago client used only by tools/msgfilter.sh to
-# produce real other-player events (a Join notice, and optional LocationChecks)
-# that the DrohaCW4 game client should classify as relevant=0.
+"""Minimal headless Archipelago client used only by tools/msgfilter.sh. It
+connects as Player2CW4, so the server announces a Join that the DrohaCW4 game
+client classifies as relevant=0, and optionally checks N of its locations.
+"""
 import asyncio, json, sys, uuid
 import websockets
 

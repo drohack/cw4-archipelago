@@ -9,37 +9,28 @@ namespace CW4Archipelago.Appliers;
 
 /// <summary>
 /// Everything the debug channel needs to see inside the mod, attached from
-/// OUTSIDE it.
-///
-/// The counters, the flash watch, the message-box readbacks and the ERN ceiling
-/// override all used to live in the shipped mod, reached through
-/// InternalsVisibleTo - so every player ran a Harmony patch, per-planet interop
-/// reads and a per-frame check that only this plugin ever looked at. They are
-/// here now: Harmony patches of this plugin's own on the same game methods the
-/// mod hooks, plus on the mod's own methods, and AccessTools reads of the mod's
-/// private state. The mod carries no trace of any of it.
+/// OUTSIDE it: this plugin's own Harmony patches on game methods (mostly the
+/// ones the mod hooks) and on the mod's own methods, plus AccessTools reads of
+/// the mod's private state. See docs/developing.md "Which code ships".
 ///
 /// Patched at Load, which runs straight after the mod's (BepInDependency) and
 /// before any of these methods is first called. That ordering matters for the
 /// patches on the mod's managed methods: the detour also stops them being
 /// inlined into callers JIT-compiled later.
 ///
-/// The command names and the log lines they print are unchanged, so the
-/// harnesses in tools/ that grep them (eventdriven-test.sh, map-visual-check.sh,
-/// msgbox.sh, msgfilter.sh) run unedited - which is the regression test for
-/// this move.
+/// tools/*.sh harnesses grep the command names and log lines - keep them
+/// stable.
 /// </summary>
 internal static class ModHooks
 {
     // --- mission-map counters ("diag:span", "perf") -----------------------
     //
-    // For the flashing-planet problem: "Not My Mars" was seen flashing between
-    // its planet and its locked "?", which means something repaints a planet by
-    // a route the mod does not hook. These say which route and how often.
+    // Which route repaints a planet, and how often. See docs/developing.md
+    // "The flashing planet: one hook was not enough".
 
-    /// <summary>Game Refresh calls the mod's refresh patch acted on (nested
-    /// ones, from the mod's own repaint, excluded - as the mod's own counter
-    /// did before it moved here).</summary>
+    /// <summary>Game Refresh calls the mod's refresh patch acted on; nested
+    /// ones from the mod's own repaint are excluded
+    /// (PlanetRefreshPatch._painting).</summary>
     internal static int Refreshes;
     /// <summary>Writes to SpanNetworkPlanet.unlocked, the other way a planet's
     /// display changes - counted to find out whether the game drives it per
@@ -49,8 +40,8 @@ internal static class ModHooks
     /// <summary>Paints that found a planet's visuals already drifted - someone
     /// else wrote them.</summary>
     internal static int VisualFixes;
-    /// <summary>Planet recolours, so the per-frame audit's claim that the map
-    /// repaints only on a change can be checked at runtime.</summary>
+    /// <summary>Planet recolours (TrackerView.ColorGlyphs), so "the map
+    /// repaints only on a change" can be checked at runtime.</summary>
     internal static int Recolours;
 
     // --- patch-fired counters ("perf") ------------------------------------
@@ -67,8 +58,8 @@ internal static class ModHooks
     internal static int WatchFrames;
     private static int _reported;
 
-    /// <summary>The mod's refresh-patch recursion guard, read so a nested
-    /// Refresh is excluded exactly as the mod's own counter excluded it.</summary>
+    /// <summary>PlanetRefreshPatch._painting, read so a Refresh nested inside the
+    /// mod's own repaint is not counted.</summary>
     private static FieldInfo? _painting;
 
     /// <summary>"ern:cap": when set, every ERN upgrade's ceiling. Null means the
@@ -115,11 +106,9 @@ internal static class ModHooks
     }
 
     /// <summary>Each patch independently, as the mod does: a game update that
-    /// breaks one costs that one counter, not the channel.
-    ///
-    /// The target is RESOLVED inside the try too. Resolving it at the call site
-    /// once let an AmbiguousMatchException escape Install, which aborted every
-    /// patch after it and failed the plugin's load.</summary>
+    /// breaks one costs that one counter or override, not the channel. The
+    /// target is resolved inside the try too, so a resolve exception (such as
+    /// an AmbiguousMatchException) cannot abort Install.</summary>
     private static void Patch(Harmony h, string name, Func<MethodBase?> resolve,
                               string? prefix = null, string? postfix = null)
     {
@@ -133,7 +122,7 @@ internal static class ModHooks
         }
         catch (Exception e)
         {
-            _log.LogError($"debug hook '{name}' failed (that readout stays at 0): {e.Message}");
+            _log.LogError($"debug hook '{name}' failed (its counter stays at 0, or its override does nothing): {e.Message}");
         }
     }
 
@@ -188,9 +177,7 @@ internal static class ModHooks
         => AccessTools.Field(typeof(ModCore), "_messageBox")?.GetValue(null) as ApMessageBox;
 
     /// <summary>Where the view is: 0 is the bottom (newest), 1 the top, -1 if
-    /// there is no scroll rect. "The log opened half way up" was otherwise only
-    /// checkable by eye, and the cause was a timing bug that an eye can easily
-    /// miss on a short history.</summary>
+    /// there is no scroll rect.</summary>
     internal static float ScrollPosition(ApMessageBox box)
     {
         try

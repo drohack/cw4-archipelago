@@ -32,20 +32,17 @@ public sealed class MsgLine
 /// has an always-on chat/command input row at the bottom. Every ten frames it
 /// reads the live UI scale off the HUD's BOTTOM corner container (through the
 /// UICanvas camera, mapped into the overlay canvas) - see UpdateGeometry - so it
-/// scales with both the window size and the in-game UI Scale setting. Replaces
-/// the old fading toasts.
+/// scales with both the window size and the in-game UI Scale setting.
 /// History lives in ModCore and survives scene changes.
 /// </summary>
 public sealed class ApMessageBox
 {
     private const int MaxLines = 200;
-    private const float HeaderHeight = 20f;    // local units (matches header child)
+    private const float HeaderHeight = 20f;    // collapsed box height, 1080p-reference px (the header child is 20 local units)
 
     // Box geometry in 1080p-reference pixels (multiplied by the live UI scale).
-    // WidthRef ~= the combined width of the bottom-left HUD readout cluster
-    // (terrain height / creeper coverage / progression), measured via hud:dump.
     private const float WidthRef = 332f;       // matches the bottom-left readout cluster width
-    private const float BaseHeightRef = 190f;  // box height (includes the always-on input row)
+    private const float BaseHeightRef = 190f;  // expanded box height (includes the input row)
     private const float LeftInsetRef = 0f;     // flush to the left screen edge
     private const float BottomInsetRef = 126f; // box bottom, rests on top of the readout cluster
     private const float BgAlpha = 0.5f;        // panel background transparency
@@ -73,9 +70,9 @@ public sealed class ApMessageBox
     private RectTransform? _content;
     /// <summary>How long to keep ignoring scrollbar movement after the content
     /// height changes. The bar moves as a CONSEQUENCE of the layout, and those
-    /// moves must not be read as the player dragging it - that is what left the
-    /// log in the middle. A few frames covers the callback arriving a frame or
-    /// two after the change.</summary>
+    /// moves must not be read as the player dragging it, or the log stops
+    /// following part-way up. A few frames covers the callback arriving a frame
+    /// or two after the change.</summary>
     private const int LayoutGraceFrames = 10;
 
     private ScrollRect? _scroll;
@@ -85,19 +82,13 @@ public sealed class ApMessageBox
     private bool _autoScroll = true;
 
     /// <summary>Content height last frame, and a countdown since it last
-    /// changed. Together these say "the layout is still moving", which is the
-    /// only thing this needs to know.</summary>
-    /// <remarks>Why the grace counter exists at all.
-    ///
-    /// One ScrollToBottom at render time is not enough. The content uses a
-    /// VerticalLayoutGroup with a PreferredSize ContentSizeFitter, and TMP
-    /// recomputes its text metrics in its own update - so the scroll position
-    /// gets applied against a content height that is still smaller than final,
-    /// and the view ends up part-way up once the real height arrives. Entering
-    /// a mission with a full history landed in the MIDDLE of the log.
-    ///
-    /// Canvas.ForceUpdateCanvases does not cover it: it flushes the canvas, not
-    /// TMP's own pass. Re-applying across a few frames does.</remarks>
+    /// changed. Together these say "the layout is still moving".</summary>
+    /// <remarks>One ScrollToBottom at render time is not enough: the
+    /// VerticalLayoutGroup + ContentSizeFitter and TMP's own text pass settle
+    /// over several frames (Canvas.ForceUpdateCanvases does not flush TMP), so a
+    /// single scroll lands part-way up. LateTick re-pins while the height moves,
+    /// and the scrollbar listener ignores moves during that window.
+    /// tools/msgbox.sh asserts the box ends at the bottom.</remarks>
     private float _lastHeight = -1f;
     private int _layoutGrace;
 
@@ -118,10 +109,8 @@ public sealed class ApMessageBox
             TryBuild();
             return;
         }
-        // FOLLOW THE BOTTOM WHILE THE LAYOUT MOVES. No timer: the content
-        // height changing IS the signal that TMP is still working, and it stays
-        // true for as long as that takes. Previous versions guessed a duration
-        // and both guesses were too short on a full box.
+        // Re-pin to the bottom while the layout is still moving. No timer: the
+        // content height changing IS the signal that TMP is still working.
         float h = _content != null ? _content.rect.height : -1f;
         if (h != _lastHeight)
         {
@@ -145,13 +134,12 @@ public sealed class ApMessageBox
         UpdateInputFocusGuard();
     }
 
-    // Skip the game's InputManager handling (InputBlock) while the box is in
-    // use, so it does not
-    // also read those keys/wheel: (a) chat field focused -> typed keys (WASD,
-    // hotkeys) must not drive the game; (b) pointer over the box -> the mouse
-    // wheel scrolls the box instead of zooming the map. Re-enabled the instant
-    // both stop. UI buttons + the scroll wheel keep working (EventSystem, not
-    // InputManager).
+    /// <summary>Skip the game's InputManager handling (InputBlock) while the box
+    /// is in use, so the game does not also read those keys/wheel: (a) chat field
+    /// focused -> typed keys (WASD, hotkeys) must not drive the game; (b) pointer
+    /// over the box -> the mouse wheel scrolls the box instead of zooming the
+    /// map. Re-enabled the instant both stop. UI buttons and the scroll wheel keep
+    /// working (EventSystem, not InputManager).</summary>
     private void UpdateInputFocusGuard()
     {
         bool block = false;
@@ -165,7 +153,7 @@ public sealed class ApMessageBox
         catch { }
         if (block == _gameInputBlocked) return;
         _gameInputBlocked = block;
-        InputBlock.Blocked = block;   // the Harmony prefix on InputManager.HandleInput reads this
+        InputBlock.Blocked = block;   // read by InputBlock's prefixes on InputManager.HandleInput and HandleInputEarly
         ModCore.Log.LogInfo($"MSGBOX game input {(block ? "blocked" : "released")}");
     }
 
@@ -201,9 +189,9 @@ public sealed class ApMessageBox
         ArmScrollSettle();
     }
 
-    // A single-line chat/command input, always visible (hidden only while the
-    // box is collapsed). Built with the MenuUi caret recipe (SetActive false ->
-    // wire -> true).
+    /// <summary>A single-line chat/command input, shown whenever the box is
+    /// expanded (ApplyCollapsed hides it). Built with the MenuUi caret recipe
+    /// (SetActive false -> wire -> true).</summary>
     private TMP_InputField MakeChatInput()
     {
         var box = new GameObject("ChatInput");
@@ -240,7 +228,7 @@ public sealed class ApMessageBox
         field.interactable = true;
         box.SetActive(true);
         field.onSubmit.AddListener((UnityEngine.Events.UnityAction<string>)OnChatSubmit);
-        _inputGo = box;   // permanent input row (always visible)
+        _inputGo = box;   // the input row; ApplyCollapsed hides it while collapsed
         return field;
     }
 
@@ -286,10 +274,9 @@ public sealed class ApMessageBox
         // Wait until the mission HUD canvas exists.
         if (FindCanvas("UICanvas") == null) return;
 
-        // Host on AchievementCanvas - the overlay canvas where our other custom
-        // UI (login panel, toasts) verifiably renders. UICanvas (ScreenSpaceCamera)
-        // does not render mod-added children, and a self-created canvas doesn't
-        // render at all in this game.
+        // Host on AchievementCanvas, an overlay canvas that renders mod UI
+        // in-mission. UICanvas (ScreenSpaceCamera) does not render mod-added
+        // children, and a self-created canvas doesn't render at all in this game.
         Canvas host = null!;
         foreach (var cv in UnityEngine.Object.FindObjectsOfType<Canvas>())
             if (cv != null && cv.gameObject.name == "AchievementCanvas") { host = cv; break; }
@@ -350,10 +337,10 @@ public sealed class ApMessageBox
         _showAllLabel = showAllBtn.GetComponentInChildren<TextMeshProUGUI>();
         showAllBtn.onClick.AddListener((UnityEngine.Events.UnityAction)ToggleShowAll);
 
-        // Body: viewport + content (scroll) + scrollbar + up/down buttons
+        // Body: viewport + content (scroll) + scrollbar
         _body = MakePanelChild("Body", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(0.5f, 0.5f));
         var brt = _body.GetComponent<RectTransform>();
-        brt.offsetMin = new Vector2(0f, InputHeight); brt.offsetMax = new Vector2(0f, -20f);   // below header, above the always-on input row
+        brt.offsetMin = new Vector2(0f, InputHeight); brt.offsetMax = new Vector2(0f, -20f);   // below header, above the input row
 
         _scroll = _body.AddComponent<ScrollRect>();
         _scroll.horizontal = false; _scroll.vertical = true; _scroll.scrollSensitivity = 20f;   // wheel on; map zoom blocked while hovering (input guard)
@@ -404,16 +391,9 @@ public sealed class ApMessageBox
         _scroll.verticalScrollbar = scrollbar;
         _scroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.Permanent;
 
-        // Track whether the USER scrolled away from the bottom (pause
-        // auto-scroll). The hard part is that this fires for layout too: the
-        // bar's value changes whenever the CONTENT does, so adding 150 lines or
-        // re-rendering on a mission change looked exactly like the player
-        // dragging it. _autoScroll went false, the re-pin below was skipped,
-        // and the log settled wherever the half-finished layout left it - the
-        // middle. Measured at rendered=156, scroll=0.499, autoScroll=False.
-        //
-        // So ignore it while WE are moving the bar, and while the layout is
-        // still settling. Outside that window this behaves as it always did.
+        // Pause auto-scroll only on a USER scroll. The bar's value also changes
+        // whenever the content does, so ignore it while we are moving the bar
+        // and while the layout is still settling (see _lastHeight).
         scrollbar.onValueChanged.AddListener((UnityEngine.Events.UnityAction<float>)(v =>
         {
             if (_applyingScroll || _layoutGrace > 0) return;
@@ -429,8 +409,8 @@ public sealed class ApMessageBox
         RenderHistory(ModCore.MessageHistory);
     }
 
-    // Screen-space rect of a RectTransform via TransformPoint (the Vector3[]
-    // GetWorldCorners marshalling returns zeros under IL2CPP).
+    /// <summary>Screen-space rect of a RectTransform via TransformPoint (the
+    /// Vector3[] GetWorldCorners marshalling returns zeros under IL2CPP).</summary>
     private static bool ScreenRect(RectTransform rt, Camera? cam, out Vector2 bl, out Vector2 tr)
     {
         bl = Vector2.zero; tr = Vector2.zero;
@@ -564,7 +544,7 @@ public sealed class ApMessageBox
         t.enableWordWrapping = true;
         t.overflowMode = TextOverflowModes.Overflow;
         // A dark outline keeps every AP palette color legible over any
-        // background (dark item colors were washing out on the dark panel).
+        // background, dark item colors included.
         try
         {
             t.outlineWidth = 0.22f;
@@ -597,16 +577,10 @@ public sealed class ApMessageBox
     }
 
     private static string Escape(string s)
-        // The \u200b is a ZERO-WIDTH SPACE, written as an ESCAPE and not as the
-        // character itself. It sits just after the "<" so TextMeshPro cannot read a
-        // stray angle bracket in a server message as the start of a rich-text tag,
-        // which would swallow the rest of the line.
-        //
-        // It was a literal here until 2026-08-31, which made it invisible in the
-        // source and in every diff. That is the exact shape of a bug this project has
-        // already hit: a bulk "make it ASCII" pass deletes what it cannot see, the
-        // build still succeeds, the tests still pass, and tag escaping is silently
-        // gone. As an escape it is visible, greppable and survives that pass.
+        // The \u200b is a ZERO-WIDTH SPACE after each "<", so TextMeshPro cannot
+        // read a stray angle bracket in a server message as a rich-text tag and
+        // swallow the rest of the line. Kept as an ESCAPE, not the character, so
+        // it stays visible and survives a bulk ASCII pass.
         => string.IsNullOrEmpty(s) ? "" : s.Replace("<", "<\u200b");
 
     private void TrimLines()

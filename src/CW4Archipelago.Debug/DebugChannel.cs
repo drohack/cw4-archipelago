@@ -8,21 +8,13 @@ using UnityEngine.UI;
 namespace CW4Archipelago.Appliers;
 
 /// <summary>
-/// File-command channel for hands-free testing (the batteries write to
-/// BepInEx/cw4ap-commands.txt). Runs on the main thread, called from
-/// DebugTick.SafeTick (Plugin.cs), this plugin's own Update.
+/// File-command channel for hands-free testing: harnesses write
+/// BepInEx/cw4ap-commands.txt, results go to LogOutput.log. Runs on the main
+/// thread, called from DebugTick.SafeTick (Plugin.cs), this plugin's own Update.
 ///
-/// INSTALLING THIS PLUGIN IS ENABLING IT. There is no config gate, and this
-/// summary claimed there was one for as long as the flag has been gone - see
-/// Plugin.cs, which explains why presence of the DLL replaced the old
-/// `DebugCommands` setting. It is never enabled for players because the release
-/// zip never contains this assembly, which package-release.ps1 asserts on the
-/// built artifact.
-///
-/// Harness scripts in tools/ still write `DebugCommands = true` into the .cfg.
-/// That is inert - BepInEx ignores an unknown key - but it is why a reader
-/// debugging a silent channel should look at whether the DLL is installed
-/// rather than at any setting.
+/// Live whenever this plugin is installed - there is no config gate, so a
+/// silent channel means the DLL is missing. Command list: docs/developing.md
+/// "The debug plugin's command channel".
 /// </summary>
 public sealed class DebugChannel
 {
@@ -31,13 +23,10 @@ public sealed class DebugChannel
     private DateTime _lastWrite = DateTime.MinValue;
     private int _pollCountdown;
 
-    /// <summary>While true, the sim is force-unpaused every frame.
-    ///
-    /// Test scaffolding, and it exists because unpausing ONCE is not enough: a
-    /// mission keeps firing story messages, each of which opens the A.D.A. log
-    /// and pauses the game again. A timed measurement that unpauses at the start
-    /// silently spends half its samples frozen, and the symptom is subtle -
-    /// tickCount keeps advancing while GameSpace.paused reads true.</summary>
+    /// <summary>While true, the sim is force-unpaused every frame ("sim:hold").
+    /// Unpausing once is not enough: story messages re-pause the game. See
+    /// docs/in-game-testing.md "6. Placing a base is not starting the
+    /// mission".</summary>
     public static bool HoldRunning;
 
     private void HoldSim()
@@ -76,15 +65,10 @@ public sealed class DebugChannel
         if (stamp == _lastWrite)
             return;
 
-        // READ FIRST, MARK SECOND, and share the handle.
-        //
-        // The old order set _lastWrite before reading, so a read that lost the
-        // race with a harness write left the file marked as already-seen and
-        // the channel silently stopped processing commands - one logged
-        // "tick failed: ... being used by another process" and then nothing
-        // ever ran again. A harness sending 24 items back to back hit it
-        // reliably, and the symptom was a later command "never acknowledged",
-        // which reads like the mod hanging rather than one lost read.
+        // READ FIRST, MARK SECOND, and share the handle. A read that loses the
+        // race with a harness write must leave _lastWrite alone, or the file
+        // is marked as seen and its commands never run. Sharing the handle
+        // lets the harness keep writing.
         string[] lines;
         try
         {
@@ -97,7 +81,7 @@ public sealed class DebugChannel
         }
         catch (System.IO.IOException)
         {
-            // Leave _lastWrite alone so the very next tick tries again.
+            // Leave _lastWrite alone so the next poll (30 frames on) tries again.
             return;
         }
         _lastWrite = stamp;
@@ -135,14 +119,9 @@ public sealed class DebugChannel
             var was = ModCore.Client.State.MarkChecked(loc, connected);
             if (was)
                 ModCore.Client.SendChecks(new[] { loc });
-            // Report WHICH of the three outcomes happened. This used to print
-            // "(queued)" whenever the client was offline, including when
-            // MarkChecked had returned false for an already-checked location
-            // and nothing was queued at all - so a harness asserting on the
-            // queue saw "queued" in the log and a missing queue line, with no
-            // way to tell a real drop from an unusable premise. It cost a
-            // wrong-looking FAIL in offline-test, where a goal earlier in the
-            // run had auto-collected every location in the slot.
+            // Report WHICH of the three outcomes happened, so a harness
+            // asserting on the queue can tell "already checked, nothing
+            // queued" from "queued".
             var outcome = !was ? "already checked, nothing queued"
                         : connected ? "sent" : "queued";
             ModCore.Log.LogInfo($"DEBUG check: {loc} ({outcome})");
@@ -155,8 +134,8 @@ public sealed class DebugChannel
         if (lower.StartsWith("say:")) { ModCore.Client.Say(line.Substring(4).Trim()); return; }
         if (lower.StartsWith("showall:"))
         {
-            // The same as the in-box button, plus a re-render so the change is
-            // retroactive over the history already shown.
+            // Sets ShowAll and re-renders the history, as the in-box button does
+            // (without relabelling the button).
             bool on = line.Substring(8).Trim() == "on";
             ApMessageBox.ShowAll = on;
             ModHooks.MessageBox?.Rerender();
@@ -182,10 +161,8 @@ public sealed class DebugChannel
         if (lower.StartsWith("msgbox:fill"))
         {
             // Fill the log with synthetic lines, so a test can exercise a FULL
-            // box. The scroll-to-bottom fix shipped in v0.1.8 was verified
-            // against a box holding eight lines and was still wrong in play,
-            // because how long the layout takes to settle scales with how much
-            // text there is - the one thing an eight-line fixture cannot show.
+            // box: how long the layout takes to settle scales with how much
+            // text there is, which a short fixture cannot show.
             var arg = line.Substring(11).Trim();
             if (!int.TryParse(arg, out var count) || count <= 0) count = 150;
             for (int i = 0; i < count; i++)
@@ -257,7 +234,7 @@ public sealed class DebugChannel
         if (lower.StartsWith("measure:ware")) { MeasureProbe.TimeWares(
             int.TryParse(line.Substring(12).Trim(), out var mw) ? mw : 1800); return; }
         if (lower.StartsWith("spawn:")) { Spawn(line.Substring(6).Trim()); return; }
-        // --- ERN port upgrades and the temporary-filler effects ---------
+        // --- ERN port upgrades, in-loop measurements, UI probes, boons ---
         if (lower == "ern:dump") { UpgradeProbe.Dump(); return; }
         if (lower == "ern:erns") { UpgradeProbe.Erns(); return; }
         if (lower == "ern:stats") { UpgradeProbe.Stats(); return; }
@@ -268,7 +245,7 @@ public sealed class DebugChannel
             if (a.Length == 0 || a == "off")
             {
                 ModHooks.CeilingOverride = null;
-                ModCore.Log.LogInfo("ERN cap: override cleared, using the per-upgrade table");
+                ModCore.Log.LogInfo("ERN cap: override cleared, using the player's configured ceilings");
             }
             else if (float.TryParse(a, System.Globalization.NumberStyles.Float,
                                     System.Globalization.CultureInfo.InvariantCulture, out var cv))
@@ -281,6 +258,7 @@ public sealed class DebugChannel
         }
 
         if (lower == "ern:resources") { UpgradeProbe.Resources(); return; }
+        if (lower == "ware:ids") { WareIds(); return; }
 
         if (lower.StartsWith("measure:move")) { MeasureProbe.TimeMove(
             float.TryParse(line.Substring(12).Trim(), System.Globalization.NumberStyles.Float,
@@ -323,9 +301,7 @@ public sealed class DebugChannel
             return;
         }
         // Starts a surge WITHOUT going through the received-items path, so the
-        // effect can be tested independently of the dispatch that carries it -
-        // which is the whole reason this exists: FireBoon sat uncalled for a
-        // session and no test could have told the difference.
+        // effect can be tested apart from its dispatch (TrapApplier.FireBoon).
         if (lower.StartsWith("boon:surge"))
         {
             var a = line.Substring(10).Trim();
@@ -415,17 +391,10 @@ public sealed class DebugChannel
         }
     }
 
-    /// <summary>Complete one live totem by driving the game's own property.
-    ///
-    /// The point is that this goes through Totem.set_totemComplete, which is what
-    /// TotemCompletePatch hooks - so it exercises the real event path rather than
-    /// a stand-in for it, and the totem also genuinely becomes complete, so the
-    /// safety poll's count moves too. Between them that is what makes a
-    /// double-send observable if one exists.
-    ///
-    /// Synthetic mouse input does not reach CW4's UI, so capturing a totem by
-    /// hand is the one thing no script can do. This is as close as automation
-    /// gets; a hands-on run is still the final word.</summary>
+    /// <summary>Complete one live totem through Totem.set_totemComplete, the
+    /// setter TotemCompletePatch hooks, so the real event path and the safety
+    /// poll both see it - which makes a double-send observable. Not a capture:
+    /// synthetic mouse input does not reach CW4's UI.</summary>
     private static void TotemComplete()
     {
         var gs = GameSpace.instance;
@@ -447,12 +416,9 @@ public sealed class DebugChannel
         ModCore.Log.LogInfo("DEBUG totem:complete: no incomplete totem left");
     }
 
-    /// <summary>Who is repainting the mission map, and how often.
-    ///
-    /// For the flashing-planet problem: a planet alternating between its sphere
-    /// and its locked "?" means something writes those visuals by a route the mod
-    /// does not hook. The counters say which route and at what rate; the
-    /// per-planet lines say what state each planet is actually in right now.</summary>
+    /// <summary>Who is repainting the mission map, and how often: the repaint
+    /// counters plus each planet's live sphere/locked/objective state. See
+    /// docs/developing.md "The flashing planet: one hook was not enough".</summary>
     private static void SpanDiag()
     {
         ModCore.Log.LogInfo(
@@ -481,18 +447,12 @@ public sealed class DebugChannel
         }
     }
 
-    /// <summary>Destroy one live info cache, which is what collecting it does.
-    ///
-    /// This replaced a "cache:take" that called InfoCache.Retrieved instead. That
-    /// was measurably the wrong method and is worth remembering: it set the
-    /// cache's own `retrieved` flag, moved neither GameSpace.mustCollect nor the
-    /// Collect objective, and - proven by a real pickup - is not called on the
-    /// pickup path at all. The hook built on it never once fired in play.
-    ///
-    /// DestroyUnit is the real thing: mustCollect loses its member, so the check
-    /// follows, and CacheDestroyedPatch fires (watch cachePokes in "perf").
-    /// It is still not a PICKUP - it skips whatever the game does with the
-    /// message - so a hands-on collection stays the final word.</summary>
+    /// <summary>Destroy one live info cache with DestroyUnit, which is what a
+    /// pickup does (proven: cache-pickup-is-destroyunit
+    /// (docs/proven-requirements.json)): mustCollect loses its member, so the
+    /// check follows, and CacheDestroyedPatch fires (cachePokes in "perf"). Not a
+    /// full pickup - it skips the cache's message; tools/cache_autotest.sh
+    /// drives a real one.</summary>
     private static void CacheDestroy()
     {
         var gs = GameSpace.instance;
@@ -515,16 +475,10 @@ public sealed class DebugChannel
     }
 
     /// <summary>Call the game's own Refresh on one planet and report its
-    /// objective child count either side.
-    ///
-    /// This is how a surprising fact was measured and how to re-measure it:
-    /// Refresh APPENDS its authored objective markers and never clears the
-    /// container, so consecutive calls gave 3 -> 4 -> 5 children. The duplicates
-    /// overlap their originals exactly, so they are invisible; TrackerView's
-    /// reconcile hides the surplus.
-    ///
-    /// Note this command therefore ADDS markers as a side effect - it is a
-    /// measurement, not something to leave running.</summary>
+    /// objective child count either side. Refresh appends markers (proven:
+    /// planet-refresh-appends-markers (docs/proven-requirements.json)), so this
+    /// ADDS markers as a side effect - a measurement, not something to leave
+    /// running.</summary>
     private static void DiagRefresh(string title)
     {
         var planet = PlanetByTitle(title);
@@ -554,15 +508,8 @@ public sealed class DebugChannel
     }
 
     /// <summary>Report the ACTUAL colour written onto each objective glyph, read
-    /// back off the material.
-    ///
-    /// Exists because the only previous way to check the tracker's colouring was
-    /// a screenshot, which is slow, needs a human eye, and cannot be asserted on
-    /// in the battery. The colouring has now broken silently twice - once when
-    /// locations became per-instance and ColorGlyphs started building names that
-    /// matched nothing, and once when the repaint became event-driven and no
-    /// event fired for a location check. Both were invisible to every automated
-    /// test and both would have failed this one.
+    /// back off the material, so the tracker colouring can be asserted from the
+    /// log instead of a screenshot.
     ///
     /// Optional argument filters by planet title, e.g. "glyphs:dump Ever After".</summary>
     private static void GlyphDump(string filter)
@@ -591,9 +538,8 @@ public sealed class DebugChannel
                 try { col = NameColor(m.GetComponent<MeshRenderer>().material.GetColor("_color")); }
                 catch { }
                 // Everything needed to tell a HIDDEN marker from an ABSENT one,
-                // and to work out the layout rule the game uses - there is no
-                // Unity layout component here, these are world-space quads with
-                // hand-set positions, and nothing had ever recorded the spacing.
+                // and to recover the layout: these are world-space quads with
+                // hand-set positions, not a Unity layout component.
                 string name = "?", act = "?", pos = "?", scale = "?", mat = "?", tex = "?";
                 try { name = m.gameObject.name; } catch { }
                 try { act = m.gameObject.activeSelf ? "ON" : "off"; } catch { }
@@ -630,11 +576,8 @@ public sealed class DebugChannel
     ///
     /// Calls SpanNetworkPlanet.FakeIsMissionObjectiveComplete itself, so the
     /// answer is whatever the mod's FakeCompletePatch returns - or the game's
-    /// own save data where the patch lets it through. That fallback is what
-    /// hid the bug this exists for: every counted objective (Nullify, Totems,
-    /// Collect) was answered from the local save, because the patch looked up a
-    /// type-shaped location name that per-instance locations no longer have.
-    /// tools/objective-complete-test.sh reads these lines.</summary>
+    /// own save data where the patch lets it through, which is the fall-through
+    /// this exposes. tools/objective-complete-test.sh reads these lines.</summary>
     private static void FakeDump(string filter)
     {
         var planets = UnityEngine.Object.FindObjectsOfType<SpanNetworkPlanet>();
@@ -710,9 +653,8 @@ public sealed class DebugChannel
 
     /// <summary>Call BuildUnitManager.SetAvailable the way a mission script
     /// does, so UnitGrantPatch can be tested without finding the story beat
-    /// that triggers a real grant. Farsite's cannon grant is driven by player
-    /// progress, and five minutes of sim with no player actions never reached
-    /// it.</summary>
+    /// that triggers a real grant (proven: missions-grant-units-by-script
+    /// (docs/proven-requirements.json)).</summary>
     private static void Grant(string key)
     {
         if (key.Length == 0) { ModCore.Log.LogWarning("usage: grant:<unit key>"); return; }
@@ -753,14 +695,10 @@ public sealed class DebugChannel
     }
 
     /// <summary>
-    /// Why can a player not type into the login panel? A TMP_InputField needs
-    /// three things: an active EventSystem, an input module driving it, and a
-    /// GraphicRaycaster on the canvas it was parented to. BuildPanel used to
-    /// take the FIRST root canvas FindObjectsOfType returned, which is not a
-    /// documented order - so the panel could land on a canvas that renders but
-    /// cannot be clicked. MenuUi now picks the topmost clickable canvas and
-    /// creates an EventSystem if there is none; this dump checks all three in
-    /// the live scene.
+    /// Why can a player not type into the login panel? Checks, in the live
+    /// scene, the three things a TMP_InputField needs: an active EventSystem, an
+    /// input module driving it, and a GraphicRaycaster on the panel's root
+    /// canvas (the canvas MenuUi.BuildPanel picks).
     /// </summary>
     private static void InputDump()
     {
@@ -840,8 +778,10 @@ public sealed class DebugChannel
         try
         {
             // Walk from the MiniMap component's transform up to the canvas,
-            // logging each RectTransform's on-screen corners, to find the
-            // HUD panel anchored bottom-right (the on-screen minimap rect).
+            // logging each RectTransform's anchors and size, to find the HUD
+            // panel anchored bottom-right. The screenBL/screenTR values come
+            // from GetWorldCorners, which reads zeros under IL2CPP (see
+            // ScreenRect).
             var t = mm.transform;
             int depth = 0;
             var corners = new UnityEngine.Vector3[4];
@@ -867,8 +807,9 @@ public sealed class DebugChannel
         catch (Exception e) { ModCore.Log.LogWarning($"minimap:dump failed: {e.Message}"); }
     }
 
-    // Screen-space rect of a RectTransform, computed via TransformPoint (the
-    // Vector3[] GetWorldCorners marshalling returns zeros under IL2CPP).
+    /// <summary>Screen-space rect of a RectTransform, computed via TransformPoint
+    /// (the Vector3[] GetWorldCorners marshalling returns zeros under
+    /// IL2CPP).</summary>
     private static bool ScreenRect(RectTransform rt, Camera? cam, out Vector2 bl, out Vector2 tr)
     {
         bl = Vector2.zero; tr = Vector2.zero;
@@ -902,8 +843,9 @@ public sealed class DebugChannel
         }
     }
 
-    // Dump the menu canvas scaler + FARSITE button rect + AP panel rect, so the
-    // login panel can be parented to the same scaler and positioned clear of it.
+    /// <summary>Dump the menu canvas scaler + FARSITE button rect + AP panel rect,
+    /// so the login panel can be parented to the same scaler and positioned
+    /// clear of it.</summary>
     private static void MenuDump()
     {
         foreach (var cv in UnityEngine.Object.FindObjectsOfType<Canvas>())
@@ -936,8 +878,9 @@ public sealed class DebugChannel
         }
     }
 
-    // Full-framebuffer screenshot from inside the engine (captures the overlay
-    // layer AND the whole render, even parts a smaller monitor crops off).
+    /// <summary>Full-framebuffer screenshot from inside the engine (captures the
+    /// overlay layer AND the whole render, even parts a smaller monitor crops
+    /// off).</summary>
     private static void Shot(string path)
     {
         if (string.IsNullOrEmpty(path))
@@ -950,8 +893,9 @@ public sealed class DebugChannel
         catch (Exception e) { ModCore.Log.LogWarning($"shot failed: {e.Message}"); }
     }
 
-    // Enumerate the bottom HUD cluster (terrain height, creeper coverage, emit
-    // mode) so the message box can be sized to their combined on-screen width.
+    /// <summary>Enumerate the bottom HUD cluster (terrain height, creeper
+    /// coverage, emit mode) so the message box can be sized to their combined
+    /// on-screen width.</summary>
     private static void HudDump()
     {
         Canvas? ui = null;
@@ -984,6 +928,24 @@ public sealed class DebugChannel
         ModCore.Log.LogInfo($"DEBUG LIMIT: {unit}={lim}");
     }
 
+    /// <summary>"ware:ids": WaresManager's ware ids for the loaded mission, so
+    /// whether they differ between missions is read rather than assumed
+    /// (BoonEffects.WareId).</summary>
+    private static void WareIds()
+    {
+        static string Read(Func<int> get)
+        {
+            try { return get().ToString(); }
+            catch (Exception e) { return "threw " + e.GetType().Name; }
+        }
+        ModCore.Log.LogInfo(
+            $"WARE ids: bluite={Read(() => WaresManager.WARE_BLUITE)} " +
+            $"redon={Read(() => WaresManager.WARE_REDON)} " +
+            $"greenar={Read(() => WaresManager.WARE_GREENAR)} " +
+            $"liftic={Read(() => WaresManager.WARE_LIFTIC)} " +
+            $"arg={Read(() => WaresManager.WARE_ARG)}");
+    }
+
     private static void ErnStatus()
     {
         int avail = -1;
@@ -992,9 +954,7 @@ public sealed class DebugChannel
         try { var e = UnityEngine.Object.FindObjectsOfType<ERN>(); ernUnits = e == null ? 0 : e.Length; } catch { }
         ModCore.Log.LogInfo($"DEBUG ERN: availableCount={avail} ernUnits={ernUnits}");
 
-        // Each ERN's height against the GROUND under it. A player reported ERNs
-        // spawning inside the terrain, and "it exists" was all this command
-        // could say - which is how the same bug came back. dy below zero means
+        // Each ERN's height against the GROUND under it; dy below zero means
         // the unit is buried.
         try
         {
@@ -1019,9 +979,11 @@ public sealed class DebugChannel
         catch (Exception e) { ModCore.Log.LogWarning($"ERNPOS failed: {e.Message}"); }
     }
 
-    /// <summary>Set the finale's mission-count gate without a server, so the
-    /// in-game lock can be tested: "finale:need 12", "finale:need 0" to lift it.
-    /// Also reports how the gate currently evaluates.</summary>
+    /// <summary>Drive the finale's mission-count gate without a server, so the
+    /// in-game lock can be tested: "finale:need 12" sets the requirement
+    /// ("finale:need 0" lifts it), "finale:beat 12" replaces every checked
+    /// Mission Complete with that many campaign ones ("finale:beat 0" clears
+    /// them). Always reports how the gate evaluates (DEBUG FINALE).</summary>
     private static void Finale(string arg)
     {
         var state = ModCore.Client.State;
@@ -1034,8 +996,8 @@ public sealed class DebugChannel
         else if (tok.Length >= 2 && tok[0].Equals("beat", StringComparison.OrdinalIgnoreCase)
                  && int.TryParse(tok[1], out var b))
         {
-            // Mark that many missions complete, so the countdown and the map
-            // colours can be exercised without playing them.
+            // Make exactly that many missions complete, so the countdown and
+            // the map colours can be exercised without playing them.
             state.CheckedLocations.RemoveWhere(
                 l => l.EndsWith(" - Mission Complete", StringComparison.Ordinal));
             int added = 0;
@@ -1048,10 +1010,9 @@ public sealed class DebugChannel
         }
 
         // Both branches write state behind the normal paths - one edits the
-        // checked set directly, the other edits the slot hints, and neither
-        // raises a change event. Announce it, or the listeners that now drive
-        // the map and the lock never hear about a change this command exists to
-        // make.
+        // checked set directly, the other edits the slot hints - and neither
+        // raises a change event. Raise it, or the map and the finale lock never
+        // hear about the change.
         ModHooks.RaiseLocationsChanged(state);
 
         ModCore.Log.LogInfo(
@@ -1061,9 +1022,9 @@ public sealed class DebugChannel
     }
 
     /// <summary>Add a location name to this slot's list, as if the server had
-    /// sent it. The map's glyph colouring reads AllLocations, which is empty
-    /// until a connection exists - so without this there is no way to exercise
-    /// the tracker offline.</summary>
+    /// sent it. The map's glyph colouring reads AllLocations, which only a
+    /// connection or a cached slot from an earlier one fills - so with neither,
+    /// this is the way to exercise the tracker offline.</summary>
     private static void LocAdd(string name)
     {
         if (name.Length == 0) return;
@@ -1091,13 +1052,11 @@ public sealed class DebugChannel
         else ModCore.Log.LogWarning("story:open: no farsite button");
     }
 
-    /// <summary>Per-unit state for every nullify target.
-    ///
-    /// Nullifying does not remove the unit from GameSpace.nullifiableUnits and
-    /// does not destroy it - measured, both counts stay flat - so SOMETHING on
-    /// the unit itself has to say it is done. Dump the candidates on a save
-    /// where everything is nullified and on a fresh start, and the flag that
-    /// differs is the answer.</summary>
+    /// <summary>Per-unit state for every nullify target. A nullified unit stays
+    /// in GameSpace.nullifiableUnits and alive; only IsSuppressed() changes
+    /// (proven: nullified-units-stay-in-nullifiable-set
+    /// (docs/proven-requirements.json)). Dumps it beside the other candidate
+    /// flags so that can be re-checked.</summary>
     private static void NullDump()
     {
         var gs = GameSpace.instance;
@@ -1121,44 +1080,23 @@ public sealed class DebugChannel
         ModCore.Log.LogInfo($"DEBUG NULLUNIT: {i} unit(s) in nullifiableUnits");
     }
 
-    /// <summary>Every counted-objective INSTANCE with its map cell and
-    /// done-state, for all three kinds at once.
+    /// <summary>Every counted-objective INSTANCE - nullify, totem, cache - with
+    /// its map cell and done-state, read the way LocationWatcher reads them,
+    /// except that dead nullify units are listed too (alive=False), where
+    /// LocationWatcher skips them before ranking
+    /// (see its summary for where each cell comes from, and InstanceIndex for
+    /// how instances are ordered). Totems use the unit on the same object, else
+    /// the position through UnitManager.GetCellX on both axes, as LocationWatcher
+    /// does.
     ///
-    /// Checks moved from "the Nth one you did" to "this specific
-    /// structure", which needed two things measured rather than assumed: a
-    /// position key that is stable across a save/load, and - for caches -
-    /// whether a COLLECTED one can still be identified at all.
-    ///
-    /// Where the cells come from, all confirmed by reflecting the interop
-    /// metadata rather than guessed (tools/reflect):
-    ///
-    ///   nullify  UnitManager.cellX / .cellY - Int32 properties. The elements of
-    ///            GameSpace.nullifiableUnits are UnitManagers, which is where
-    ///            IsSuppressed() lives.
-    ///   caches   the same, via GameSpace.mustCollect.
-    ///   totems   Totem is a component and carries no cell of its own, so the
-    ///            unit on the same object is tried first and the world position
-    ///            through the game's OWN scalar converter,
-    ///            UnitManager.GetCellX(float), second. This dump passes
-    ///            position.z through GetCellX as well for the second axis;
-    ///            UnitManager.GetCellY exists too (TrapEffects uses it).
-    ///
-    /// NOTE the sets are HashSets, so iteration order is not defined and the
-    /// "raw" index below is NOT an identity - it is printed only to show how
-    /// little it can be trusted. The real index comes from sorting the cells.
-    ///
-    /// The InfoCache sweep at the end is the cache-identity question stated as a
-    /// measurement: mustCollect loses a cache when it is taken, so if the
-    /// InfoCache objects survive collection with a flag of their own, caches
-    /// behave exactly like nullify targets and need no persisted state. Run this
-    /// before and after taking one.</summary>
+    /// The sets are HashSets, so "raw" is iteration order and NOT an identity.
+    /// The trailing InfoCache sweep lists any cache objects left in the
+    /// scene.</summary>
     private static void InstanceDump()
     {
         var gs = GameSpace.instance;
         if (gs == null) { ModCore.Log.LogWarning("inst:dump: no game space"); return; }
-        // gs.specifier is the live current-mission id (storyN), which is what
-        // LocationWatcher.ResolveMission reads and is reliable on both the boot
-        // and the resume-from-save path.
+        // Same source as LocationWatcher.ResolveMission.
         string spec = "?";
         try { spec = gs.specifier ?? "?"; } catch { }
         ModCore.Log.LogInfo($"INST DUMP: mission={spec} maxMustCollect={SafeMaxCollect(gs)}");
@@ -1231,9 +1169,9 @@ public sealed class DebugChannel
         catch (Exception e) { ModCore.Log.LogWarning($"inst:dump caches failed: {e.Message}"); }
         ModCore.Log.LogInfo($"INST CACHE: {k} still in mustCollect");
 
-        // The identity question. If a taken cache still appears here, caches
-        // need no persisted state; if the count only ever equals mustCollect,
-        // a collected cache is unidentifiable from live state alone.
+        // Cross-check against INST CACHE: a collected cache is destroyed and
+        // leaves nothing behind (proven: cache-pickup-is-destroyunit
+        // (docs/proven-requirements.json)).
         int c = 0;
         try
         {
@@ -1263,12 +1201,10 @@ public sealed class DebugChannel
         try { return gs.maxMustCollect; } catch { return -1; }
     }
 
-    /// <summary>The game's own verdict on every objective, on demand.
-    ///
-    /// The mod only dumps this at the moment a mission completes, which is no
-    /// use for a mission being INSPECTED - and the question "did the player
-    /// really nullify these, or does the set just not shrink" can only be
-    /// settled by asking the game rather than by counting units.</summary>
+    /// <summary>The game's own verdict on every objective, on demand. The mod
+    /// dumps this only when a mission completes (LocationWatcher
+    /// DumpObjectiveSlots), which is no use for a mission being
+    /// inspected.</summary>
     private static void ObjDump()
     {
         var gs = GameSpace.instance;
@@ -1292,23 +1228,20 @@ public sealed class DebugChannel
         ModCore.Log.LogInfo($"DEBUG OBJ: nullifiableUnits={nul}");
     }
 
-    /// <summary>Load a SAVED mission, the way the level-select load box does.
-    ///
-    /// Needed because two bugs now have hidden specifically in the RESUMED case
-    /// and `boot:` cannot reach it - it always starts a mission fresh. The
-    /// nullify counter measured progress as a drop from the count at mission
-    /// start, which is zero forever on a save whose targets are already
-    /// destroyed; nothing that only ever starts missions could have found it.
+    /// <summary>Load a SAVED mission, the way the level-select load box does,
+    /// to reach the resumed case that `boot:` (always a fresh start) cannot.
     ///
     /// Drives MissionPanelLoadBoxRow.OnLoad, the same entry point the UI uses
     /// and the one MissionGate already patches, so the gate applies here too.
-    /// Open the mission's panel first with clickplanet:.</summary>
+    /// Open the mission's panel first with clickplanet:. The argument is a
+    /// specifier; a numeric argument loads the first live row, not that
+    /// index.</summary>
     private static void LoadSave(string arg)
     {
-        // FindObjectsOfTypeAll, not FindObjectsOfType: the load rows exist but
-        // are inactive until their panel is shown, and the active-only search
-        // found nothing even with the popup open. Same reason CloseAda uses
-        // it.
+        // FindObjectsOfTypeAll, not FindObjectsOfType: the load rows are
+        // inactive until their panel is shown (proven:
+        // load-rows-inactive-until-panel-shown (docs/proven-requirements.json)).
+        // Same reason CloseAda uses it.
         var rows = UnityEngine.Resources.FindObjectsOfTypeAll<MissionPanelLoadBoxRow>();
         if (rows == null || rows.Length == 0)
         {
@@ -1339,8 +1272,8 @@ public sealed class DebugChannel
         ModCore.Log.LogWarning($"loadsave: no load row matching '{arg}' among {rows.Length}");
     }
 
-    // Invoke a planet's click handler to test the locked-click block. Reports
-    // whether a mission popup is showing afterwards.
+    /// <summary>Invoke a planet's click handler to test the locked-click block.
+    /// Reports whether a mission popup is showing afterwards.</summary>
     private static void ClickPlanet(string arg)
     {
         if (!CW4Archipelago.Core.MissionRules.TryParseSpecifier(arg, out var mission))
@@ -1367,7 +1300,8 @@ public sealed class DebugChannel
 
     /// <summary>Test scaffolding: unpause the sim (clearing every pause owner)
     /// and optionally set the game speed, so a battery can watch an effect play
-    /// out without a human pressing play. "sim:run [speed]" / "sim:pause".</summary>
+    /// out without a human pressing play. "sim:run [speed]" / "sim:hold [off]" /
+    /// "sim:pause".</summary>
     private void Sim(string arg)
     {
         var gs = GameSpace.instance;
@@ -1419,10 +1353,9 @@ public sealed class DebugChannel
         int made = 0;
         for (int i = 0; i < count; i++)
         {
-            // Take the TERRAIN height at the target, not the anchor's. Reusing
-            // the rift lab's Y buried a spawned ERN inside a rise next to the
-            // base - the unit existed, was selectable in dumps, and could not be
-            // seen or used. GetMinHeight is what CellToWorld already uses.
+            // Take the TERRAIN height at the target, not the anchor's (proven:
+            // spawn-at-anchor-height-buries-units (docs/proven-requirements.json)).
+            // GetMinHeight is what TrapEffects.CellToWorld uses.
             var flat = anchor + new Vector3(-8f - 4f * i, 0f, -6f);
             float ground = flat.y;
             try { ground = UnitManager.GetMinHeight(new Vector3(flat.x, 0f, flat.z), 0f, 0, false, false, false); }
@@ -1438,8 +1371,8 @@ public sealed class DebugChannel
     ///
     /// spawn: places relative to the command base, which is fine for a weapon
     /// under test and useless for mining: resource nodes sit at fixed map
-    /// coordinates (story12 has six, at 73,47 and 95,32 and four more) and a
-    /// miner only works ON one.</summary>
+    /// coordinates (story12 has six; proven: archon-resource-node-positions
+    /// (docs/proven-requirements.json)) and a miner only works ON one.</summary>
     private void SpawnAt(string arg)
     {
         var tok = arg.Split(new[] { ' ', ',' }, StringSplitOptions.RemoveEmptyEntries);
@@ -1450,12 +1383,12 @@ public sealed class DebugChannel
             ModCore.Log.LogWarning("spawnat: need 'key x y'");
             return;
         }
-        // Resolve the four known aliases rather than making every caller
-        // remember them. CreateUnitAtPosition wants a UNIT NAME from the
-        // 88-entry registry; the names people reach for are BUILD-PANE KEYS,
-        // which are a different set and silently return null. This channel
-        // lowercases every line, so the comparison is done lowercase and the
-        // registry's own casing is what gets passed on.
+        // Map the four build-pane aliases to registry unit names.
+        // CreateUnitAtPosition wants a registry name, and a build-pane key
+        // silently returns null (docs/in-game-testing.md "5. Spawning uses
+        // DATA NAMES, not build-pane keys"). The key is lowercased here for the
+        // alias match: an alias passes the registry's own casing, any other
+        // name passes on lowercased.
         var key = tok[0].ToLowerInvariant();
         switch (key)
         {
@@ -1476,10 +1409,8 @@ public sealed class DebugChannel
                   + "build-pane keys do not work, and only riftlab, pylon, miner and "
                   + "ernportal are aliased here");
 
-            // And a unit that IS placed is still not a unit the game will use.
-            // CreateUnitAtPosition produces something the simulation never
-            // adopts: it claims no land, joins no network and collects nothing,
-            // at any distance, on clear ground, paused, with instant build on.
+            // A placed unit is still not one the simulation adopts (proven:
+            // spawned-units-not-adopted (docs/proven-requirements.json)).
             // Anything that needs a REAL unit wants CW4DevTools' build:, which
             // drives the game's own UnitBuildGhost.
             if (made != null)
@@ -1494,30 +1425,14 @@ public sealed class DebugChannel
     private void Trap(string arg)
         => DebugTraps.Command(arg.Split(new[] { ' ', ',' }, StringSplitOptions.RemoveEmptyEntries));
 
-    /// <summary>Settle whether powerZoneCells reading 0 on all twenty missions is
-    /// the truth or a broken read.
+    /// <summary>"resources:zonetest": two independent power-zone readers
+    /// (World.GetPowerZone and the raw World.powerZone array) plus a POSITIVE
+    /// CONTROL - write three cells with SetPowerZone, re-count both ways, restore.
+    /// Result: docs/research-findings.md "Power zones: verified absent from the
+    /// campaign (2026-08-31)".
     ///
-    /// It has to be settled rather than assumed, because this project has already
-    /// made exactly this mistake once: the re-fog scan keyed off GetIsFogTerrain
-    /// (the DERIVED "currently dark" flag) instead of GetFogTerrain (the map's
-    /// definition) and confidently reported "no fog cells" on a mission with 7845
-    /// of them. A uniform zero is what that failure looks like from the outside.
-    ///
-    /// Three checks, because one reader agreeing with itself proves nothing:
-    ///   1. Count via World.GetPowerZone(x, y), which is what ResourceDump uses.
-    ///   2. Count via the raw World.powerZone array, an INDEPENDENT reader - it is
-    ///      an Il2CppStructArray of int, i.e. the terrain layer itself.
-    ///   3. A POSITIVE CONTROL: write a zone into three cells with SetPowerZone,
-    ///      re-count both ways, then put the old values back. If a written cell
-    ///      does not show up, the reader is wrong and the survey's zeros mean
-    ///      nothing. If it does, the reader works and the campaign genuinely has
-    ///      no power zones.
-    ///
-    /// Not to be confused with World.desiredPowerZone, which is an array of
-    /// HashSets rather than a terrain layer - player/UI intent, not the map.
-    ///
-    /// This MUTATES the world for a moment. It is a debug command in a throwaway
-    /// session, it restores what it changed, and nothing is saved.</summary>
+    /// This MUTATES the world for a moment; it restores what it changed and
+    /// nothing is saved.</summary>
     private static void ZoneTest()
     {
         var gs = GameSpace.instance;
@@ -1595,17 +1510,15 @@ public sealed class DebugChannel
         }
     }
 
-    /// <summary>Per-mission resource survey for the logic pass: which raw
-    /// resources a map actually ships. Sprayers need bluite, so "does this
-    /// mission have bluite at all" decides whether sprayer can count as offense
-    /// here; miner only matters where there is something to mine.
+    /// <summary>Per-mission resource survey: which raw resources a map actually
+    /// ships. Sprayers burn bluite (they are not offense on any mission -
+    /// docs/randomizer-design.md), and a miner only matters where there is
+    /// something to mine.
     ///
-    /// Counts map deposits (ResourceBlue / ResourceRed / GreenarMother) AND
-    /// POWER ZONE cells - the bright blue ground the player builds Reactors on.
-    /// A reactor swaps between extra energy and producing bluite, so a map with
-    /// power zones is a bluite source with zero deposits. Counting live Reactor
-    /// units instead would always read 0 at mission start, because the PLAYER
-    /// builds them; the terrain is the thing that is fixed per map.</summary>
+    /// Counts map deposits (ResourceBlue / ResourceRed / GreenarMother),
+    /// power-zone cells and PowerZone units, and Reactor units with their ware.
+    /// The campaign has no power zones: docs/research-findings.md "Power zones:
+    /// verified absent from the campaign (2026-08-31)".</summary>
     private static void ResourceDump()
     {
         var gs = GameSpace.instance;
@@ -1625,10 +1538,8 @@ public sealed class DebugChannel
                 case "ResourceBlue": blue++; break;
                 case "ResourceRed": red++; break;
                 case "GreenarMother": greenar++; break;
-            // A second, independent reader for power zones. The 88-name registry
-            // contains a PowerZone type and there is a PowerZoneBuildGhost, so
-            // zones exist as OBJECTS - counting only the terrain layer would miss
-            // a map that carries them some other way.
+                // Second power-zone reader: zones as OBJECTS (the registry
+                // has a PowerZone type), in case a map carries them that way.
             case "PowerZone": powerZoneUnits++; break;
                 case "Reactor":
                     reactors++;
@@ -1670,11 +1581,12 @@ public sealed class DebugChannel
             (wares.Length > 0 ? $" ({wares})" : "") + extra);
     }
 
-    /// <summary>Lists every build-pane button the game actually offers, with the
-    /// unit key each one builds. Settles which buildables the AP whitelist
-    /// covers: UnitGate drives 26 BuildUnitManager availability flags, so any
-    /// button whose key is not one of those 26 is a building the mod cannot
-    /// gate. Reactor is the open question.</summary>
+    /// <summary>Lists every build-pane button by object name with its active
+    /// state. Compare against UnitGate.Setters: a button with no availability
+    /// flag there is a building the mod cannot gate. Button object names are
+    /// not unit keys ("ReactorButton" is the miner's) - see
+    /// docs/research-findings.md "Corrections and panel-flag results (v0.23
+    /// final)".</summary>
     private static void PaneDump()
     {
         var panes = GameUtil.AllPanes(true);
@@ -1691,9 +1603,9 @@ public sealed class DebugChannel
                 {
                     if (b == null) continue;
                     var go = b.gameObject;
-                    // activeInHierarchy separates "exists in the prefab" from
-                    // "actually offered to the player" - the availability flags
-                    // work by toggling these on and off.
+                    // activeInHierarchy. On the struct tab this reflects
+                    // paging, NOT availability - the "units" command's
+                    // structButtons tracks availability (docs/developing.md).
                     if (go != null) names.Add(go.name + (go.activeInHierarchy ? "=ON" : "=off"));
                 }
             }
@@ -1744,11 +1656,13 @@ public sealed class DebugChannel
     ///                      the "Collect" objective completes on.
     ///   nullifiableUnits - enemy structures that can be nullified; the
     ///                      "Nullify" objective completes on these.
-    ///   InfoCache        - message/lore caches, each with a `retrieved` flag.
+    ///   InfoCache        - the same caches counted from gs.units, with their
+    ///                      `retrieved` (lore-reveal) flag. A pickup destroys the
+    ///                      unit and never sets it (proven: cache-pickup-is-destroyunit
+    ///                      (docs/proven-requirements.json)).
     ///   Totem            - totems, fed wares to activate.
-    /// Written when the design gave ONE location per objective type per
-    /// mission, to size the alternative. Nullify, Totems and Collect are now one
-    /// location per instance (LocationWatcher).</summary>
+    /// Nullify, Totems and Collect are one location per instance
+    /// (LocationWatcher).</summary>
     private static void CountsDump()
     {
         var gs = GameSpace.instance;
@@ -1782,8 +1696,6 @@ public sealed class DebugChannel
         catch { }
 
         // Is the rift lab already on the map, or must the player place it?
-        // Missions that ship a placed base are the only ones playable if the
-        // Rift Lab itself becomes an unlockable item - a natural starter set.
         bool basePlaced = false;
         try
         {
@@ -1804,11 +1716,10 @@ public sealed class DebugChannel
             try { if (u.TryCast<InfoCache>()?.retrieved == true) retrieved++; } catch { }
         }
 
-        // The AUTHORED objective targets. This is the number that matters for
-        // sizing locations: MissionObjectiveData.count is what the objective
-        // panel shows as "0/N", so it already accounts for units that spawn
-        // during play rather than existing at load. The live counts above are
-        // only a start-of-mission floor.
+        // The authored objective slots, for reference only. MissionObjectiveData.count
+        // and .enabled are unreliable (proven: farsite-collect-slot-reads-disabled
+        // (docs/proven-requirements.json)); the live sets above are what locations
+        // are sized from.
         var objs = new System.Collections.Generic.List<string>();
         try
         {

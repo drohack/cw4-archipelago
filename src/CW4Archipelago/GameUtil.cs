@@ -5,68 +5,27 @@ using UnityEngine;
 namespace CW4Archipelago;
 
 /// <summary>
-/// Shared IL2CPP-safe helpers ported from the probe. After LoadGame destroys
-/// the previous mission scene, Resources scans can return DESTROYED instances,
-/// so everything is liveness-checked; interop wrappers are compared by
-/// .Pointer, never by reference.
+/// Shared IL2CPP-safe helpers. After LoadGame destroys the previous mission
+/// scene, Resources scans can return DESTROYED instances, so everything is
+/// liveness-checked; interop wrappers are compared by .Pointer, never by
+/// reference (proven: interop-wrappers-compare-by-pointer
+/// (docs/proven-requirements.json)).
 /// </summary>
 public static class GameUtil
 {
-    // UnitManager.enemy is NOT a player/enemy discriminator: story3 reports Pod,
-    // Ultrac and SuperTower (all hostile) with enemy=false, and only Emitter
-    // with enemy=true. So anything that buffs or debuffs "the player's units"
-    // must filter on the authoritative list instead - the unit keys the player
-    // can actually build, matched through UnitManager.GetDataName().
-    //
-    // GetDataName() does NOT return the build-pane key for every buildable, and
-    // an earlier version of this comment claimed CommandBase was "the lone
-    // alias". It is not: riftlab, pylon, miner, porter and ernportal are all
-    // build-pane keys with no registry entry, and three more units are CMODs that
-    // return a GUID instead of any name at all. The full table is in
-    // docs/research-findings.md, "Unit naming"; the aliases are below.
     private static HashSet<string>? _playerKeys;
 
-    // WHY THIS LIST EXISTS: Core.UnitRules.ItemToUnit holds BUILD-PANE KEYS, not
-    // the game's unit names. The game's registry (UnitData.unitConstants, 88
-    // entries) contains no "pylon", "miner", "porter" or "riftlab", so
-    // GetDataName() can never return them and those buildings fell straight
-    // through this filter - trap stun, weapon drain and spore targeting all
-    // silently skipped them until 2026-08-28.
-    //
-    //     riftlab -> CommandBase      pylon      -> TowerBridge
-    //     miner   -> Collector        ernportal  -> ERNInterface
-    //
-    // Also player-buildable but absent from UnitRules: SuperTower, Reactor,
-    // DeliveryPad, StoragePad, Stash and the drones. SuperTower is ambiguous
-    // (player button, but also pre-placed on maps).
-    //
-    // PORTER, resolved 2026-08-31, and it needed a FOURTH name space to explain.
-    // Button GameObject names match neither the build-pane key nor the unit name:
-    // granting one item at a time and watching structButtons go 1 -> 2 -> 3, then
-    // reading the pane's own labels against the GameObject list, gives
-    //
-    //     label PYLON  -> SuperTowerButton      label MINER  -> ReactorButton
-    //     label PORTER -> DeliveryPadButton
-    //
-    // So the porter is the DELIVERY family, and DeliveryPad, DeliveryDrone,
-    // StoragePad and Stash are all already in this list - per-unit effects were
-    // covering porters after all. The registry (dumped in full into
-    // research-findings.md) contains no Porter and spawn:Porter places nothing,
-    // which is consistent: "porter" is only ever a build-pane key.
-    //
-    // CONFIRMED by building one, 2026-08-31, because a button's object name does
-    // not prove which prefab it places - PYLON's button is SuperTowerButton yet
-    // the unit is TowerBridge. A hand-placed porter dumps as
-    //
-    //     DeliveryPad/DeliveryPad=MINEx1   DeliveryDrone/DeliveryDrone=MINEx1
-    //
-    // both already in this list, and ReportSkippedBuild stayed quiet about them
-    // (its only complaints were Pod and Shot - an enemy and a projectile). So
-    // there was never a coverage gap here.
-    //
-    // Full three-name-space explanation, the discriminators that do NOT work
-    // (UnitManager.enemy, UnitConstants.ENEMY), and how to re-derive the mapping:
-    // docs/research-findings.md, "Unit naming". CW4DevTools (Home key) dumps it.
+    // Player-buildable unit names that Core.UnitRules does not hold as such:
+    // UnitRules holds BUILD-PANE KEYS, and riftlab -> CommandBase,
+    // pylon -> TowerBridge, miner -> Collector, ernportal -> ERNInterface and
+    // porter -> DeliveryPad + DeliveryDrone (proven: porter-is-deliverypad-and-drone
+    // (docs/proven-requirements.json)) have different unit names. Plus pads,
+    // drones and units with no item. SuperTower, Reactor, StoragePad and Stash
+    // are listed unverified (no player build of them is proven; the
+    // SuperTowerButton is PYLON's and places a TowerBridge), and SuperTower is
+    // also pre-placed on maps as a neutral tower that becomes the player's once
+    // connected. Mapping and how to re-derive it: see docs/research-findings.md
+    // "Unit naming: build-pane keys vs unit names (2026-08-28)".
     private static readonly string[] ExtraPlayerKeys =
     {
         "ern", "CommandBase", "TowerBridge",
@@ -76,10 +35,15 @@ public static class GameUtil
         "TerpDrone", "GreenarDrone", "Bomber", "ACBomber", "Rocket",
     };
 
+    /// <summary>Whether a unit is the player's. UnitManager.enemy does not
+    /// separate player from hostile units (proven:
+    /// enemy-flags-do-not-identify-hostiles (docs/proven-requirements.json)), so
+    /// this matches the unit names the player can build through
+    /// UnitManager.GetDataName(), plus player CMODs.</summary>
     public static bool IsPlayerUnit(UnitManager u)
     {
-        // ItemAlsoUnlocks too: the greenar refinery has no item of its own any
-        // more (Factory unlocks it), but it is still the player's building.
+        // ItemAlsoUnlocks too: the greenar refinery has no item of its own
+        // (Factory unlocks it), but it is the player's building.
         _playerKeys ??= new HashSet<string>(
             System.Linq.Enumerable.Concat(
                 System.Linq.Enumerable.Concat(Core.UnitRules.AlwaysAvailable, Core.UnitRules.ItemToUnit.Values),
@@ -94,11 +58,8 @@ public static class GameUtil
             if (key == null) return false;
             if (_playerKeys.Contains(key)) return true;
             // A CMOD unit's GetDataName() returns a GUID, never a name, so no
-            // name whitelist can ever match one - and airship, bertha and sweeper
-            // are CMODs. Without this they fall through, which meant trap stun,
-            // ammo drain and spore targeting silently skipped three of the
-            // player's units: the same bug class that skipped pylons and miners
-            // until 2026-08-28, fixed in CW4DevTools at the time but never here.
+            // name list can match one - and airship, bertha and sweeper are
+            // CMODs.
             //
             // The ownership test is data-driven on purpose, so a new custom unit
             // needs no code change: a non-empty playerMenuUnitName means the unit
@@ -205,8 +166,8 @@ public static class GameUtil
     ///
     /// CW4 terrain has height, so a world position is only meaningful once its
     /// Y comes from the ground UNDER it. Taking Y from some other unit puts the
-    /// new one underground wherever the terrain rises - which is exactly how
-    /// granted ERNs ended up buried, reported from a playthrough on v0.1.6.
+    /// new one underground wherever the terrain rises (proven:
+    /// spawn-at-anchor-height-buries-units (docs/proven-requirements.json)).
     ///
     /// Same call the trap effects use for their own placement
     /// (TrapEffects.CellToWorld). Returns the fallback if the game refuses.</summary>

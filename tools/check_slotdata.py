@@ -3,11 +3,8 @@
 Usage (run from inside the Archipelago clone, which owns the pickle's classes):
     python ../tools/check_slotdata.py <multidata> required_objectives story2
 
-Exists because a harness reused whatever seed was newest in .aptest/server/ and
-that one predated `required_objectives`. The key was simply absent, so the
-feature under test could not fire and the run reported a product failure while
-measuring a seed incapable of exercising it. A harness that depends on a slot
-data field should assert the field is there first.
+A harness that depends on a slot_data key asserts it is present first, so a
+stale seed fails as a stale seed rather than as a product failure.
 
 Exits 0 and prints the value when present, exits 1 when not.
 """

@@ -7,10 +7,8 @@ namespace CW4Archipelago.Core.Tests;
 
 /// <summary>
 /// The connect-time reconcile: what offline progress survives, and what must
-/// not cross from one multiworld into another.
-///
-/// Each of the first three tests below reproduces a defect that was live in
-/// v0.1.5. They failed before SessionReconcile existed.
+/// not cross from one multiworld into another. See
+/// docs/design/2026-09-04-offline-and-disconnects.md "The four defects this replaced".
 /// </summary>
 public class SessionReconcileTests
 {
@@ -20,8 +18,9 @@ public class SessionReconcileTests
     [Fact]
     public void OfflineChecksAreOwedToTheServerOnConnect()
     {
-        // The hard requirement from docs/adding games.md: checks made while
-        // disconnected must be sent on connection, not lost, not reverted.
+        // The hard requirement from Archipelago's docs/adding games.md: checks
+        // made while disconnected must be sent on connection, not lost, not
+        // reverted.
         var live = Live("seedA", "Droha");
         live.MarkChecked("Home - Totem 1", connected: false);
 
@@ -38,9 +37,8 @@ public class SessionReconcileTests
     [Fact]
     public void ChecksFromAnotherSeedAreNotReplayedIntoThisOne()
     {
-        // The old test was `State.Slot == slot`, with no seed comparison. Since
-        // location names are identical across seeds, a check earned in seedA
-        // was accepted by seedB's server as a real check there.
+        // Location names are identical across seeds, so a seedA check must
+        // never reach seedB's server.
         var live = Live("seedA", "Droha");
         live.MarkChecked("Home - Totem 1", connected: false);
 
@@ -58,8 +56,7 @@ public class SessionReconcileTests
     public void AGoalReachedOfflineIsStillOwedOnConnect()
     {
         // CommonClient keeps finished_game precisely "to signal that status
-        // should be updated to Goal after reconnecting". Beating the finale
-        // while the server was down used to be dropped silently.
+        // should be updated to Goal after reconnecting".
         var live = Live("seedA", "Droha");
         live.GoalPending = true;
 
@@ -157,10 +154,6 @@ public class SessionReconcileTests
     [Fact]
     public void TheTrapMarkRoundTripsThroughTheStore()
     {
-        // The old test for this asserted a property assignment in memory and
-        // was named as if it proved persistence. It never touched the store -
-        // where the field was in fact missing from the DTO entirely, so it
-        // reset to zero on every launch.
         var dir = Path.Combine(Path.GetTempPath(), "cw4-reconcile-" + Guid.NewGuid().ToString("N"));
         try
         {

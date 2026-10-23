@@ -6,7 +6,8 @@ namespace CW4Archipelago.Appliers;
 /// <summary>
 /// Blocks launching or save-loading a mission whose Mission Unlock is not held.
 /// Harmony prefixes on GalaxyMissionPanel.OnLaunch and
-/// MissionPanelLoadBoxRow.OnLoad (both proven safe in the probe).
+/// MissionPanelLoadBoxRow.OnLoad. proven: launch-and-load-prefixes-block-safely
+/// (docs/proven-requirements.json)
 /// </summary>
 [HarmonyPatch]
 public static class MissionGate
@@ -22,9 +23,6 @@ public static class MissionGate
     /// they are simply not in the randomizer.
     ///
     /// "Is it unlocked?" - only then, and only for the 20 in the roster.
-    ///
-    /// This USED to fail open for anything that was not "storyN", which meant a
-    /// SPAN map swapped into the spiral was launchable regardless of AP state.
     /// </summary>
     public static bool Allowed(string? specifier)
     {

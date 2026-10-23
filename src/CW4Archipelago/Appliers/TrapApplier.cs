@@ -13,9 +13,8 @@ namespace CW4Archipelago.Appliers;
 /// which also survives quitting and reloading.
 ///
 /// FIRE IN A MISSION. A trap received at the menu has nothing to act on - a
-/// spore strike with no map is simply lost. Those wait, and go off on the next
-/// mission, one per tick so a backlog does not arrive as a single unsurvivable
-/// wall.
+/// spore strike with no map is simply lost. Those wait until the next mission
+/// has a placed rift lab, then fire one per frame.
 /// </summary>
 public sealed class TrapApplier
 {
@@ -25,25 +24,18 @@ public sealed class TrapApplier
         if (gs == null || GameSpace.editMode)
             return;                      // no mission: hold the queue
         if (gs.commandBase == null)
-            return;                      // mission still materialising
+            return;                      // no rift lab placed yet (a campaign mission starts with it in hand)
 
         var state = ModCore.Client.State;
         if (state.TrapsApplied >= state.ReceivedItems.Count)
             return;
 
-        // One per tick. A backlog should sting repeatedly, not all at once.
+        // One per frame, so each effect gets its own call and log line.
         var item = state.ReceivedItems[state.TrapsApplied];
         state.TrapsApplied++;
 
-        // Boons share this counter deliberately. Both traps and boons must fire
-        // EXACTLY once and must not replay when a reconnect re-delivers the
-        // whole received list, and that is the only hard part - so there is one
-        // mechanism for it rather than two that can drift.
-        //
-        // Checked BEFORE the trap test, because a boon is not a trap and the
-        // trap test returns. That return is what made every boon dead code:
-        // FireBoon existed with no caller for a whole session while 63 of 236
-        // pool items quietly did nothing.
+        // Boons share TrapsApplied deliberately (see BoonRules). Checked BEFORE
+        // the trap test, which returns for anything that is not a trap.
         if (BoonRules.IsBoon(item))
         {
             ModCore.Log.LogInfo($"BOON: {item}");
@@ -73,7 +65,7 @@ public sealed class TrapApplier
             case BoonRules.EnergyCache: BoonEffects.EnergyCache(0f); return;
             case BoonRules.FieldShield: BoonEffects.Shield(); return;
             // Grants every ware the factory has a channel for; see
-            // BoonRules.ResourceCache for why this is one item, not three.
+            // BoonRules.ResourceCache for why this is one item, not one per ware.
             case BoonRules.ResourceCache: BoonEffects.ResourceCache(); return;
         }
     }

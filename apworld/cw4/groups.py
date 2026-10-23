@@ -2,9 +2,9 @@
 
 Archipelago lists these as encouraged features for a world, and they are not
 cosmetic: a group name works anywhere an item or location name does. That means
-`!hint Traps`, and yaml entries like `non_local_items: [Units]` or
-`exclude_locations: [Founders]` - which is the difference between a player being
-able to express "keep my units in my own world" in one line versus twenty-three.
+`!hint Traps`, and yaml entries like `local_items: [Units]` or
+`exclude_locations: [Founders]` - so a player can say "keep my units in my own
+world" in one line.
 
 Groups are derived from the same tables that build the pool, so they cannot drift
 from the items that actually exist.
@@ -46,17 +46,16 @@ _ECONOMY = ["Miner", "Factory", "ERN Portal", "Porter", "Platform",
 # Limits note below: a group must not name an item that is never generated.
 _UNITS = (set(UNIT_ITEMS) | set(BONUS_UNIT_ITEMS)) - RETIRED_ITEMS
 
+# No "Build Limits" group: those items are never generated, and a group that
+# resolves to nothing would make a yaml list silently do nothing. "Traps" uses
+# POOL_TRAP_ITEMS for the same reason. "Mission Unlocks" holds the campaign's
+# twenty only; the SPAN unlocks (experimental) are not in it.
 ITEM_NAME_GROUPS = {
     "Mission Unlocks": set(MISSION_UNLOCK_ITEMS),
     "Units": _UNITS,
     "Weapons": {n for n in _WEAPONS if n in _UNITS},
     "Economy": {n for n in _ECONOMY if n in _UNITS},
     "Traps": set(POOL_TRAP_ITEMS),
-    # No "Build Limits" group: those items are not generated, so the group would
-    # match nothing. Groups exist to be typed into a yaml or a !hint, and one that
-    # silently resolves to an empty set is worse than a name that does not exist -
-    # `exclude_locations` would appear to work and do nothing. Groups derive from
-    # the POOL_ tables for exactly this reason, the way "Traps" does.
     "Upgrades": {ENERGY_STORAGE_ITEM, BASE_GENERATION_ITEM, PROGRESSIVE_ERN},
 }
 
@@ -79,11 +78,8 @@ def _by_kind(kind: str) -> set:
 # One group per mission, named exactly as the mission is - so a player can write
 # `exclude_locations: [Tower of Darkness]` without listing sixteen checks - plus
 # one per kind, for "I do not want to hunt every cache".
-# SPAN missions get groups too. Without them the per-mission groups stop
-# PARTITIONING the location set, so `exclude_locations: [<mission>]` would
-# silently miss every SPAN check - which is what
-# test_mission_groups_cover_every_location caught the moment SPAN locations
-# existed.
+# SPAN missions get groups too, so the per-mission groups partition every
+# location (test_mission_groups_cover_every_location).
 LOCATION_NAME_GROUPS = {ALL_MISSION_TITLES[n]: _mission_locations(n)
                         for n in ALL_MISSION_NUMBERS}
 LOCATION_NAME_GROUPS.update({

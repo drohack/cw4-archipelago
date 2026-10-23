@@ -8,17 +8,12 @@ namespace CW4DevTools;
 
 /// <summary>
 /// File-command channel so the dev tools can be driven without a keyboard:
-/// write a line to &lt;game&gt;/BepInEx/cw4dev-commands.txt and it runs on the
-/// next tick.
+/// write lines to &lt;game&gt;/BepInEx/cw4dev-commands.txt and they run at the
+/// next poll (about twice a second).
 ///
-/// This exists because the survey work previously borrowed the RANDOMIZER's
-/// debug channel to boot missions and take screenshots - which meant enabling
-/// the whole Archipelago layer just to test a cheat, and that layer then stayed
-/// enabled by accident. Anything needed to drive or diagnose the dev tools
-/// belongs here, in the plugin it belongs to.
-///
-/// Deliberately no Archipelago commands: no connect, no items, no checks. If a
-/// test needs those, it is a randomizer test and belongs in its batteries.
+/// Drives and diagnoses the dev tools only, so a cheat can be tested without
+/// the Archipelago layer. Deliberately no Archipelago commands (no connect,
+/// items or checks); those belong to CW4Archipelago.Debug.
 /// </summary>
 public sealed class DevCommands
 {
@@ -93,47 +88,29 @@ public sealed class DevCommands
                         "spawn:<UnitName> [n] | build:[unit] <x> <y> | build:scan <unit> [x y] | build:chain [x y [hop]] | " +
                         "shot:<path> | dump | story:open | " +
                         "planets:dump | obj:dump | buildings:dump | map:dump <path> | " +
-                        "totems:dump | wares:names | " +
+                        "totems:dump | wares:names | save:auto | " +
                         "overlay:dump | " +
                         "null:* | energy:* | " +
                         "span:open | span:list | span:boot <guid> | " +
-                        "span:swap <planet> <spanguid> | span:icons <planet> <slots> | " +
-                        "span:play <planet> | span:goto | " +
+                        "span:swap <planet> <spanguid> [mask] | span:icons <planet> <slots> | " +
+                        "span:play <planet> | span:goto <planet> | " +
                         "set:<cheat>=on|off)");
     }
 
-    /// <summary>Places a unit the way a PLAYER does, at cell x,y.
+    /// <summary>Places a unit the way a PLAYER does, at cell x,y: the held
+    /// UnitBuildGhost's <c>SetPosition</c> then <c>Build()</c>, the same calls a
+    /// mouse click makes, so the sim adopts the unit. <c>spawn:</c>
+    /// (<c>CreateUnitAtPosition</c>) makes units the sim never adopts
+    /// (docs/research-findings.md "The game's own build path, and a real cache
+    /// pickup"). proven: spawned-units-not-adopted (docs/proven-requirements.json)
     ///
-    /// <para>This is not a second <c>spawn:</c>. They use different game code and
-    /// only one of them produces a unit the simulation treats as real:</para>
+    /// <para><c>build:&lt;unit&gt; &lt;x&gt; &lt;y&gt;</c> first fills the hand
+    /// through the pane's own handler (FillHand; <c>riftlab</c> presses the
+    /// landing button). <c>build:&lt;x&gt; &lt;y&gt;</c> places whatever is
+    /// already held.</para>
     ///
-    /// <list type="bullet">
-    /// <item><c>spawn:</c> calls <c>CreateUnitAtPosition</c>, which makes a unit
-    /// the sim never adopts. Measured on Home 2026-09-18: a rift lab and a tower
-    /// spawned five cells from the info cache, on clear height-3 ground, placed
-    /// while paused with instant build on, still read energyProduction=0 and
-    /// never collected the cache. It is not creep, burial, distance or ghost
-    /// state - the unit claims no land, so there is no network.</item>
-    /// <item><c>build:</c> drives the ghost the game itself builds from:
-    /// <c>SetPosition</c> then <c>Build()</c>, the same two calls a mouse click
-    /// makes. <c>Build()</c> calls <c>CreateUnit</c> from inside the game's own
-    /// path, so whatever adoption a hand-placed unit gets, this gets.</item>
-    /// </list>
-    ///
-    /// <para>Two forms, because the rift lab arrives differently from everything
-    /// else. <c>build:&lt;x&gt; &lt;y&gt;</c> places what is ALREADY in the
-    /// player's hand - which at a mission's landing prompt is the rift lab, held
-    /// in <c>InputManager.unitToBuild</c>. That is the landing click, and it is
-    /// why this command exists: <c>boot:</c> leaves a mission at that prompt, and
-    /// synthetic mouse input does not reach CW4's UI.
-    /// <c>build:&lt;unit&gt; &lt;x&gt; &lt;y&gt;</c> first fills the hand by
-    /// invoking the left pane's own button handler (<c>BuildUnitTower</c> and
-    /// friends), then places it.</para>
-    ///
-    /// <para>Reports what it ACHIEVED, not that it ran: the legality verdict, the
-    /// Build() return, and whether GameSpace.commandBase is non-null afterwards.
-    /// Every outcome logs a line starting DEVCMD build, so a harness greps one
-    /// anchor and a failure never reads like a hung mod.</para>
+    /// <para>Logs what it achieved (legal, built, commandBase), every outcome on
+    /// a line starting DEVCMD build.</para>
     /// </summary>
     private void Build(string arg)
     {
@@ -175,7 +152,8 @@ public sealed class DevCommands
         if (ubg == null)
         {
             _log.LogWarning(unit == null
-                ? "DEVCMD build: nothing in hand - at a landing prompt the rift lab should be there, so this means the mission is past it"
+                ? "DEVCMD build: nothing in hand - name the unit (build:<unit> <x> <y>); " +
+                  "at a landing prompt use build:riftlab <x> <y>, which presses the rift lab button"
                 : $"DEVCMD build {unit}: the left pane handler ran but put nothing in hand");
             return;
         }
@@ -205,32 +183,19 @@ public sealed class DevCommands
         if (!built && !legal) ReportNearestLegal(ubg, x, y);
     }
 
-    /// <summary>Lands the rift lab and walks a tower line to a target cell, so a
-    /// harness reaches an objective in one command instead of a hand-tuned list
-    /// of coordinates per map.
+    /// <summary>Lands the rift lab (unless one is down) and walks a tower line to
+    /// a target cell, by default the first outstanding info cache, so a harness
+    /// needs no per-map coordinates.
     ///
-    /// <para>With no arguments it aims at the first outstanding info cache,
-    /// which is what every cache test wants and removes the last per-map
-    /// constant from the harness.</para>
+    /// <para>Hops default to 6 and halve when a hop gets no closer; tower range
+    /// counts height. proven: tower-range-is-3d (docs/proven-requirements.json)</para>
     ///
-    /// <para>Two things here were learned the hard way and are why the hops are
-    /// short and the lab is not placed where asked:</para>
+    /// <para>The lab goes on the legal cell nearest the target, because a lab
+    /// needs a footprint. proven: home-riftlab-nearest-legal-cell
+    /// (docs/proven-requirements.json)</para>
     ///
-    /// <list type="bullet">
-    /// <item><b>Tower range is 3D.</b> Eleven cells is the horizontal figure;
-    /// height counts too, so a hop that measures nine on a flat map dump is over
-    /// range wherever the ground steps. Hops of three keep every link inside
-    /// range no matter what the terrain does, at the cost of a few more towers -
-    /// which cost nothing here.</item>
-    /// <item><b>The lab needs a footprint.</b> On Home the nearest cell the game
-    /// will accept a lab on is twenty away from the cache, so asking for one next
-    /// to the target simply fails. The scan finds the nearest legal cell and the
-    /// chain starts from wherever that turns out to be.</item>
-    /// </list>
-    ///
-    /// <para>Leaves the towers UNBUILT on purpose - the caller decides whether to
-    /// cheat them up with instantbuild or let the lab build them, and a lab that
-    /// builds them is itself the proof they are connected.</para>
+    /// <para>Towers are left UNBUILT: the caller chooses instant build, or lets
+    /// the lab build them as proof they are connected.</para>
     /// </summary>
     private void Chain(int tx, int ty, int hop)
     {
@@ -287,26 +252,19 @@ public sealed class DevCommands
         try { tw = im.unitToBuild; } catch { }
         if (tw == null) { _log.LogWarning("DEVCMD build chain: no tower ghost in hand"); return; }
 
-        // Hop size is a trade, and the first version got it backwards by being
-        // timid. Towers reach 11 cells horizontally and range is 3D, so 6 is
-        // still comfortably inside it over any terrain step - and HALVES the
-        // tower count. That matters more than the margin does: with instant
-        // build off the lab has to send packets to every one of them, and its
-        // GEN is small, so a chain of tiny hops spends its energy budget
-        // crawling rather than arriving. The distance that decides the pickup
-        // is the LAST tower's distance from the item, which the loop does not
-        // control at all - the final placement below is what controls it.
+        // Default hop 6: inside tower range (11 horizontal, 3D) over a terrain
+        // step, and half the towers of a 3-cell hop, which matters when the lab
+        // has to pay to build each one. The final placement below, not this
+        // loop, sets the last tower's distance to the target.
         int HOP = hop > 0 ? hop : 6;
         int cx = lx, cy = ly, towers = 0;
         for (int guard = 0; guard < 200; guard++)
         {
             int dx = tx - cx, dy = ty - cy;
             int dist = Math.Max(Math.Abs(dx), Math.Abs(dy));
-            // Stop as soon as the last tower covers the target. Stopping at 1
-            // instead ran the guard out at 200 towers on every map: inside one
-            // hop the waypoint rounds onto ground the ghost refuses, the nearest
-            // legal cell is beside it rather than nearer, and the loop places
-            // tower after tower without ever closing the gap.
+            // Stop within one hop: inside that, waypoints round onto refused
+            // ground and the loop stops closing the gap. The final placement
+            // below covers the rest.
             if (dist <= HOP) break;
             int steps = Math.Max(Math.Abs(dx), Math.Abs(dy));
             int wx = cx + (int)Math.Round((double)dx * HOP / steps);
@@ -320,13 +278,10 @@ public sealed class DevCommands
             int moved = Math.Max(Math.Abs(tx - px), Math.Abs(ty - py));
             cx = px; cy = py;
 
-            // A hop that does not get closer is not the end of the road, it is a
-            // hop that was too long. Tower legality tightens once a lab is down
-            // - the cell must be reachable from the network - so a six-cell
-            // waypoint over creeper or a gap resolves to the nearest legal cell
-            // BEHIND it, and the first version read that as a dead end and
-            // stopped 16 cells short of Far York Farm's cache. Shorten and try
-            // again; only a stall at hop 1 is genuinely blocked.
+            // A hop that gets no closer was too long: once a lab is down a cell
+            // must be network-reachable, so the nearest legal cell can lie
+            // behind the waypoint. Halve the hop and retry; only a stall at
+            // hop 1 is blocked.
             if (moved >= dist)
             {
                 if (HOP > 1) { HOP = HOP > 2 ? HOP / 2 : 1; continue; }
@@ -339,15 +294,10 @@ public sealed class DevCommands
             if (tw == null) break;
         }
 
-        // FINISH ON THE TARGET, not wherever the hops ran out. The loop stops
-        // once it is within one hop, which leaves the last tower up to three
-        // cells short - and then the nearest legal cell to that waypoint can
-        // drift further still, in any direction. On Home that was the
-        // difference between collecting the cache and ending beside it: the
-        // run that first worked finished two cells out.
-        //
-        // So place one more tower at the legal cell nearest the TARGET itself.
-        // It is within a hop of the last one by construction, so it is in range.
+        // FINISH ON THE TARGET: the loop stops within one hop (up to HOP cells
+        // short), and the nearest legal cell to the last waypoint can drift
+        // further. So place one more tower at the legal cell nearest the
+        // target itself, within a hop of the last tower.
         if (tw != null && NearestLegal(tw, tx, ty, out int ex, out int ey)
             && (ex != cx || ey != cy))
         {
@@ -356,9 +306,8 @@ public sealed class DevCommands
             if (okEnd) { towers++; cx = ex; cy = ey; }
         }
 
-        // Leave the hand EMPTY. A ghost left held renders as a unit that is not
-        // there, which reads as an extra building in a screenshot and is how a
-        // "there are two rift labs" turns out to be one lab and one ghost.
+        // Leave the hand EMPTY: a held ghost renders like a placed unit in
+        // screenshots.
         try
         {
             var pane = UnityEngine.Object.FindObjectOfType<LeftPane>();
@@ -371,9 +320,8 @@ public sealed class DevCommands
         _log.LogInfo($"DEVCMD build chain: lab ({lx},{ly}), {towers} towers, ends ({cx},{cy}), {left} from ({tx},{ty})");
     }
 
-    /// <summary>First cell the ghost accepts, searched outward from x,y. Shared by
-    /// the chain and by the failure report, so both agree on what "nearest"
-    /// means.</summary>
+    /// <summary>First cell the ghost accepts, in square rings outward from x,y,
+    /// radius 0 to 40. Used by Chain.</summary>
     private bool NearestLegal(UnitBuildGhost ubg, int x, int y, out int fx, out int fy)
     {
         fx = fy = -1;
@@ -395,9 +343,9 @@ public sealed class DevCommands
         return false;
     }
 
-    /// <summary>Rings outward from a refused cell and names the first legal one.
-    /// Silent if nothing within twelve cells works, which is itself the answer:
-    /// the problem is the area, not the cell.</summary>
+    /// <summary>Rings outward from a refused cell and logs the first legal one,
+    /// or "none within 12", which means the area is the problem, not the
+    /// cell.</summary>
     private void ReportNearestLegal(UnitBuildGhost ubg, int x, int y)
     {
         for (int r = 1; r <= 12; r++)
@@ -418,14 +366,10 @@ public sealed class DevCommands
         _log.LogInfo($"DEVCMD build nearest legal cell: none within 12 of ({x},{y})");
     }
 
-    /// <summary>Asks the ghost for every cell on the map it would accept.
-    ///
-    /// <para>Written because "no legal cell within twelve" is an answer that
-    /// cannot be acted on: it does not distinguish a bad neighbourhood from a
-    /// ghost that refuses everywhere. A whole-map count settles which, and when
-    /// there IS a legal area it names where, so the next command is known rather
-    /// than guessed. Twenty thousand IsLegal calls cost a frame and run only
-    /// when asked.</para></summary>
+    /// <summary>Counts every map cell the ghost accepts, with the bounding box
+    /// and (given x y) the nearest legal cell. Separates a bad neighbourhood from
+    /// a ghost that refuses everywhere. One IsLegal call per cell, only when
+    /// asked.</summary>
     private void Scan(string unit, int tx, int ty)
     {
         var gs = GameSpace.instance;
@@ -453,9 +397,9 @@ public sealed class DevCommands
                 if (n <= 5) first += $" ({cx},{cy})";
                 if (tx >= 0)
                 {
-                    // Chebyshev, because that is the metric tower range uses -
-                    // a cell eleven away diagonally is in range, so ranking by
-                    // Euclidean distance would recommend the wrong cell.
+                    // Chebyshev distance (square rings), as Chain uses.
+                    // tools/reachability.py models tower reach as Euclidean;
+                    // the true metric is not settled here.
                     int d = Math.Max(Math.Abs(cx - tx), Math.Abs(cy - ty));
                     if (d < bestD) { bestD = d; bestX = cx; bestY = cy; }
                 }
@@ -476,20 +420,18 @@ public sealed class DevCommands
     /// left pane's own click handler, the <c>story:open</c> trick rather than a
     /// faked mouse event.
     ///
-    /// <para>The handlers are named <c>BuildUnit&lt;Thing&gt;</c> - one per unit,
-    /// forty of them - so this resolves by name instead of carrying a forty-case
-    /// switch that would rot the first time a unit is added. The name wanted is
+    /// <para>The handlers are named <c>BuildUnit&lt;Thing&gt;</c>, one per unit,
+    /// so this resolves by name rather than a switch that would rot when a unit
+    /// is added. The name wanted is
     /// the CAMEL one from the pane (<c>Tower</c>, <c>Collector</c>,
     /// <c>TowerBridge</c>), matched case-insensitively so a harness can write
     /// <c>tower</c>.</para>
     /// </summary>
     private bool FillHand(string unit)
     {
-        // The rift lab is not on the left pane - it has a button of its own, and
-        // at a landing prompt that button is what the player presses first. So
-        // it is NOT already in hand when boot: returns, which is why the first
-        // version of this command found unitToBuild null and reported the
-        // mission was past its prompt. It was not; nobody had pressed the button.
+        // The rift lab is not on the left pane. It has its own button
+        // (commandBaseButtonMgmt.buildCommandBaseButton), and boot: does not
+        // press it, so the lab is NOT in hand after boot:.
         if (unit.Equals("riftlab", StringComparison.OrdinalIgnoreCase) ||
             unit.Equals("commandbase", StringComparison.OrdinalIgnoreCase))
         {
@@ -519,8 +461,8 @@ public sealed class DevCommands
         return false;
     }
 
-    /// <summary>Loads a mission directly. Unlike the randomizer's boot, there is
-    /// no gate to satisfy - the dev tools never lock anything.</summary>
+    /// <summary>Loads a Farsite mission directly, with no MissionGate check
+    /// (unlike CW4Archipelago.Debug's boot:).</summary>
     private void Boot(string specifier)
     {
         GameSpace.specifierToApply = specifier;
@@ -590,9 +532,9 @@ public sealed class DevCommands
         if (cb != null) anchor = cb.transform.position;
         else
         {
-            // World coordinates are 1:1 with cells; only the height needs a
-            // lookup. Do NOT use World.GetCreeperVertex - it is mesh-local and
-            // returns positions that land off the map.
+            // World x/z are cells; only the height needs a lookup. Not
+            // World.GetCreeperVertex, which is mesh-local.
+            // proven: cell-equals-world-xz (docs/proven-requirements.json)
             int cx = World.WORLD_CELL_WIDTH / 2, cy = World.WORLD_CELL_HEIGHT / 2;
             float y = 0f;
             try { y = UnitManager.GetMinHeight(new Vector3(cx, 0f, cy), 0f, 0, false, false, false); }
@@ -614,19 +556,17 @@ public sealed class DevCommands
 
     /// <summary>What the cheat strip currently says, and how many times it has
     /// been redrawn. Colour tags are left in: green means on, and asserting on
-    /// the tag is how a test reads the strip without a screenshot.</summary>
+    /// the tag is how tools/devtools-test.sh reads the strip without a
+    /// screenshot.</summary>
     private void OverlayDump()
     {
         _log.LogInfo($"DEVCMD overlay: redraws={DevOverlay.Redraws} text='{DevOverlay.LastText}'");
     }
 
-    /// <summary>Open the Farsite Expedition level select from the main menu.
-    ///
-    /// Needed because synthetic mouse input does not reach CW4's UI: SetCursorPos
-    /// plus mouse_event moves the OS cursor and the game ignores the click, so
-    /// the menu cannot be driven from outside. Invoking the button's own onClick
-    /// is what actually works. (The randomizer has the same command; this is a
-    /// deliberate copy, since the dev tools must not depend on it.)</summary>
+    /// <summary>Open the Farsite Expedition level select from the main menu by
+    /// invoking the button's own onClick: synthetic mouse input (SetCursorPos
+    /// plus mouse_event) does not reach CW4's UI. CW4Archipelago.Debug has its
+    /// own copy; this plugin must not depend on it.</summary>
     private void StoryOpen()
     {
         try
@@ -640,11 +580,9 @@ public sealed class DevCommands
         catch (Exception e) { _log.LogWarning($"DEVCMD story:open: {e.Message}"); }
     }
 
-    /// <summary>Nullify experiments, for the in-game finale gate.
-    ///
-    /// The question: can a specific structure be made UN-nullifiable, so the
-    /// mission cannot be completed until the Archipelago gate opens? Two
-    /// candidate levers, both per-instance on UnitManager:
+    /// <summary>Nullify probes behind FinaleLock (docs/research-findings.md
+    /// "Nullification is a fourth removal path, and `impervious` does not stop
+    /// it"). Per-instance levers on UnitManager:
     ///   CAN_NULLIFY   whether a nullifier may target it at all
     ///   impervious    whether it can be harmed
     ///
@@ -665,10 +603,8 @@ public sealed class DevCommands
 
         var units = new System.Collections.Generic.List<UnitManager>();
         try { foreach (var u in gs.nullifiableUnits) if (u != null) units.Add(u); } catch { }
-        // Sorted by data name then position so the listing is stable to read.
-        // NEVER address these by index across commands: the source is a HashSet
-        // and its order changes between calls, which silently pointed an earlier
-        // version of this probe at the wrong unit.
+        // Sorted by data name then x, so null:list indices stay valid for
+        // null:kill. The source is a HashSet with no stable order.
         units.Sort((a, b) =>
         {
             string na = "", nb = "";
@@ -718,12 +654,12 @@ public sealed class DevCommands
             var hits = Match(target);
             foreach (var u in hits)
             {
-                // A one-shot write; the sim restores it within a tick. Kept only
-                // to demonstrate that, which is why the real lock in the
-                // randomizer filters the targeting call instead.
-                // Only CAN_NULLIFY is touched. impervious is left alone: these
-                // structures are ALREADY impervious in vanilla and still
-                // nullifiable, which is how we know nullifying is not damage.
+                // One-shot: the sim resets CAN_NULLIFY every tick, which is why
+                // FinaleLock filters GetNullifierTargets instead.
+                // proven: can-nullify-reset-every-tick (docs/proven-requirements.json)
+                // impervious is untouched: these units are impervious in vanilla
+                // and still nullifiable.
+                // proven: impervious-does-not-block-nullify (docs/proven-requirements.json)
                 try { u.CAN_NULLIFY = allow; } catch { }
             }
             _log.LogWarning($"DEVNULL {what} '{target}': {hits.Count} unit(s) -> CAN_NULLIFY={allow}");
@@ -733,8 +669,8 @@ public sealed class DevCommands
         if (what == "targets")
         {
             // Ask the GAME what a nullifier would consider a valid target at
-            // this spot. Better than trying to make a spawned nullifier fire -
-            // those never join the network, so they never arm.
+            // this spot, rather than relying on a spawned nullifier (see
+            // null:kill).
             var picked = Match(target);
             if (picked.Count == 0)
             {
@@ -773,9 +709,11 @@ public sealed class DevCommands
             Vector3 pos;
             try { pos = u.transform.position; } catch { return; }
 
-            // A nullifier has to sit within range. Place it right beside the
-            // target, finish it, feed it, and make it indestructible so the
-            // creeper cannot eat it before it fires.
+            // Spawns a finished, fed, impervious nullifier beside the target.
+            // Spawned units are never adopted by the sim (proven:
+            // spawned-units-not-adopted, docs/proven-requirements.json); whether
+            // a directly fed one fires is not established. null:targets asks
+            // the game directly.
             UnitManager? nul = null;
             try { nul = UnitManager.CreateUnitAtPosition("Nullifier", pos + new Vector3(3f, 0f, 0f)); }
             catch (Exception e) { _log.LogWarning($"DEVNULL kill: {e.Message}"); return; }
@@ -845,11 +783,8 @@ public sealed class DevCommands
         int nullifiable = 0;
         try { foreach (var u in gs.nullifiableUnits) { if (u != null) nullifiable++; } } catch { }
 
-        // WHERE the nullify targets are. Caches got cells first because that was
-        // the objective under test, but across the 26 SPAN Experiments there is
-        // exactly ONE cache and 163 nullifiable units - so for SPAN this is the
-        // objective that matters, and a count cannot be aimed at any more than
-        // the cache count could.
+        // WHERE the nullify targets are: for SPAN they are most objectives
+        // (counts: apworld/cw4/span_data.py SPAN_INSTANCE_COUNTS).
         try
         {
             foreach (var u in gs.nullifiableUnits)
@@ -869,11 +804,7 @@ public sealed class DevCommands
         try { foreach (var c in gs.infocaches) { if (c != null) caches++; } } catch { }
         int maxCollect = 0; try { maxCollect = gs.maxMustCollect; } catch { }
 
-        // WHERE the caches are, not just how many. A count cannot be aimed at.
-        // The static map data said Home's cache was at 145,91; a network built
-        // around that cell claimed land all round it and collected nothing,
-        // which is exactly what a wrong coordinate looks like from the outside.
-        // Ask the live units instead - they are the only authority on this.
+        // WHERE the caches are, from the live units.
         try
         {
             foreach (var u in gs.mustCollect)
@@ -888,10 +819,8 @@ public sealed class DevCommands
             foreach (var c in gs.infocaches)
             {
                 if (c == null) continue;
-                // Creeper on the cell, because that is the standing theory for
-                // why a network ringing this cache still supplies it nothing:
-                // creeper denies the claim, and a frozen creeper preserves
-                // whatever was already there rather than clearing it.
+                // Creeper on the cell, so a flooded cache can be told from a
+                // buried one.
                 int creep = -1;
                 try { creep = world.GetCreeper(c.cellX, c.cellY); } catch { }
                 // BURIED is a terrain fact, not a creeper one, and the two get
@@ -909,11 +838,9 @@ public sealed class DevCommands
         }
         catch { }
 
-        // IS THE MISSION ALREADY WON? The SPAN survey found 25 of 26 maps with
-        // no REQUIRED objective, which raises a specific danger: if
-        // IsMissionComplete() is vacuously true when nothing is required, the
-        // randomizer would mark those maps complete the moment they load.
-        // Measure it rather than reason about it.
+        // IS THE MISSION ALREADY WON at load? Matters where no objective is
+        // required. proven: span-not-vacuously-complete
+        // (docs/proven-requirements.json)
         string won = "?";
         try { won = world.IsMissionComplete().ToString(); } catch (Exception e) { won = "!" + e.Message; }
         string persisted = "?";
@@ -945,18 +872,19 @@ public sealed class DevCommands
         catch (Exception e) { _log.LogWarning($"DEVCMD obj:dump: {e.Message}"); }
     }
 
-    // Energy probe state: capacity is measured by over-setting the store and
-    // reading what the sim clamps it back to, which takes a tick.
+    // Energy probe state: BeginCapacityProbe over-sets energyStore and reads it
+    // back a few ticks later. energyStore mirrors the rift lab's ammo, so the
+    // read-back is the current store, not a capacity (capacity is the rift
+    // lab's MAX_AMMO, printed by energy:scan).
     private int _capCountdown;
     private float _capSaved;
 
-    /// <summary>Probes for the energy levers an AP "storage"/"generation" item
-    /// would need. Nothing here ships - it exists to find out whether those
-    /// items can do anything before they are added to the pool.
+    /// <summary>Energy probes. Which levers are real: docs/research-findings.md
+    /// "Energy: the store is the rift lab's ammo".
     ///
-    ///   energy:cap            measure current storage capacity
-    ///   energy:supply &lt;n&gt;     add n to SUPPLY on the player's units, then measure
-    ///   energy:const &lt;n&gt;      add n to the Tower/CommandBase SUPPLY constant, then measure
+    ///   energy:cap            over-set energyStore and read back the store (capacity is energy:scan's MAX_AMMO)
+    ///   energy:supply &lt;n&gt;     add n to SUPPLY on every unit (no player filter), then read back
+    ///   energy:const &lt;n&gt;      add n to the Tower/CommandBase SUPPLY constant, then read back
     ///   energy:eff &lt;mult&gt;     multiply Tower.efficiency, then report production
     ///
     /// Later probes, each explained at its branch: scan, gen &lt;n&gt;,
@@ -991,8 +919,7 @@ public sealed class DevCommands
 
         if (what == "const")
         {
-            // Per-INSTANCE SUPPLY writes did nothing to capacity (measured), so
-            // try the per-TYPE constant the instances are built from.
+            // The per-TYPE SUPPLY constant the instances are built from.
             var ud = gs.unitData;   // UnitData is per-GameSpace, not static
             if (ud == null) { _log.LogWarning("DEVENERGY const: no UnitData"); return; }
             string[] names = { "Tower", "CommandBase" };
@@ -1009,9 +936,9 @@ public sealed class DevCommands
                 }
                 catch (Exception e) { _log.LogWarning($"DEVENERGY const {n}: {e.Message}"); }
             }
-            // Capacity looks cached rather than recomputed every tick - it moved
-            // when units were added and then stopped responding. Poke the
-            // refresh flag so the change has a chance to be picked up.
+            // Request a collector refresh so the constant change is picked up.
+            // SUPPLY is the build-supply system, not energy
+            // (docs/research-findings.md "What is NOT the energy economy").
             try { gs.shouldRefreshCollectors = true; _log.LogWarning("DEVENERGY const: requested collector refresh"); }
             catch (Exception e) { _log.LogWarning($"DEVENERGY const refresh: {e.Message}"); }
             BeginCapacityProbe(gs);
@@ -1038,10 +965,8 @@ public sealed class DevCommands
 
         if (what == "scan")
         {
-            // Log every numeric energy-ish field on GameSpace and World at once.
-            // Run it before and after adding a tower: whichever value moves by
-            // the per-tower storage amount IS the capacity. Searching by name
-            // has failed twice, so search by behaviour instead.
+            // Every numeric energy-ish field on GameSpace and World at once: run
+            // it before and after a change and see which value moves.
             var w = gs.world;
             void F(string name, float v) => _log.LogWarning($"DEVSCAN {name}={v:0.###}");
             try { F("gs.energyStore", gs.energyStore); } catch { }
@@ -1064,15 +989,14 @@ public sealed class DevCommands
                 try { F("world.statEnergyBonus", w.statEnergyBonus); } catch { }
                 try { F("world.statEnergyEco", w.statEnergyEco); } catch { }
             }
-            // The real economy, found after energyStore turned out to be a
-            // PERCENTAGE: supplyUsed/supplyMax are the absolute energy and its
-            // capacity, and MAX_GEN_RATE caps production. The per-unit SUPPLY
-            // constant feeds supplyMax, which is why it is named that.
+            // supplyUsed/supplyMax are the build-supply system, not energy
+            // (docs/research-findings.md "What is NOT the energy economy").
+            // MAX_GEN_RATE is printed for reference.
             try { _log.LogWarning($"DEVSCAN gs.supplyUsed={gs.supplyUsed} gs.supplyMax={gs.supplyMax} gs.MAX_GEN_RATE={gs.MAX_GEN_RATE:0.###}"); }
             catch (Exception e) { _log.LogWarning($"DEVSCAN supply: {e.Message}"); }
 
-            // Energy is held ON the units - the HUD STORE is the network total.
-            // So the capacity lever should be per-unit ammo, not a global field.
+            // Energy store = rift lab ammo, capacity = its MAX_AMMO. The sums
+            // over every unit are for comparison.
             try
             {
                 float ammo = 0f, maxAmmo = 0f;
@@ -1115,10 +1039,10 @@ public sealed class DevCommands
 
         if (what == "build")
         {
-            // Place a unit close to the rift lab and leave it UNFINISHED, so it
-            // has to draw energy to build. This is how "does the store actually
-            // get spent" gets answered - a bigger number proves nothing on its
-            // own, as the generation display already taught us.
+            // Spawns a unit beside the rift lab and leaves it unfinished.
+            // Spawned units are not adopted (proven: spawned-units-not-adopted),
+            // so this does not show the store being spent; place through build:
+            // for that.
             string unit = tok.Length > 1 ? tok[1] : "Cannon";
             var cb = gs.commandBase;
             if (cb == null) { _log.LogWarning("DEVENERGY build: no command base"); return; }
@@ -1156,7 +1080,9 @@ public sealed class DevCommands
 
         if (what == "ammo")
         {
-            // Raise the energy capacity held on the player's units.
+            // Adds n to MAX_AMMO on every unit AllPlayerUnits yields (all of
+            // gs.units and gs.flyingUnits, no player filter). Only the rift
+            // lab's MAX_AMMO is energy capacity.
             int n = 0;
             try
             {
@@ -1172,10 +1098,9 @@ public sealed class DevCommands
 
         if (what == "refresh")
         {
-            // Units from CreateUnitAtPosition never join the packet network, so
-            // every unit-based energy test has measured nothing. RefreshCollectors
-            // is the game's own rebuild - if it adopts them, those tests become
-            // possible.
+            // Calls the game's own collector rebuild. For units the sim adopts,
+            // use build:, not spawn:. proven: spawned-units-not-adopted
+            // (docs/proven-requirements.json)
             try { gs.RefreshCollectors(); _log.LogWarning("DEVENERGY RefreshCollectors() called"); }
             catch (Exception e) { _log.LogWarning($"DEVENERGY refresh: {e.Message}"); }
             return;
@@ -1183,7 +1108,7 @@ public sealed class DevCommands
 
         if (what == "max")
         {
-            // Write the real capacity rather than the percentage mirror.
+            // Adds n to GameSpace.supplyMax (build supply, not energy).
             try
             {
                 int was = gs.supplyMax;
@@ -1224,19 +1149,13 @@ public sealed class DevCommands
 
         if (what == "add")
         {
-            // Spawn one unit of a named type and report the capacity delta, so
-            // the per-unit storage contribution is measured directly.
+            // Spawns one unit beside the rift lab and logs the store before and
+            // after. A spawned unit is never adopted by the sim, so it claims no
+            // land and adds no production; use build: for that.
+            // proven: spawned-units-not-adopted (docs/proven-requirements.json)
             string unit = tok.Length > 1 ? tok[1] : "Tower";
             float before = MeasureNow(gs);
             var cb = gs.commandBase;
-            // Spread them out. Towers collect from the land they claim, so
-            // stacking them on one spot adds no generation at all - which is
-            // exactly what made an earlier run read GEN 1 with three towers.
-            // Close to the rift lab, spread by ANGLE only. A tower has to be
-            // within the base's connection range to join the network, and it
-            // collects from the land it claims - so an earlier version that grew
-            // the radius each time put them out of range, and one before that
-            // stacked them on a single spot. Both produced exactly nothing.
             _addIndex++;
             float ang = _addIndex * 1.05f;
             const float rad = 5f;
@@ -1251,7 +1170,6 @@ public sealed class DevCommands
             {
                 try { kind = created.GetIl2CppType().Name; } catch { }
                 try { building = created.isBuilding; } catch { }
-                // Finish it and rebuild the network, or it produces nothing.
                 try { created.CompleteTheBuild(true); } catch { }
             }
             try { gs.RefreshCollectors(); } catch { }
@@ -1260,12 +1178,13 @@ public sealed class DevCommands
             return;
         }
 
-        _log.LogWarning("DEVCMD energy: expected cap | supply <n> | const <n> | eff <mult> | add <unit>");
+        _log.LogWarning("DEVCMD energy: expected cap | scan | supply <n> | const <n> | eff <mult> | " +
+                        "gen <n> | build [unit] | give <n> | ammo <n> | refresh | max <n> | " +
+                        "rate <n> | set <n> | add [unit]");
     }
 
-    /// <summary>Capacity right now, by over-setting the store and letting the
-    /// sim clamp it back within the same call is not possible - this returns the
-    /// last known value instead, for logging a before/after pair.</summary>
+    /// <summary>Current energyStore (a mirror of the rift lab's ammo), logged as
+    /// the before value by energy:add.</summary>
     private static float MeasureNow(GameSpace gs)
     {
         try { return gs.energyStore; } catch { return -1f; }
@@ -1276,11 +1195,11 @@ public sealed class DevCommands
         try
         {
             _capSaved = gs.energyStore;
-            gs.energyStore = 1_000_000f;   // the sim clamps this to capacity
+            gs.energyStore = 1_000_000f;   // the sim rewrites this mirror from the rift lab's ammo
             _capCountdown = 15;            // ~a quarter second of ticks
-            _log.LogWarning($"DEVENERGY capacity probe: store was {_capSaved:0.0}, over-set; reading back shortly");
+            _log.LogWarning($"DEVENERGY store probe: store was {_capSaved:0.0}, over-set; reading back shortly");
         }
-        catch (Exception e) { _log.LogWarning($"DEVENERGY capacity probe: {e.Message}"); }
+        catch (Exception e) { _log.LogWarning($"DEVENERGY store probe: {e.Message}"); }
     }
 
     private int _addIndex;
@@ -1310,10 +1229,7 @@ public sealed class DevCommands
         {
             var gs = GameSpace.instance;
             if (gs == null) return;
-            // Report the HUD's numbers alongside the raw ones. The GEN/USE/STORE
-            // readout does not necessarily show absolute energy - if STORE reads
-            // 100 when full it is a percentage, and the absolute cap is what
-            // energyStore clamps to.
+            // HUD figures alongside the raw ones, for comparison.
             float sStore = -1f, sGen = -1f, sUse = -1f, sBonus = -1f, sEco = -1f;
             var w = gs.world;
             if (w != null)
@@ -1324,7 +1240,7 @@ public sealed class DevCommands
                 try { sBonus = w.statEnergyBonus; } catch { }
                 try { sEco = w.statEnergyEco; } catch { }
             }
-            _log.LogWarning($"DEVENERGY measured cap={gs.energyStore:0.0} " +
+            _log.LogWarning($"DEVENERGY measured store={gs.energyStore:0.0} " +
                             $"prod={gs.energyProduction:0.00} use={gs.energyUse:0.00} | " +
                             $"HUD store={sStore:0.0} gen={sGen:0.00} use={sUse:0.00} " +
                             $"bonus={sBonus:0.00} eco={sEco:0.00}");
@@ -1339,26 +1255,13 @@ public sealed class DevCommands
         if (fly != null) foreach (var f in fly) if (f != null) yield return f;
     }
 
-    /// <summary>Terrain, unit cells and reach constants for the live mission,
-    /// written to a file for offline reachability analysis.
+    /// <summary>Terrain, platform and legal grids plus every unit's cell and
+    /// reach for the live mission, written to a file for tools/reachability.py
+    /// (a FILE, not the log: a 200x150 map is 30,000 cells).
     ///
-    /// WHAT IT IS FOR. "Does this objective need a Terp, Platform, Porter or
-    /// Pylon to reach?" is a connectivity question: can a tower chain get from
-    /// the rift lab to the objective, and if not, which bridge works. That needs
-    /// the terrain, the objective cells, and each unit's reach - none of which
-    /// anything in this repo has ever read.
-    ///
-    /// A FILE, not the log: a 200x150 map is 30,000 cells.
-    ///
-    /// GetTerrain(x, y) is used rather than the raw World.terrain array on
-    /// purpose. That array has a sectored layout, and indexing it wrongly would
-    /// yield a plausible but scrambled map - a silent failure of exactly the
-    /// kind that survives review. 30,000 accessor calls is the cheaper mistake.
-    ///
-    /// THREE terrain signals are dumped because which one means "buildable" is
-    /// unverified, and picking one here would bake in a guess. The Farsite
-    /// control decides it: those missions' mover requirements are already known
-    /// from play, so whichever signal reproduces them is the right one.</summary>
+    /// GetTerrain(x, y) is used rather than the raw World.terrain array: that
+    /// array has a sectored layout, and indexing it wrongly yields a plausible
+    /// but scrambled map.</summary>
     private void MapDump(string path)
     {
         if (path.Length == 0) { _log.LogWarning("DEVCMD map:dump: need a path"); return; }
@@ -1417,11 +1320,8 @@ public sealed class DevCommands
                             }
                     }
                     catch { }
-                    // WHAT A POD CONTAINS. The designer, 2026-09-16: "pods can
-                    // have different resources in them". So "this map has a Pod"
-                    // does NOT mean "this map hands you liftic" - the resource
-                    // has to be read, not inferred from the unit's name. Pod
-                    // carries it on resourceType; waresHeld is empty at load.
+                    // WHAT A POD CONTAINS: authored per map, so read
+                    // Pod.resourceType; waresHeld is empty at load.
                     string pod = "";
                     try
                     {
@@ -1451,11 +1351,7 @@ public sealed class DevCommands
                     int v = 0;
                     try { v = w.GetTerrain(x, y); } catch { v = -1; }
                     // 0-9 then A-K, so the full 0..MAX_LAND_HEIGHT (20) range
-                    // survives. This used to clamp at 9, which was harmless for
-                    // land-versus-void but silently flattened every column above
-                    // 9 - and that broke the buried-cache test, where a cache at
-                    // elevation 15 under a height-15 column looked like it was
-                    // sitting 6 units ABOVE a height-9 one.
+                    // survives; tools/reachability.py terrain_height decodes it.
                     sb.Append(v < 0 ? '?' : (v < 10 ? (char)('0' + v) : (char)('A' + v - 10)));
                 }
                 sb.Append('\n');
@@ -1491,19 +1387,9 @@ public sealed class DevCommands
         catch (Exception e) { _log.LogWarning($"DEVCMD map:dump: {e.Message}"); }
     }
 
-    /// <summary>What each ware index is called, as the game itself names it.
-    ///
-    /// Totem demand is reported as a ware INDEX (w29, w30), which says nothing
-    /// about what the player is being asked for. The campaign only ever uses
-    /// one of them, so the index alone could not distinguish "this map wants
-    /// liftic like every other" from "this map wants something else entirely" -
-    /// and four SPAN maps turned out to want ware29.
-    ///
-    /// DeliveryPadControls.GetWareName is the lookup the delivery pad UI uses,
-    /// so it gives the same word a player sees on hover. An earlier attempt
-    /// recovered the names from the IL2CPP string heap instead
-    /// (Anticreeper/Arg/Liftic/Resistium/Fluxygen/Tuffium) but that heap is
-    /// unordered, so pairing them with indices would have been a guess.</summary>
+    /// <summary>Ware index -> name via DeliveryPadControls.GetWareName, the
+    /// lookup the delivery pad UI uses, so it gives the word a player sees.
+    /// Totem demand is reported as an index (Liftic is 30, Arg 29).</summary>
     private void WareNames()
     {
         try
@@ -1530,17 +1416,13 @@ public sealed class DevCommands
     }
 
     /// <summary>What every totem on this map wants, per totem, with its cell.
+    /// The wanted ware is authored PER MAP, so the Factory requirement cannot be
+    /// assumed from the campaign.
     ///
-    /// WHY IT MATTERS. Campaign totems all want liftic, which is why the
-    /// randomizer's totem rules demand the Factory - liftic comes from the
-    /// greenar chain. But the wanted ware is authored PER MAP, and a map that
-    /// wants something else would be gated behind an item it does not need.
-    /// With 95 totems across the SPAN roster, guessing this wrong is expensive.
-    ///
-    /// The cell is included so demand can be tied to the mod's instance
-    /// numbering, which orders structures by (cellY, cellX) ascending.
-    /// GetAmmoWareWanted is probed across all 16 ware slots rather than assuming
-    /// which one liftic is - the point is to find out.</summary>
+    /// The cell ties demand to the mod's instance numbering, (cellY, cellX)
+    /// ascending (Core InstanceIndex.Assign). AMMO_WARES is the authored demand;
+    /// wantedNow is GetAmmoWareWanted over slots 0-15 only, so it cannot show
+    /// Liftic (30) or Arg (29).</summary>
     private void TotemWares()
     {
         var gs = GameSpace.instance;
@@ -1558,10 +1440,8 @@ public sealed class DevCommands
             int cx = -1, cy = -1;
             try { cx = u.cellX; cy = u.cellY; } catch { }
 
-            // AUTHORED demand. AMMO_WARES is the ware-type-to-amount map the
-            // mission designer set; GetAmmoWareWanted is only the CURRENT
-            // shortfall, which is zero on an inactive totem and reported
-            // wares[NONE] across all 17 campaign missions.
+            // AUTHORED demand: AMMO_WARES is the ware-type-to-amount map the
+            // designer set. GetAmmoWareWanted is only the current shortfall.
             var authored = new System.Text.StringBuilder();
             try
             {
@@ -1633,34 +1513,23 @@ public sealed class DevCommands
         catch (Exception e) { _log.LogWarning($"DEVCMD span:open: {e.Message}"); }
     }
 
-    /// <summary>Enumerate the SPAN Experiments grid: every tile, its address,
-    /// its difficulty, and which objective types it advertises.
-    ///
-    /// WHY THIS EXISTS. SPAN maps are not storyN-addressed and cannot be listed
-    /// offline - data.unity3d is compressed and the names appear nowhere in the
-    /// repo. But the grid itself knows: SpanTile carries (x, y, page), a
-    /// difficulty grade and one indicator GameObject per objective type, so the
-    /// roster and a first cut of every map's shape can be read from the MENU
-    /// without booting anything.
+    /// <summary>Enumerate the SPAN Experiments grid from the menu, without
+    /// booting anything: every tile's (x, y, page), difficulty and objective
+    /// indicators. SPAN: experimental.
     ///
     /// Tiles are found with FindObjectsOfTypeAll rather than by walking
-    /// SpanSector.spanTiles0/1/2: the off-page arrays belong to pages that are
-    /// not active, and this avoids depending on the element type of an
-    /// Il2CppReferenceArray.
+    /// SpanSector.spanTiles0/1/2: the off-page arrays belong to inactive pages,
+    /// and this avoids depending on an Il2CppReferenceArray's element type.
     ///
-    /// ARGUMENT ORDER IS DELIBERATELY NOT ASSUMED. SpanSector.GetLoc and GetGUID
-    /// both take three ints and the interop metadata does not say whether they
-    /// are (x, y, page) or (page, x, y). BOTH orders are printed so the data
-    /// settles it - guessing would silently address the wrong map, and a wrong
-    /// guid is exactly the kind of error that looks like it worked.</summary>
+    /// SpanSector.GetLoc and GetGUID take three ints and the interop metadata
+    /// does not say whether they are (x, y, page) or (page, x, y), so BOTH
+    /// orders are printed.</summary>
     private void SpanList()
     {
         try
         {
-            // WHICH SCREEN ARE WE ON. The first run found the grid object but
-            // no instantiated tiles, which can mean "wrong screen" or "grid not
-            // yet enabled" and those need different fixes. Report the active
-            // state of everything Span-ish rather than inferring it.
+            // WHICH SCREEN ARE WE ON: no tiles can mean the wrong screen or a
+            // grid not yet enabled, so report every Span screen's active state.
             try
             {
                 foreach (var t2 in Resources.FindObjectsOfTypeAll<TheSpanSector>())
@@ -1781,18 +1650,13 @@ public sealed class DevCommands
     private static string Act(GameObject? go) => go == null ? "null" : (go.activeSelf ? "ON" : "off");
 
     /// <summary>Launch a SPAN Experiment by its planet guid, e.g.
-    /// span:boot knucracker1.
+    /// span:boot knucracker1. SPAN: experimental.
     ///
-    /// The Farsite boot above hardcodes specifier=storyN, guid="" and
-    /// embeddedLoad=true. At least two of those are wrong for SPAN: its maps are
-    /// not in the embedded story assets, and its identity is a guid rather than
-    /// a storyN string. Rather than guess the replacements - a wrong guid would
-    /// load the wrong map and still look like it worked - this does what a click
-    /// does: select the planet, let the game fill GalaxyMissionPanel.gmd, and
-    /// read the specifier and guid back out of it. IsEmbeddedCategory settles
-    /// the third argument.
-    ///
-    /// Requires the SPAN screen to be open (span:open).</summary>
+    /// With the SPAN screen open (span:open) it selects the planet like a
+    /// click and boots from the specifier and guid the game fills into
+    /// GalaxyMissionPanel.gmd. Without it, it boots directly with
+    /// specifier = guid. IsEmbeddedCategory supplies the embedded flag either
+    /// way (Boot hardcodes embedded=true, guid="" and CATEGORY.FARSITE).</summary>
     private void SpanBoot(string guid)
     {
         if (guid.Length == 0) { _log.LogWarning("DEVCMD span:boot: need a planet guid, e.g. knucracker1"); return; }
@@ -1807,15 +1671,12 @@ public sealed class DevCommands
             }
             if (planet == null)
             {
-                // DIRECT ROUTE. No SPAN screen, so no GalaxyMissionData to read:
-                // assume specifier == guid, which is what the screen-based route
-                // measured on Forgotten Fortress. Labelled UNVERIFIED because a
-                // map whose specifier differs would load the wrong thing and
-                // look successful - obj:dump reports the mission that actually
-                // loaded, so the caller can catch it.
+                // DIRECT ROUTE: no SPAN screen, so boot with specifier = guid.
+                // proven: span-guid-is-launch-specifier (docs/proven-requirements.json)
+                // obj:dump reports the mission that actually loaded.
                 bool emb;
                 try { emb = GalaxyMissionPanel.IsEmbeddedCategory(GameSpace.CATEGORY.SPAN); } catch { emb = true; }
-                _log.LogWarning($"DEVSPANBOOT guid='{guid}' route=DIRECT-UNVERIFIED " +
+                _log.LogWarning($"DEVSPANBOOT guid='{guid}' route=DIRECT " +
                                 $"specifier='{guid}' embedded={emb}");
                 GameSpace.specifierToApply = guid;
                 GameSpace.titleToApply = guid;
@@ -1908,12 +1769,10 @@ public sealed class DevCommands
             try { target.map_title = to; } catch (Exception e) { _log.LogWarning($"  map_title: {e.Message}"); }
             try { if (target.title != null) target.title.text = to; } catch { }
             try { target.forceUnlocked = true; target.unlocked = true; target.unlockedSet = true; } catch { }
-            // THE OBJECTIVE BITMASK, which drives the icons the map draws.
-            // Omitting it left the swapped planet showing the ORIGINAL
-            // mission's icons - visible in a screenshot and invisible in every
-            // log line, which is why the first version of this looked like it
-            // had worked. Bit k = objective slot k (0 Nullify, 1 Totems,
-            // 2 Reclaim, 3 Hold, 4 Collect, 5 Custom).
+            // The objective bitmask: bit k = objective slot k (order as
+            // MissionRules.ObjectiveTypes). It does not move the icons already
+            // drawn (proven: span-icons-need-rebuild,
+            // docs/proven-requirements.json); span:icons rebuilds those.
             if (tok.Length >= 3 && int.TryParse(tok[2], out var objMask))
             {
                 try { target.map_objectives = (byte)objMask; }
@@ -1930,8 +1789,9 @@ public sealed class DevCommands
         catch (Exception e) { _log.LogWarning($"DEVCMD span:swap: {e.Message}"); }
     }
 
-    /// <summary>Spacing between objective icons, in the container's local units.
-    /// Measured off the shipped map: icon k sits at x = 0.55 * k.</summary>
+    /// <summary>Spacing between objective icons, in the container's local units:
+    /// the same value as TrackerView.GlyphSpacing, copied because this plugin
+    /// must not depend on the randomizer.</summary>
     private const float GlyphSpacing = 0.55f;
 
     /// <summary>Rebuild a planet's objective icons to an arbitrary slot set.
@@ -1941,14 +1801,10 @@ public sealed class DevCommands
     /// Setting SpanNetworkPlanet.map_objectives does NOT do this: that byte is
     /// read when the map is built, so writing it afterwards leaves the icons
     /// already on screen untouched. The icons are real GameObjects and have to
-    /// be reconfigured.
+    /// be reconfigured. proven: span-icons-need-rebuild
+    /// (docs/proven-requirements.json)
     ///
-    /// Mirrors TrackerView.ReconcileGlyphs in the randomizer, including three
-    /// details that each cost something to learn there: search with
-    /// includeInactive (a locked planet's whole container is deactivated), HIDE
-    /// surplus markers rather than destroy them (they are the game's), and clone
-    /// the material when cloning a marker (Instantiate shares it, so one recolour
-    /// would hit every copy).</summary>
+    /// Mirrors TrackerView.ReconcileGlyphs in the randomizer.</summary>
     private void SpanIcons(string arg)
     {
         var tok = arg.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
@@ -2061,13 +1917,9 @@ public sealed class DevCommands
         catch (Exception e) { _log.LogWarning($"DEVCMD span:play: {e.Message}"); }
     }
 
-    /// <summary>Force an autosave, and say whether autosave is even on.
-    ///
-    /// The swap test could not tell "saves do not work for a swapped mission"
-    /// from "20 seconds is shorter than the autosave interval" - and those need
-    /// very different responses. Calling GameSpace.AutoSave() directly removes
-    /// the timing question, and GameSettings.noAutoSave removes the other
-    /// obvious confound.</summary>
+    /// <summary>Force an autosave, and say whether autosave is even on: calls
+    /// GameSpace.AutoSave() directly and logs GameSettings.noAutoSave, so a save
+    /// test depends on neither the autosave interval nor the setting.</summary>
     private void SaveAuto()
     {
         var gs = GameSpace.instance;
@@ -2080,13 +1932,9 @@ public sealed class DevCommands
         catch (Exception e) { _log.LogWarning($"DEVSAVE: {e.Message}"); }
     }
 
-    /// <summary>Pan the level select so a named planet sits at the middle of the
-    /// view: "span:goto story20".
-    ///
-    /// This is what a player does by dragging, done precisely. It exists to
-    /// answer whether an off-cluster planet is REACHABLE - the map is drag-panned
-    /// with a clamp, so "it has a position" and "you can get to it" are separate
-    /// questions and only the second one matters.</summary>
+    /// <summary>Pan the level-select camera so a named planet sits at the middle
+    /// of the view: "span:goto story20". What a player does by dragging, done
+    /// precisely; it ignores any drag clamp.</summary>
     private void SpanGoto(string guid)
     {
         if (guid.Length == 0) { _log.LogWarning("DEVCMD span:goto: need a planet guid, e.g. story20"); return; }
@@ -2102,9 +1950,9 @@ public sealed class DevCommands
             if (target == null) { _log.LogWarning($"DEVCMD span:goto: no planet '{guid}'"); return; }
 
             // Move the CAMERA, not a UI container: the Farsite view is panned by
-            // Span (panMouseDown / mainCamera), and SpanMissionNetwork - which
-            // does carry drag clamps - belongs to a different screen and is not
-            // present here.
+            // Span (panMouseDown / mainCamera). Whether SpanMissionNetwork's
+            // drag clamps apply to this screen is not settled; planets:dump
+            // reports them (DEVSPANNET).
             var cam = Camera.main;
             if (cam == null) { _log.LogWarning("DEVCMD span:goto: no main camera"); return; }
 
@@ -2144,17 +1992,12 @@ public sealed class DevCommands
             }
             _log.LogWarning($"DEVPLANETS count={planets.Length}");
 
-            // Where the connecting lines actually live. SpanNetworkPlanet.lines
-            // reads 0 on every planet even though lines are plainly drawn, so
-            // enumerate the components themselves and report their parentage.
             try
             {
-                // Where the lines really are: NOT SpanNetworkPlanet.lines, which
-                // reads empty on every planet. Each line is a child of a
-                // planet's lineContainer, drawn in LOCAL space from the origin
-                // to the neighbour's offset. Counting them is also how a MISSING
-                // link shows up - vanilla has 19 lines for 20 connections,
-                // because Founders -> story20 is never drawn.
+                // Lines are SpanNetworkPlanetLine children of each planet's
+                // lineContainer, drawn in LOCAL space (SpanNetworkPlanet.lines
+                // reads empty). Counting them shows a missing link.
+                // proven: ever-after-parked-off-map (docs/proven-requirements.json)
                 var ls = UnityEngine.Object.FindObjectsOfType<SpanNetworkPlanetLine>();
                 _log.LogWarning($"DEVLINES count={(ls == null ? 0 : ls.Length)}");
                 if (ls != null)
@@ -2176,9 +2019,8 @@ public sealed class DevCommands
             }
             catch (Exception e) { _log.LogWarning($"DEVLINES: {e.Message}"); }
 
-            // The level select is drag-panned but CLAMPED (SpanMissionNetwork
-            // min/maxDrag). Whether a planet can be reached at all depends on
-            // those limits, not on its position alone, so report both.
+            // SpanMissionNetwork carries drag clamps (min/maxDrag). Report them,
+            // so whether they bound this screen can be checked.
             try
             {
                 // FindObjectsOfTypeAll: FindObjectsOfType returned nothing here,
@@ -2256,7 +2098,8 @@ public sealed class DevCommands
         catch (Exception e) { _log.LogWarning($"DEVCMD shot: {e.Message}"); }
     }
 
-    /// <summary>"set:instantbuild=off" - the hotkeys with no keyboard.</summary>
+    /// <summary>"set:instantbuild=off": the five toggles and the overlay with no
+    /// keyboard (GameSpeed has no set: form).</summary>
     private void Set(string arg)
     {
         var kv = arg.Split('=');

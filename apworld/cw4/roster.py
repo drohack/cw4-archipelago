@@ -1,19 +1,7 @@
 """Which twenty missions this seed contains, and how wide they open it.
 
-SPLIT OUT OF items.py on 2026-09-17, and not for line count - items.py was 352
-lines of code carrying 834 of measurement, and fragmenting that would lose the
-only thing it has. This moved because it was in the wrong place in the import
-graph.
-
-items.py answers "what items exist": the name tables, the positional id
-assignment, classification, the pool. Everything here answers "which missions
-did this seed draw, and what does a first weapon open on them" - and that is
-DOWNSTREAM of rules.py, which is downstream of locations.py, which is
-downstream of items.py. Sitting in items.py meant this code was upstream of the
-things it needs, so every one of its references to locations and rules had to be
-a function-local import to break the cycle. items.py carried ten of those.
-
-Here they are ordinary top-level imports, and the package graph is acyclic.
+Downstream of rules.py; see docs/developing.md "Repository layout" for the
+module order.
 """
 import functools
 
@@ -29,31 +17,22 @@ from .rules import OFFENSE, is_casual, location_requirements
 # mission whose cache can be taken with the rift lab and a single tower, with no
 # weapon and no other building.
 #
-# Farsite IS eligible, via a per-instance waiver. The worksheet splits its two
-# caches - "first item can get with just tower, 2nd item needs weapon to get over
-# creep" - and an earlier version excluded mission 1 outright because a per-TYPE
-# waiver could not say that without also claiming the second cache was free.
-# rules.WAIVES_INSTANCE says it properly, so Farsite can open a seed like any
-# other mission. Nothing requires the campaign to start at its beginning either:
-# missions are open, so picking at random varies the opening between seeds.
+# Farsite is eligible via its per-instance waiver (rules.WAIVES_INSTANCE).
+# Missions are open, so picking at random varies the opening between seeds.
 #
-# Archon is excluded despite waiving the weapon, because its caches are buried:
-# they need a Terp and a Pylon, so they are not free.
+# Archon is excluded despite its waiver: both caches are buried and need a
+# Terp, so they are not free.
 #
 # Written out rather than derived, so the set reads at a glance.
 # test_starter_eligibility_matches_the_logic derives it from
 # rules.WAIVES_MISSION_REQUIREMENTS and rules.WAIVES_INSTANCE - a waived cache
 # with no requirement of its own - and fails on any difference.
 STARTER_ELIGIBLE = (1, 2, 3, 4, 5, 7, 10, 11, 13, 14)
-# SPAN missions whose cache could open a seed. Exactly one qualifies: Far York
-# Farm is the ONLY map in the whole 26 with a cache at all, and it is exposed
-# (not buried) and in its map's single connected component.
-#
-# HELD LOOSELY, and deliberately not trusted alone. Whether creep covers that
-# cache is UNVERIFIED - the survey cannot see creeper, and two campaign missions
-# (More and More, Tower of Darkness) need a weapon for exactly that reason. So
-# starter_missions below always keeps at least one CAMPAIGN starter, and this
-# can only ever be the second one.
+# The one SPAN map allowed as a starter, and only as the SECOND one
+# (starter_missions always keeps a campaign starter). Far York Farm is the only
+# SPAN map with a cache, exposed and in its map's single connected component.
+# SPAN: experimental - its cache is not waived in rules.py (creep cover is
+# unverified), so in logic it needs a weapon and adds nothing to the opening.
 SPAN_STARTER_ELIGIBLE = (38,)   # Far York Farm
 
 
@@ -85,29 +64,14 @@ def starter_missions(world) -> list:
 # The least WEAPON BREADTH a roster may have - how many of its checks the first
 # weapon opens, summed over the whole seed.
 #
-# NINE, WHICH IS THE CAMPAIGN'S OWN NUMBER, so the rule reads "a mixed seed never
-# opens narrower than the campaign does" rather than naming an invented constant.
-# The campaign's 9 is concentrated in five missions (Farsite 3, Home 2, More and
-# More 1, Tower of Darkness 1, Sequence 2) and a campaign seed always contains
-# all five. SPAN carries 16 across five more (the three Pod maps are worth 14 of
-# it, because loose liftic means their totems need no factory), so a mixed roster
-# averages MORE breadth than the campaign - 10.5 over 4,000 seeds.
-#
-# THE PROBLEM IS VARIANCE, NOT THE MEAN. Drawing 19 missions from 45 can miss
-# nearly all ten, and measured over 4,000 seeds the retry depth tracks this one
-# quantity and nothing else:
-#
-#     depth 1   3888 seeds   mean breadth 10.5
-#     depth 2     98 seeds   mean breadth  8.9
-#     depth 3     13 seeds   mean breadth  8.0
-#     depth 4      1 seed    mean breadth  5.0
-#
-# Opening width and the early-mission candidate count barely moved across those
-# rows. Six of the 4,000 had ZERO breadth: the first weapon opened nothing
-# anywhere in the seed. With the cap raised to 25 to see the real tail, one seed
-# in 10,000 needed SEVEN attempts - it would have failed at the shipped cap of 5,
-# where the campaign's worst in 20,000 is 4.
-MIN_ROSTER_BREADTH = 9
+# Eight is the campaign's own breadth under standard logic, so the rule reads "a
+# mixed seed never opens narrower than the campaign does". Under casual and easy
+# only Farsite and Home carry breadth (5 in all), so there the floor is never
+# met and _widen_roster always runs. A mixed roster averages more breadth than
+# the campaign but varies, and retry depth tracks it. See
+# docs/design/2026-09-14-fill-reliability.md "Once the ROSTER varies, weapon
+# breadth is the driver instead (2026-09-16)".
+MIN_ROSTER_BREADTH = 8
 
 
 def mission_roster(world) -> list:
@@ -151,8 +115,8 @@ def mission_roster(world) -> list:
 # Missions are OPEN, so this changes nothing about what is playable. It is about
 # whether the spiral still reads as building toward the finale, which a plain
 # ascending sort loses: with the SPAN Experiments on, mission numbers 21..46 all
-# sort after Founders, so the goal ends up somewhere in the middle with ten maps
-# drawn after it.
+# sort after Founders, so the goal would land mid-spiral with every drawn SPAN
+# map, typically about ten, after it.
 GOAL_SLOT = 19
 
 
@@ -204,21 +168,15 @@ def _widen_roster(world, chosen: set, fixed: set, casual: bool) -> set:
 def weapon_breadth(mission: int, casual: bool = False) -> int:
     """How many of a mission's checks a WEAPON alone opens, beyond the free ones.
 
-    CACHED because it is a pure function of the rules, and the rules are module
-    state rather than seed state. It was cheap enough when only
-    force_early_mission asked, once per seed; mission_roster now sums it over
-    the whole roster on every SPAN seed, and _widen_roster ranks all 45
-    candidates by it, which without this would re-derive every location
-    requirement in the game several times per seed.
+    CACHED because it is a pure function of the module-level rules, and
+    mission_roster and _widen_roster call it across every candidate mission on
+    every SPAN seed.
 
     The opening's real capacity is not how many checks are free - it is how many
     the fill's first progression item can unlock. A mission whose only early
     check is its waived cache contributes one location and then nothing, however
-    many objectives it has.
-
-    Measured, not listed, so it tracks the rules: when Miner became a logic
-    requirement on Not My Mars and Ruins Repurposed, this began reporting 0 for
-    them without anything else being edited.
+    many objectives it has. Computed from the rules, not listed, so it tracks
+    them.
     """
     held = {OFFENSE[0]}
     n = 0

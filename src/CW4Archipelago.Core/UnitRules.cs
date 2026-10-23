@@ -7,16 +7,14 @@ namespace CW4Archipelago.Core;
 ///
 /// WARNING: these values are NOT the game's unit names, despite looking like
 /// them. They are the names of the availability flags on BuildUnitManager
-/// ("cannonAvailable" -> "cannon"), which is all UnitGate needs. The game's own
-/// unit registry (UnitData.unitConstants, 88 entries) does not contain "pylon",
-/// "miner", "porter" or "riftlab" at all, and UnitManager.GetDataName() never
-/// returns them.
+/// ("cannonAvailable" -> "cannon"), which is all UnitGate needs. The game's unit
+/// registry has no "pylon", "miner", "porter" or "riftlab", and
+/// UnitManager.GetDataName() never returns them.
+/// proven: unit-registry-lacks-pane-keys (docs/proven-requirements.json)
 ///
-/// So do NOT compare these values against GetDataName() without translating
-/// first - that bug silently excluded pylons, miners and ERN portals from every
-/// per-unit effect (trap stun, weapon drain, spore targeting) until 2026-08-28.
+/// So never compare these values with GetDataName() untranslated.
 /// GameUtil.IsPlayerUnit carries the aliases; the table is in
-/// docs/research-findings.md under "Unit naming".
+/// docs/research-findings.md "Unit naming: build-pane keys vs unit names".
 /// </summary>
 public static class UnitRules
 {
@@ -56,20 +54,13 @@ public static class UnitRules
 
     /// <summary>Units an item unlocks IN ADDITION to its own.
     ///
-    /// A greenar refinery with no factory can collect greenar and then has
-    /// nowhere to put it - "there's litterlay no reason to have a refinery
-    /// without the factory" (designer, 2026-09-03). As two separate items they
-    /// were also the campaign's biggest generation hazard: totems on 14
-    /// missions need BOTH, as do Chronat, Platform and Rocket Pad, so a lone
-    /// one of the pair unlocked nothing at all and Archipelago's fill - which
-    /// places one item at a time and cannot see pairs - could strand a seed on
-    /// it.
+    /// Factory also unlocks the greenar refinery: a refinery with nowhere to
+    /// store greenar is useless, and as a pair of items fill could strand a seed
+    /// on one half (apworld/cw4/rules.py GREENAR_CHAIN).
     ///
-    /// So Factory now unlocks the refinery too, and "Greenar Refinery" is
-    /// retired: the apworld never generates it, and it is not in ItemToUnit, so
-    /// one arriving by start_inventory or /send unlocks nothing. Its NAME stays
-    /// in the apworld's item table, because item ids are positional and a
-    /// removed name would shift every id after it.
+    /// "Greenar Refinery" is retired: never generated and not in ItemToUnit, so
+    /// one arriving by start_inventory or /send unlocks nothing. Its name keeps
+    /// its positional id (apworld items.RETIRED_ITEMS).
     /// </summary>
     public static readonly IReadOnlyDictionary<string, string[]> ItemAlsoUnlocks =
         new Dictionary<string, string[]>

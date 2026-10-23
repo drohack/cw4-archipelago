@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
 # Verify that trap effects recognise CMOD units as the player's.
 #
-# Airship, Bertha and Sweeper are CMOD units - CW4's custom-unit system - and a
-# CMOD's GetDataName() returns a GUID rather than a name. GameUtil.IsPlayerUnit
-# matched names, so all three fell through and Spore Strike, Unit Stun and Ammo
-# Drain quietly SKIPPED them: a stun would freeze your cannons and leave your
-# airship flying. Fixed 2026-08-31 by adding a CMOD branch; this is the test that
-# the branch actually fires, which needs a real built unit and therefore a human.
+# Airship, Bertha and Sweeper are CMOD units - CW4's custom-unit system - whose
+# GetDataName() is a GUID, not a name (docs/research-findings.md "Airship,
+# bertha and sweeper are CMOD units"). GameUtil.IsPlayerUnit's CMOD branch
+# (playerMenuUnitName) is what lets Spore Strike, Unit Stun and Ammo Drain act
+# on them. Proving it needs real built units, so a human builds them.
 #
 # The control is the point. The MAP's own CMOD units have GUID data names too,
-# but no playerMenuUnitName, so they must read as NOT yours. A fix that blanket-
+# but no playerMenuUnitName, so they must read as NOT yours. A rule that
 # accepted anything GUID-shaped would pass the positive test and fail this one.
 #
-# Expected once you have built them:
+# This script only sets up (unlocks, boot, cheats); building, the cheat-off and
+# firing the traps are by hand. Expected from `trap:status` once built:
 #   P:CModUnitManager/<guid>   x3   your airship, bertha, sweeper
 #   -:CModUnitManager/<guid>   xN   the map's own custom units
 #   P:Tower/tower, P:Cannon/cannon  ordinary units, as a sanity check
@@ -26,13 +26,10 @@ require_game
 
 CMD="$AP_CMD"
 DEV="$DEV_CMD"
-# Each send WAITS for the mod to acknowledge in the log rather than sleeping a
-# guessed interval. The first version of this script slept 2s per command and
-# lost five of six: the debug channel polls every 30 FRAMES, and while a mission
-# loads the framerate is low enough that 30 frames takes longer than 2 seconds -
-# so the next write overwrote the previous one before it was ever read. The only
-# command that survived was the last one, and it failed because the unlock it
-# depended on had been thrown away.
+# A send given an ack pattern waits for the mod's log acknowledgement: the debug
+# channel polls every 30 frames, and during a mission load that outlasts any
+# fixed sleep, so the next write would overwrite a command before it was read.
+# Without a pattern it sleeps 3s.
 wait_for() {  # wait_for <grep pattern> <seconds>
   local pat="$1" secs="${2:-20}" i
   for i in $(seq 1 "$secs"); do
@@ -51,7 +48,7 @@ send() {  # send <command> [ack pattern]
 }
 dev() { printf "%s\n" "$1" > "$DEV"; sleep 3; }
 
-echo "[setup 1/4] game closed, both plugins, debug channel on"
+echo "[setup 1/4] game closed, randomizer un-parked, known config written (needs CW4ApDebug and CW4DevTools installed)"
 taskkill //IM CW4.exe //F >/dev/null 2>&1; sleep 2
 rm -f "$CMD" "$DEV"
 if [ -d "$GAME_DIR/BepInEx/plugins-disabled/CW4Archipelago" ] \
@@ -97,9 +94,10 @@ esac
 echo "[setup 4/4] booting Founders, instant build ON so this is quick"
 send "boot:story19" "LocationWatcher: mission 19"
 send "ada:close"
-# Instant build and free resources so building three units takes seconds.
-# Infinite resources is turned OFF again before the traps fire - it tops ammo up
-# every frame, which would undo Ammo Drain as fast as it lands.
+# Instant build and free resources so building three units takes seconds. This
+# script leaves infinite resources ON; turn it off by hand (set:infiniteresources=off
+# on the dev channel) before firing traps - it tops ammo up every frame, which
+# would undo Ammo Drain as fast as it lands.
 dev "set:instantbuild=on" 2
 dev "set:infiniteresources=on" 2
 dev "sim:run 1" 2
@@ -113,6 +111,9 @@ echo "   SWEEPER   - the SPECIAL tab"
 echo "   a CANNON  - the WEAPON tab (the control: an ordinary named unit)"
 echo ""
 echo "Instant build and free resources are on, so they place immediately."
-echo "Tell me when they are down and I will fire the traps."
+echo "Once they are down: read trap:status on the debug channel against the"
+echo "expected lines in this script's header, then turn free resources OFF"
+echo "(set:infiniteresources=off on the dev channel - it refills ammo every"
+echo "frame and would undo Ammo Drain) and fire the traps on the debug channel."
 echo "----------------------------------------------------------------"
 echo "Log: $GAME_LOG"

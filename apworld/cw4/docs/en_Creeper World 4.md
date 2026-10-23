@@ -25,9 +25,20 @@ number of other missions - 12 of the 19 by default, configurable with the
 `missions_for_finale` yaml option, or 0 to turn the requirement off. Until then
 its final objective cannot be completed, and the mission says so on screen.
 
-Ever After is a twentieth mission that the campaign normally hides behind a
-cutscene. The mod puts it on the map so you can play it like any other; it is not
-the goal.
+Ever After is a twentieth mission that the campaign normally parks off the edge
+of the level select, with no line leading to it. The mod puts the mission in that
+twentieth slot on the map, beside slot 18 (Ever After beside Wallis on a
+campaign-only seed), so you can play it like any other; it is not the goal.
+
+## What do the map colours mean?
+
+Each objective marker on an unlocked planet takes the colour of the best check
+left for that objective: green if any is in logic, yellow if none is but one can
+be reached out of logic, red only when nothing left can be reached, and grey once
+all its checks are done. Locked planets show the game's "?". The one exception is the finale: Founders' final
+objective marker stays red until you have beaten enough missions. The neutron
+reactor's Nullify check waits for the same count; Founders' other checks can be
+collected meanwhile.
 
 ## What items can appear in other players' worlds?
 
@@ -35,10 +46,12 @@ the goal.
 - Unit unlocks, including units the campaign never grants, like the Airship,
   Bertha and Sweeper
 - Progressive ERNs
+- ERN port upgrades: a Rate and a Cap for each of the six ERN port slots, which
+  do nothing until you have built an ERN Portal and docked an ERN in that slot
 - Energy storage and base generation upgrades for your rift lab
 - Boons: one-shot helps like Ammo Resupply, Energy Cache, Field Shield and
-  Resource Cache, plus a surge for each ERN port upgrade. These fill whatever
-  the traps do not, so most of a seed's filler is boons
+  Resource Cache, plus a surge for each ERN port upgrade. These fill the
+  leftover slots that do not hold a trap
 - Traps, if the seed enables them - `trap_percentage` defaults to 50, so lower
   it in your yaml if that is more than you want
 
@@ -52,19 +65,21 @@ Three options are worth a look before you generate:
   grind. `easy` is casual, and from The Experiment onward also assumes both a
   sniper and a missile launcher, and both a cannon and a mortar.
 - `starter_missions` - how many missions you begin with unlocked, drawn from the
-  ones whose cache can be collected with no weapon. Default 2.
+  ones whose cache can be collected holding nothing (with `span_missions` on, one
+  of them may instead be the SPAN map Far York Farm). Default 2.
 - `span_missions` - **experimental, off by default.** Mixes the game's 26 SPAN
   Experiment maps in with the campaign, so the 19 missions behind the goal are
   drawn from all 45. The level select still holds 20 planets and the goal is
-  still Founders.
+  still Founders. A SPAN map is beaten by completing any one of its objectives
+  in full.
 
   Turn it on knowing what is behind it: every campaign requirement in this
   randomizer came from somebody finishing the mission and writing down what they
   needed, and no such notes exist for the SPAN maps. Their requirements were
   derived from the game's own data instead, which cannot see creeper advancing
   over a route, reach problems that are not about terrain, or environmental
-  hazards. The logic is therefore deliberately over-cautious: expect a seed that
-  is harder than it needs to be rather than one that cannot be finished.
+  hazards. The logic is therefore a floor rather than the full picture: a SPAN
+  mission may need more than its logic says.
 
 ## How do I install the game mod?
 

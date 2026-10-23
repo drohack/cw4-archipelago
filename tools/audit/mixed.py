@@ -5,10 +5,11 @@ locations are the only place its progression can live. Put another game in the
 multiworld and the fill can park CW4's unlocks in that game's world, and fill
 CW4's first check with that game's item - so the funnel stops being a funnel.
 
-If that holds, the bootstrap should stand down in a mixed multiworld and leave the
-shuffle alone.
+(The bootstrap runs only when every player is CW4 - opening.every_player_is_cw4.)
+NOTE: the yaml below asks for starter_missions 1, below StarterMissions' floor
+of 2, so Archipelago rejects the option and every seed is counted as failed.
 
-Usage:  python mixed.py <label> <seeds>
+Usage:  python ../tools/audit/mixed.py <label> <seeds>
 """
 import io
 import os

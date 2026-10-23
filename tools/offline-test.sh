@@ -3,19 +3,14 @@
 # Every rule asserted here is cited in
 # docs/design/2026-09-04-offline-and-disconnects.md.
 #
-# Exists because three bugs lived in this area and none was visible to the log
-# or the unit tests: a goal silently not sent, every trap silently re-firing,
-# and checks silently crossing from one multiworld into another. Two of them
-# only happen on the SECOND connection, which is why no battery had caught them.
-#
-# TWO THINGS THIS HARNESS LEARNED ON ITS OWN FIRST RUN:
-#
-#  * It must ASSERT the port is free, not assume it. That run appeared to test
-#    "no server" while something WAS listening on 38281 and answering
-#    InvalidSlot - so every later step failed off a premise that was never true,
-#    and the whole run read like a product regression.
-#  * A log-reading assertion needs a positive control before it. "No cached
-#    slot was loaded" passes just as happily when the game never started.
+# Covers end to end, against a real server and across real reconnects: a goal
+# reached offline is sent on reconnect, a reconnect does not re-fire traps and
+# an offline check is queued and flushed (three that SessionReconcileTests
+# checks only in memory, all three only on a SECOND connection), and a
+# deliberate disconnect stays disconnected. Checks crossing between multiworlds
+# are covered only by SessionReconcileTests. Every premise is asserted, not
+# assumed: the ports are free, and each log-reading step has a positive control
+# (the game came up) before it.
 #
 # Usage: tools/offline-test.sh      (game must be CLOSED; ports are chosen
 #                                    automatically from 38401-38500)
@@ -32,21 +27,14 @@ MULTIDATA="$(ls -t "$REPO/.aptest/server/"*.archipelago 2>/dev/null | head -1)"
 SRV_IN="$REPO/.aptest/offline-srv-in"
 SRV_LOG="$REPO/.aptest/offline-srv.log"
 SLOT="DrohaCW4"
-# Ports are CHOSEN AT RUN TIME, not fixed. The first run of this harness was
-# invalidated by a MultiServer from an unrelated project sitting on 38281: a
-# stray listener answered the connect with InvalidSlot, and the run read like a
-# CW4 regression. A harness that hard-codes a well-known port is one shared
-# machine away from measuring someone else's server.
+# Ports are chosen at run time (registry in tools/lib.sh).
 PORT=""
 DEAD_PORT=""
 
 
 # --- restore the player's environment on exit ---------------------------------
-# A harness overwrites the BepInEx config (hermetic settings) and clears the AP
-# slot cache (so the offline-start feature cannot inherit a previous battery's
-# slot). Both belong to whoever plays this install next. Leaving a test config
-# behind pointed a real session at a dead localhost port with a test slot name,
-# which reads in game as "connecting... timed out... disconnected" and no items.
+# See docs/in-game-testing.md "Put the player's environment back when the
+# harness exits".
 STORE_DIR="$HOME/Documents/My Games/creeperworld4/archipelago"
 CFG_BAK=""; STORE_BAK=""
 save_env() {
@@ -105,19 +93,15 @@ stop_server() {
   [ -n "$SRV_PID" ] && srv "/exit" 2>/dev/null
   sleep 2
   [ -n "$SRV_PID" ] && kill "$SRV_PID" 2>/dev/null
-  # Kill ONLY what is listening on the port we chose. This was a filter on every
-  # python.exe on the machine, which would have taken out an unrelated project's
-  # Archipelago server - one was found sitting on 38281 while this was written.
+  # Kill ONLY what is listening on the port we chose.
   local pid
   for pid in $(pids_on_port "$PORT"); do taskkill //PID "$pid" //F >/dev/null 2>&1; done
   wait_port_free "$PORT" || echo "  WARNING: port $PORT still held"
   SRV_PID=""
 }
 LOGDIR="$REPO/.aptest/offline-logs"
-# BepInEx truncates LogOutput.log on EVERY launch and this harness launches
-# four times, so a failure in a later phase is undiagnosable after the fact
-# unless the log is kept. It was not, twice, and both times the next step was
-# guesswork. Keep a copy per phase.
+# BepInEx truncates LogOutput.log on EVERY launch and this harness relaunches,
+# so keep a copy per phase or a later failure cannot be diagnosed.
 save_log() { mkdir -p "$LOGDIR"; [ -f "$GAME_LOG" ] && cp "$GAME_LOG" "$LOGDIR/$1.log"; }
 kill_game() { save_log "${1:-phase}"; taskkill //IM CW4.exe //F >/dev/null 2>&1; sleep 3; }
 write_cfg() {   # $1 = port, $2 = autoconnect
@@ -127,7 +111,7 @@ write_cfg() {   # $1 = port, $2 = autoconnect
 }
 launch() { ( cd "$GAME_DIR" && ./CW4.exe > /dev/null 2>&1 & ); sleep 14; MARK=0; }
 
-[ -n "$MULTIDATA" ] || { echo "no multidata in .aptest/server - run tools/apbattery.sh first"; exit 1; }
+[ -n "$MULTIDATA" ] || { echo "no multidata in .aptest/server - generate a seed with Archipelago's Generate.py and copy its .archipelago into .aptest/server"; exit 1; }
 echo "offline-test: multidata $MULTIDATA"
 
 echo "step 0/6: clean slate, and the premises asserted"
@@ -151,16 +135,12 @@ wait_since "ModCore initialized" 30; verdict $? "the mod loaded (control)"
 refute "AP OFFLINE: loaded cached slot" "no cached slot exists to load yet"
 wait_since "cannot reach server" 40; verdict $? "an unreachable server is reported as such"
 # FIRING, not scheduling. "AP RECONNECT: attempt 1 scheduled in 5s" is printed
-# synchronously by ScheduleReconnect and proves only that a timer was set -
-# so this assertion used to pass on a chain that never actually retried, and
-# the client logged nothing further to give it away. The mod now logs every
-# exit from the retry task, including the three early returns.
+# synchronously by ScheduleReconnect and proves only that a timer was set.
 wait_since "AP RECONNECT: attempt 1 firing" 40; verdict $? "the first retry actually fires"
-# The backoff is 5s then 10s, but each attempt has to TIME OUT before the next
-# is scheduled, so the wall-clock gap is much larger than the delay. Re-measured
-# with tools/retry-interval.sh on 2026-09-08, from the mod coming up: attempt 1
-# fires at t+22s, 2 at t+35s, 3 at t+59s, 4 at t+103s - the connect timeout is
-# about 20s on top of each delay. 120s covers attempt 2 with a wide margin.
+# The backoff is 5s then 10s, and attempt 1 must fail (a few seconds against
+# a dead port) before attempt 2 is scheduled, so attempt 2 fires about 13s
+# after attempt 1 - proven: dead-port-reconnect-schedule
+# (docs/proven-requirements.json). 120s covers attempt 2 with a wide margin.
 if wait_since "AP RECONNECT: attempt 2 firing" 120; then
   verdict 0 "the retry keeps going (attempt 2)"
 else
@@ -199,7 +179,7 @@ sleep 6                     # plenty of TrapApplier ticks to misbehave in
 N=$(since | grep -c "TRAP:")
 verdict $([ "$N" = 0 ] && echo 0 || echo 1) "no trap re-fired on the reconnect (got $N)"
 
-# ---------------------------------------------------------------- 4
+# ---------------------------------------------------------------- 3b
 echo "step 3b/6: a deliberate disconnect must STAY disconnected"
 mark
 send "disconnect"; sleep 12
@@ -207,16 +187,10 @@ refute "disconnected - will retry" "a manual disconnect is not treated as a drop
 refute "AP CONNECTED slot=" "and it does not silently reconnect"
 
 # An offline check must be QUEUED, not dropped, and the queue must survive to
-# the reconnect. This is asserted HERE, where a deliberate disconnect has the
-# client offline with real state behind it, and no longer in step 5 where it
-# used to live. Step 4 goals the slot, and a goal makes the server auto-collect
-# everything in it - the server log reads "DrohaCW4 has collected their items
-# from other worlds" and then shows `Hints - Cache 1` itself being checked. From
-# that point NO location in the world is unchecked, MarkChecked returns false
-# for every candidate, and nothing can be queued. So the assertion was reporting
-# a product failure for a premise the harness had destroyed one step earlier.
-# The "already checked" branch below makes that unusable-premise case say so in
-# its own words rather than borrowing the product's.
+# the reconnect. Asserted here, before step 4's goal makes the server
+# auto-collect every location in the slot (after that nothing is unchecked, so
+# nothing can queue). The "already checked" branch reports that premise
+# failure in its own words.
 QLOC="Hints - Cache 1"
 mark; send "check:$QLOC"; sleep 3
 if since | grep -q "already checked, nothing queued"; then
@@ -236,6 +210,7 @@ wait_since "AP FLUSHED" 30; verdict $? "and the queued check was flushed on reco
 sleep 2
 grep -q "$QLOC" "$SRV_LOG"; verdict $? "the server recorded the flushed check"
 
+# ---------------------------------------------------------------- 4
 echo "step 4/6: a goal reached offline reaches the server on reconnect"
 srv "/send $SLOT Mission Unlock: Founders"
 wait_since "AP ITEM RECEIVED: Mission Unlock: Founders" 25
@@ -269,11 +244,6 @@ wait_since "AP OFFLINE: loaded cached slot='$SLOT'" 30; verdict $? "came up on t
 mark; send "gatecheck:story1"; sleep 2
 since | grep -q "DEBUG GATECHECK: 'story1' allowed=True"
 verdict $? "a mission unlocked before the drop is playable offline"
-# The offline check-queue assertion used to sit here and has moved up to step
-# 3b: it needs a location that is still unchecked, and step 4's goal makes the
-# server auto-collect every location in the slot, so by this point there is no
-# such location left. What is unique to this step - coming up with no server at
-# all and driving off the cached slot - is asserted above.
 # Kept as a diagnostic, deliberately NOT a verdict. At the menu there are no
 # SpanNetworkPlanet objects to enumerate, so tracker:dump prints "TRACKER: 0
 # planets found" and any grep for "TRACKER: " passes whatever the state is -

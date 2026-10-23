@@ -2,14 +2,16 @@
 # Can a SPAN map be swapped into the FARSITE level select and played?
 #
 # The randomizer's design is 20 mission slots drawn from Farsite and SPAN
-# together, which needs a SPAN map to occupy a planet on the Farsite map. Four
-# things have to work, and this tests them in order because each depends on the
-# last:
+# together, which needs a SPAN map to occupy a planet on the Farsite map. This
+# tests three things in order, because each depends on the last:
 #
 #   1. SWAP    retarget a planet at a SPAN map
 #   2. LAUNCH  clicking it loads that map, not the original
 #   3. SAVE    the autosave lands somewhere, under a known category
-#   4. RELOAD  the save can be loaded back
+#
+# Reloading that save is not tested here; tools/span-e2e-test.sh step 8 does it
+# with the randomizer installed. Result: proven:
+# span-map-launches-from-farsite-planet (docs/proven-requirements.json).
 #
 # Booting a SPAN map directly (span:boot) is already proven and is NOT what this
 # tests - it bypasses the level select entirely. The interesting risk is the
@@ -17,7 +19,8 @@
 # CATEGORY.SPAN, and the category picks the save folder (saves/farsite vs
 # saves/span). The randomizer's per-slot save isolation only covers saves/farsite.
 #
-# Usage: tools/span-swap-test.sh [planet] [spanguid]      (game must be CLOSED)
+# Usage: tools/span-swap-test.sh [planet] [spanguid]      (game must be CLOSED;
+#        env OBJMASK and OBJSLOTS override the swap's objective mask and icons)
 set -u
 
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh" \
@@ -54,15 +57,10 @@ done
 echo "== setup: swapping $SPANMAP onto planet $PLANET =="
 taskkill //F //IM CW4.exe >/dev/null 2>&1; sleep 3
 rm -f "$GAME_LOG" "$CMD"
-# Snapshot the save folders so a new autosave is identifiable rather than
-# guessed at - an existing save would otherwise read as a success.
-# CLEAR ANY SAVE FOR THIS MISSION FIRST.
-#
-# A previous run's autosave is what made this test look intermittent: with a
-# save present, OnPlay() opens the resume-or-restart panel instead of launching,
-# so the mission never loads and the log says only "OnPlay invoked". That was
-# invisible until a screenshot showed the RESTART MISSION button. A test must
-# create the state it needs rather than inherit whatever the last run left.
+# Clear any save for this mission first: with one present, OnPlay() opens the
+# resume-or-restart panel instead of launching, and the log says only "OnPlay
+# invoked". Then count the save folders so a new autosave is identifiable
+# rather than guessed at.
 rm -rf "$SAVES/farsite/$SPANMAP" "$SAVES/span/$SPANMAP" 2>/dev/null
 echo "  cleared any existing save for $SPANMAP"
 BEFORE_FARSITE=$(ls "$SAVES/farsite" 2>/dev/null | wc -l)
@@ -73,14 +71,9 @@ echo "  saves before: farsite=$BEFORE_FARSITE span=$BEFORE_SPAN"
 for i in $(seq 1 120); do grep -q "Dev Tools loaded" "$GAME_LOG" 2>/dev/null && break; sleep 2; done
 echo "  dev tools loaded"
 
-# OPEN THE MAP, AND KEEP TRYING UNTIL THE PLANETS ARE REALLY THERE.
-#
-# story:open logs success as soon as it invokes the button, which says nothing
-# about whether the main menu was ready to receive the click or whether the map
-# finished building. One run swapped against a planet reading mapGuid=''
-# title='' objectives=0 and then had nothing to launch - which looked like the
-# swap mechanism failing when it was the harness being early. The only honest
-# readiness signal is a planet reporting its own metadata.
+# OPEN THE MAP, AND KEEP TRYING UNTIL THE PLANETS ARE REALLY THERE: story:open
+# logs success on the click, not when the map is built, so the readiness signal
+# is a planet reporting its own metadata.
 echo "== 1. open the Farsite level select =="
 ready=1
 for i in $(seq 1 15); do
@@ -105,7 +98,8 @@ since | grep -q "DEVSWAP after .*mapGuid='$SPANMAP'"; check "planet retargeted a
 since | grep -E "DEVSWAP" | sed 's/.*DEVSWAP/    DEVSWAP/'
 
 # Rebuild the icons to the SPAN map's real objective slots. Setting
-# map_objectives alone does not move them - proven twice by screenshot.
+# map_objectives alone does not move them - proven: span-icons-need-rebuild
+# (docs/proven-requirements.json).
 send "span:icons $SPANMAP ${OBJSLOTS:-0,1,2}" 4
 send "shot:$GAME_DIR/swap-2-after.png" 8
 

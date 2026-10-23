@@ -4,18 +4,15 @@ using CW4Archipelago.Core;
 using Xunit;
 
 /// <summary>
-/// Pins MissionRules.MissionObjectives against what the mission map ACTUALLY
-/// draws, dumped from the live game on 2026-08-31 with "glyphs:dump".
+/// Pins MissionRules.MissionObjectives against the objective icons the mission
+/// map draws from each map file's authored list.
+/// proven: map-objective-markers-dumped (docs/proven-requirements.json)
 ///
-/// The point of the comparison: the map builds its icons from each map file's
-/// authored objective list, and that list is not always the mission's real
-/// objective set. Nineteen agree. Farsite does not - it draws a Totems icon and
-/// the mission has no totems (totems=0, infoCaches=2, only objective slot 5
-/// enabled, measured with "counts:dump"). Vanilla shows the same wrong icon, so
-/// this is the game's data rather than a mod regression.
+/// Nineteen campaign missions agree. Farsite draws Totems but has no totems -
+/// two caches and a Custom objective - and vanilla draws the same.
+/// proven: farsite-has-no-totems (docs/proven-requirements.json)
 ///
-/// If a game update changes either side, that shows up here as a failed test
-/// instead of a quietly wrong map.
+/// A game update that changes either side fails here.
 /// </summary>
 public class MissionObjectivesTests
 {
@@ -71,8 +68,7 @@ public class MissionObjectivesTests
     public void OfflineFallsBackToTheAuthoredSet()
     {
         // The reason this table exists: with no server there are no locations, and
-        // the map still shows Farsite (the default starter). Before the fallback
-        // it kept vanilla's totems icon every time the game opened unconnected.
+        // the map still shows Farsite (the default starter).
         var empty = new SlotState();
         Assert.Equal(new[] { 4, 5 }, MissionRules.ExpectedObjectiveIndices(empty, 1));
     }

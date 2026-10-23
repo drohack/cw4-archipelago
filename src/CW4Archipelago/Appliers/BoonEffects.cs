@@ -7,26 +7,16 @@ namespace CW4Archipelago.Appliers;
 
 /// <summary>
 /// The helpful counterparts to TrapEffects: filler items that do something for
-/// the mission you are in right now, rather than a permanent stat.
+/// the mission you are in right now, rather than a permanent stat. Why boons
+/// exist as a category: see BoonRules.
 ///
-/// These exist because the filler pool was 95 of two permanent upgrades - about
-/// 40 percent of every seed spent on "your numbers are slightly bigger", with
-/// nothing that lands as a moment. Two of them are deliberately the mirror of a
-/// trap that already works, so they reuse a proven path into the game rather
-/// than a new guess:
+/// Two of them mirror a trap, writing the same game field:
 ///
 ///     Ammo Drain      -> Resupply
 ///     Energy Drain    -> EnergyCache
 ///
-/// A Creeper Purge was built here and REMOVED (designer, 2026-09-01). The effect
-/// worked; the targeting had no answer. An Archipelago item fires when the server
-/// sends it, with no chance for the player to aim, and every automatic choice was
-/// wrong: the rift lab is rarely what is threatened, creeper is rarely touching a
-/// unit because weapons engage at range, and following the player's fire is a lot
-/// of machinery for one filler slot. Scrapped rather than shipped unaimed.
-///
-/// Pure side effects on live game objects, so there are no unit tests here; the
-/// numbers are measured in game with the "boon:" debug commands.
+/// Pure side effects on live game objects, so there are no unit tests here;
+/// tools/trapboon-test.sh fires them from a real server.
 /// </summary>
 public static class BoonEffects
 {
@@ -38,16 +28,13 @@ public static class BoonEffects
     /// <summary>Is this the rift lab, whose "ammo" is the ENERGY STORE rather
     /// than a weapon's magazine?
     ///
-    /// Shared by Resupply and by the Drain trap so the mirror pair cannot
-    /// disagree - they did, and in opposite directions: Resupply handed out a
-    /// free full energy refill and Drain emptied the store to zero, neither
-    /// documented and neither intended.
+    /// Shared by Resupply and TrapEffects.Drain so both skip the rift lab the
+    /// same way. proven: resupply-reaches-riftlab-and-ghosts
+    /// (docs/proven-requirements.json)
     ///
-    /// TryCast is the established test in this codebase (the debug plugin's
-    /// UpgradeProbe uses it for ERNInterface, ERN and Reactor) and works even
-    /// before
-    /// GameSpace.commandBase is populated - a campaign mission starts with the
-    /// lab in the player's hand, so that property is null until it is placed.</summary>
+    /// TryCast works even before GameSpace.commandBase is populated - a
+    /// campaign mission starts with the lab in the player's hand, so that
+    /// property is null until it is placed.</summary>
     public static bool IsEnergyStore(UnitManager u)
     {
         try { if (u.TryCast<CommandBase>() != null) return true; }
@@ -70,7 +57,8 @@ public static class BoonEffects
 
     /// <summary>Fill every player weapon's ammo to full, once.
     ///
-    /// The exact inverse of TrapEffects.Drain, which empties them. Deliberately a
+    /// The inverse of TrapEffects.Drain, which empties them, except that this
+    /// also reaches flying units (the airship) and Drain does not. Deliberately a
     /// one-shot: it helps a fight that is happening now and leaves no permanent
     /// change behind, which is the whole point of a temporary boon.</summary>
     public static void Resupply()
@@ -79,28 +67,17 @@ public static class BoonEffects
         if (gs == null) return;
 
         int n = 0, ghosts = 0, stores = 0; float added = 0f;
-        // AllUnits, not gs.units: the airship is only in gs.flyingUnits, so
-        // this effect silently skipped it until now.
         foreach (var u in AllUnits(gs))
         {
             if (u == null) continue;
             try
             {
                 if (!GameUtil.IsPlayerUnit(u)) continue;
-                // NOT THE RIFT LAB. Its "ammo" IS the energy store, so filling
-                // it made this item a strictly-better Energy Cache by accident -
-                // an undocumented free energy refill on top of the ammo.
-                //
-                // GameUtil.ExtraPlayerKeys contains "CommandBase", so
-                // IsPlayerUnit accepts it, and a placed lab is not isBuilding
-                // either - it passed every other filter.
+                // Skip the rift lab: its ammo is the energy store. IsPlayerUnit
+                // accepts it (GameUtil.ExtraPlayerKeys has "CommandBase").
                 if (IsEnergyStore(u)) { stores++; continue; }
-                // Skip anything still under construction. A spawned or
-                // part-built unit is a real UnitManager with a real MAX_AMMO but
-                // is not a weapon yet, and filling it does nothing except make
-                // the log look like the effect worked - which is exactly what it
-                // did the first time this was demonstrated: "filled 5 weapons,
-                // 54 ammo added" against five blue ghosts.
+                // Skip units still under construction: they have a MAX_AMMO
+                // but are not weapons yet.
                 if (u.isBuilding) { ghosts++; continue; }
                 float max = u.MAX_AMMO;
                 if (max <= 0f) continue;          // not an ammo user
@@ -112,10 +89,8 @@ public static class BoonEffects
             }
             catch { }
         }
-        // The skipped-store count is LOGGED because it is the only
-        // unambiguous evidence the rift-lab filter fired. Inferring it from the
-        // store's value does not work: energy moves on its own as weapons draw
-        // packets, so a plausible number proves nothing either way.
+        // Log the skipped-store count: it is the only direct evidence the
+        // rift-lab filter ran, since the store moves on its own.
         ModCore.Log.LogInfo($"BOON resupply: filled {n} weapon(s), {added:0.##} ammo added"
                     + (ghosts > 0 ? $" (skipped {ghosts} still under construction)" : "")
                     + $" [energy stores skipped: {stores}]");
@@ -147,24 +122,17 @@ public static class BoonEffects
 
     // --- Resource caches --------------------------------------------------
     //
-    // WHERE MINED WARES ACTUALLY LIVE, which took three attempts to find:
-    //
-    //   UnitManager.waresHeld        a factory's AMMO_WARES INPUT slots, which
-    //                                is what GetWareHeld reads - and why summing
-    //                                it returned a flat 0 while a factory was
-    //                                visibly filling
-    //   Factory.producedWareCounts   the mined OUTPUT stock, reached through
-    //                                GetProducedWares / SetProducedWares
-    //
-    // Both are real storage; they are just different storage. The earlier claim
-    // that "GetWareHeld does not see the factory's contents" was too strong.
+    // A factory's mined OUTPUT stock is Factory.producedWareCounts, reached
+    // through GetProducedWares / SetProducedWares. UnitManager.waresHeld (what
+    // GetWareHeld reads) is its AMMO_WARES input slots - different storage.
 
     /// <summary>Default stock one cache grants, per factory.</summary>
     internal const int CacheWareAmount = 10;
 
     /// <summary>The ware ids, read from the game rather than hard-coded. They
-    /// are assigned PER MISSION, so a literal would be wrong on some maps.
-    /// Returns -1 for a ware this mission does not define.</summary>
+    /// read the same on every mission measured (proven: ware-ids-same-across-missions
+    /// (docs/proven-requirements.json)). Returns -1 for an unrecognised name or
+    /// if the game throws.</summary>
     internal static int WareId(string which)
     {
         try
@@ -184,28 +152,15 @@ public static class BoonEffects
     /// <summary>Add stock to every player factory, once, for every ware the
     /// factory has a channel for on this mission.
     ///
-    /// WHIFFS HARMLESSLY with no factory, which the designer accepted
-    /// explicitly. That is a looser rule than the traps get - a trap that does
-    /// nothing feels broken, which is why Emitter Overdrive was pulled - but a
-    /// boon that does nothing is only a let-down.
-    ///
-    /// Every ware, not one: a factory only holds wares the MISSION gives it a
-    /// channel for. On story2 liftic had channel 2 and bluite, redon and greenar
-    /// had none at all - so a per-ware item would whiff on most missions for a
-    /// reason the player cannot see or act on, which is much worse than "you
-    /// have no factory".
-    ///
-    /// The debug plugin's "boon:cache &lt;ware&gt;" grants a single ware with full
-    /// per-factory logging, for measuring; that lives there, not here.</summary>
+    /// Whiffs with no factory, or with no channelled ware - allowed for a boon;
+    /// see BoonRules.ResourceCache for why it is one item covering every ware.
+    /// proven: resource-cache-stacks-and-clamps (docs/proven-requirements.json)</summary>
     public static void ResourceCache()
     {
         var gs = Live("resource cache");
         if (gs == null) return;
 
-        // ONE summary line, not one per ware. Firing the item logged four
-        // separate "whiffed" lines for a single grant, which reads like four
-        // failures instead of one item doing its job on the one ware this
-        // mission happens to channel.
+        // One summary line per grant, not one per ware.
         var paid = new List<string>();
         var dry = new List<string>();
         foreach (var w in new[] { "bluite", "redon", "greenar", "liftic" })
@@ -246,11 +201,8 @@ public static class BoonEffects
                 if (f == null) continue;
                 factories++;
 
-                // A factory only holds wares it has a CHANNEL for, and channels
-                // are per mission. Without this the effect logged a silent
-                // "0 -> 0" that reads exactly like a broken write - which is
-                // how it looked for bluite, redon and greenar on story2 while
-                // liftic worked fine on the same factory.
+                // Skip wares this factory has no channel for on this mission;
+                // writing one would read back as a silent "0 -> 0".
                 int channel = -1;
                 try { channel = f.GetChannelForWare(ware); } catch { }
                 if (channel < 0)
@@ -285,25 +237,18 @@ public static class BoonEffects
 
     // --- Field Shield: temporary invincibility ----------------------------
     //
-    // Replaces an earlier "Field Repair" that set health to full. A health
-    // write is not enough, because CW4 has FOUR kill paths and a clamp sees
-    // only the first:
-    //
-    //     damage                        a health clamp catches this
-    //     DESTROY_ON_UNEVEN_TERRAIN     removes the unit outright, health unread
-    //     Platform.DestroyUnit override its own destroy path
-    //     nullification (CAN_NULLIFY)   the sim resets it every tick
-    //
-    // So this copies CW4DevTools' MakeTough/ReleaseTough, which covers the
-    // first three. CAN_NULLIFY is deliberately NOT touched: DevTools dropped
-    // its per-frame hold because a nullified unit permanently leaves
-    // GameSpace.nullifiableUnits, risking a soft-lock.
+    // Sets impervious and clears DESTROY_ON_UNEVEN_TERRAIN rather than writing
+    // health, because health is only one of CW4's kill paths: see
+    // docs/research-findings.md "How a unit dies: health is only one of the
+    // paths". CAN_NULLIFY is deliberately NOT touched: a unit with it cleared
+    // leaves GameSpace.nullifiableUnits for the rest of the mission.
 
     /// <summary>How long a shield lasts, in SIM TICKS.
     ///
     /// Ticks, not wall-clock seconds: Time.time keeps running while the game is
     /// paused, so a player who pauses to think would lose the boon they were
-    /// just given. About 30 seconds at the game's 30 ticks/sec.</summary>
+    /// just given. About 30 seconds. proven: riftlab-stun-time-and-tick-rate
+    /// (docs/proven-requirements.json)</summary>
     public const int ShieldTicks = 900;
 
     /// <summary>Per shielded unit, the two flags to put back.</summary>
@@ -311,9 +256,8 @@ public static class BoonEffects
     private static int _shieldExpiry = -1;
     private static IntPtr _shieldGameSpace = IntPtr.Zero;
 
-    /// <summary>Both unit collections. FLYING UNITS ARE NOT IN gs.units - the
-    /// airship lives only in gs.flyingUnits, which is why Resupply silently
-    /// skipped it and DevTools had to add this.</summary>
+    /// <summary>Both unit collections: gs.units plus gs.flyingUnits. The
+    /// airship is only in the latter.</summary>
     private static IEnumerable<UnitManager> AllUnits(GameSpace gs)
     {
         foreach (var u in gs.units) yield return u;
@@ -324,10 +268,10 @@ public static class BoonEffects
 
     /// <summary>Make every player unit impervious for ShieldTicks.
     ///
-    /// MAP CONTENT IS NEVER TOUCHED, and this is the requirement that can
-    /// otherwise break a seed. DevTools refuses for a reason worth repeating:
-    /// an indestructible map object can make a mission unwinnable. Only units
-    /// GameUtil.IsPlayerUnit accepts are shielded.</summary>
+    /// Only units GameUtil.IsPlayerUnit accepts are shielded, because an
+    /// indestructible map object can make a mission unwinnable. That filter also
+    /// accepts SuperTower, a neutral tower that becomes the player's once
+    /// connected, so shielding one is intended.</summary>
     public static void Shield()
     {
         var gs = Live("shield");
@@ -375,8 +319,7 @@ public static class BoonEffects
         if (gs == null || gs.Pointer != _shieldGameSpace)
         {
             // Mission torn down mid-shield: DROP the snapshot rather than
-            // writing through stale IL2CPP pointers. The debug plugin's emitter
-            // burst (DebugTraps) makes the same call for the same reason.
+            // writing through stale IL2CPP pointers.
             ModCore.Log.LogInfo(
                 $"BOON shield: mission changed, dropping {Shielded.Count} snapshot(s)");
             Shielded.Clear();
@@ -396,8 +339,8 @@ public static class BoonEffects
     /// the snapshot: IL2CPP recycles pointers, so a dead unit's entry could
     /// otherwise be written onto a live one.
     ///
-    /// No health is involved, so unlike DevTools' version there is nothing
-    /// one-way here - the shield leaves nothing behind at all.</summary>
+    /// No health is changed, so restoring the two flags leaves nothing
+    /// behind.</summary>
     private static void RestoreShield(string why)
     {
         var gs = GameSpace.instance;

@@ -11,43 +11,21 @@ recorder.install()
 class CW4TestBase(WorldTestBase):
     game = "Creeper World 4"
 
-    # Our own progression fill is OFF for these tests by default.
-    #
-    # World.pre_fill places this world's progression itself and retries on
-    # failure (see opening.place_own_progression). That is the right behaviour for
-    # a real seed and the wrong one for an ACCESS test: assertAccessDependency
-    # and collect_all_but work by removing items from the POOL, and a pre-placed
-    # item is not in the pool, so those assertions silently stop testing
-    # anything. Twenty-seven of them broke the moment the fill was added.
-    #
-    # Access tests are about the RULES, so they run against an untouched pool.
-    # The fill itself is covered where it belongs - test_fill generates for real,
-    # TestOwnProgressionFill exercises it directly, and
-    # TestEarlyPlacementIsUndoneOnRetry forces a retry.
+    # Our own progression fill (opening.place_own_progression) is OFF for these
+    # tests by default. Access tests are about the RULES, and a pre-placed item
+    # defeats them: collect_all_but's sweep picks an excluded item back up from
+    # the location it was placed in, and assertAccessDependency looks for its
+    # items only in the pool. The fill itself is covered by test_fill (see
+    # FILL_TESTS), TestOwnProgressionFill and TestEarlyPlacementIsUndoneOnRetry.
     #
     # Set `own_fill = True` on a subclass to test with it enabled.
     own_fill = False
 
-    # ...EXCEPT for the inherited tests that are about GENERATING rather than
-    # about the rules. Those must run the path a real seed takes, and switching
-    # our pre_fill off is not a neutral simplification - it removes the world's
-    # only defence against a known Archipelago limitation, and so tests a
-    # configuration that never ships.
-    #
-    # This was not theoretical. CI failed test_fill on TestAllWeightsZero with
-    # "No more spots to place 25 items", and measuring the two paths over the
-    # same seeds separated them cleanly:
-    #
-    #     our pre_fill ON      0 failures / 16,000 seeds
-    #     our pre_fill OFF     3 failures /  3,000 seeds
-    #
-    # All three failures had the identical shape - a two-location opening that
-    # did not chain - and all three were RECOVERED ON THE FIRST ATTEMPT when the
-    # same seed was re-run with our fill on. So no seed was unfillable; the
-    # arrangement existed every time and Archipelago's capped backtracking (each
-    # item swapped at most twice) could not find it. That is precisely the
-    # limitation place_own_progression exists to absorb, and precisely what
-    # turning it off in the test re-exposed.
+    # ...EXCEPT the inherited tests about GENERATING rather than the rules. They
+    # must run the path a real seed takes, own fill included: generating without
+    # it is a configuration that never ships. See
+    # docs/design/2026-09-14-fill-reliability.md "The test path is not the
+    # shipped path".
     #
     # Keyed on the test NAME rather than a class flag because it varies per
     # test, not per class: TestAllWeightsZero needs an untouched pool for its

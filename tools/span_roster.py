@@ -2,17 +2,16 @@
 
     python ../tools/span_roster.py <multidata>
 
-Run from inside the Archipelago clone, which owns the pickle's classes -
-running from inside it is not enough on its own, since the working directory is
-not on sys.path for a script invoked by absolute path.
+Run from inside the Archipelago clone, which owns the pickle's classes (the
+script puts the working directory on sys.path itself).
 
 Exists because tools/span-e2e-test.sh has to assert against what the SEED
 actually drew. A harness that hard-codes a mission name measures whichever seed
 happens to contain it and silently passes on every other one.
 
 The titles come from the apworld's own tables in the clone, not from slot data:
-slot data carries the roster by specifier only, because the mod reads titles
-from its generated table and nothing else read a title key.
+slot data carries the roster by specifier only; the mod reads titles from its
+generated table.
 """
 import os
 import pickle

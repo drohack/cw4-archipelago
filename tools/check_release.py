@@ -3,62 +3,42 @@
     py -3.13 tools/check_release.py
     py -3.13 tools/check_release.py --apworld dist/cw4.apworld --zip dist/CW4Archipelago-v0.2.0.zip
 
-WHY THIS EXISTS. An audit of the build and release path on 2026-09-17 found that
-of the thirteen validations in package-release.ps1, all five CI jobs and both
-bump paths, exactly THREE touched a file that actually ships - and two of those
-three checked one line of the yaml. The consequence was measurable: 41 percent of
-the released .apworld was the test suite, and nobody could have known, because
-nothing anywhere asserted anything about that file's contents.
+WHAT IT CHECKS:
 
-WHAT IT CHECKS, and why each rule earned its place rather than being a tidy idea:
+  versions agree        csproj <Version>, Plugin.Version and archipelago.json
+                        world_version are equal.
 
-  versions agree        Four tools already check this. It moves here so there is
-                        one implementation instead of an inline `sed` in ci.yml,
-                        a regex in package-release.ps1 and two more elsewhere.
+  ap pin matches        Every Archipelago checkout `ref:` in ci.yml equals
+                        minimum_ap_version, so CI tests the version players run.
 
-  ap pin matches        minimum_ap_version had exactly ONE programmatic reader
-                        (package-release.ps1) while ci.yml hardcoded the same
-                        number in two jobs. Raising it would have left CI
-                        silently testing the old version - the exact bug ci.yml's
-                        own comment boasts of having caught, back when the pin
-                        was derived rather than frozen.
+  changelog section     A `## v<version>` section exists on every push. With
+                        --zip it must also have a real title (not the version
+                        bump's "Unreleased" placeholder) and notes, because it
+                        is pasted as the release notes.
 
-  changelog section     The release notes ARE the CHANGELOG section for the
-                        version. Nothing read the file, so a release could ship
-                        with its top section naming a different version. The
-                        version bump opens the next section as "Unreleased" so
-                        main always has one; packaging (--zip) refuses that
-                        title, and a section with no notes in it.
+  dev plugin versions   CW4Archipelago.Debug and CW4DevTools: a string literal
+                        in [BepInPlugin] must equal the csproj <Version>. A
+                        constant reference (both use Plugin.Version) is accepted
+                        without comparing its value to the csproj. Neither
+                        plugin ships, so this runs last of the source rules.
 
-  dev plugin versions   CW4Archipelago.Debug and CW4DevTools each state their
-                        version twice - csproj and [BepInPlugin]. Both now read
-                        the same constant, as the shipping plugin already did;
-                        this rule is what keeps them that way. Neither ships, so
-                        it is low severity and listed last.
+  artifact rules        Only with --apworld / --zip: the .apworld declares this
+                        repo's version, and the zip contains the mod
+                        (proven: copy-item-empty-wildcard-is-silent
+                        (docs/proven-requirements.json) - an empty zip would
+                        otherwise package with a success message).
 
-  artifact rules        Only with --apworld / --zip. These are the ones the audit
-                        was really about: the .apworld must declare this repo's
-                        version, and the zip must actually CONTAIN the mod. That
-                        last one is not hypothetical - Copy-Item with a wildcard
-                        matching nothing is a silent no-op even under
-                        ErrorActionPreference=Stop, so a build whose output path
-                        moved would have produced an empty zip and printed
-                        success.
+  exact file lists      Both artifacts match an ALLOWLIST. The apworld builder
+                        walks the filesystem, so any untracked file in
+                        apworld/cw4 would otherwise ship. Adding a file to a
+                        release means editing APWORLD_FILES or ZIP_FILES.
 
-  exact file lists      Both artifacts are compared against an ALLOWLIST, not a
-                        blocklist. The blocklists ("no test/", "no *Debug.dll")
-                        each caught one known leak and nothing else: the apworld
-                        builder walks the filesystem, so any untracked file in
-                        apworld/cw4 - a .bak, a scratch .py - would have shipped.
-                        Adding a file to a release is now a deliberate edit here.
-
-  no debug-only names   The mod's DLLs once carried counters, readbacks and
-                        overrides that only the debug plugin or the tests ever
-                        used (removed 2026-10-20; see docs/developing.md, "Which
-                        code ships"). Their names are read out of the shipped
-                        assemblies' metadata and must stay absent. A regression
-                        guard for those specific names, not a general detector -
-                        the rule that stops new ones is the one in developing.md.
+  no debug-only names   Names that once lived in the shipped DLLs only for the
+                        debug plugin or the tests (DEBUG_ONLY_NAMES) are read
+                        out of the shipped assemblies' metadata and must stay
+                        absent. A regression guard for those names, not a
+                        general detector - the general rule is
+                        docs/developing.md, "Which code ships".
 
 Exit 0 when everything agrees. Every failure names the file, what it found and
 what it expected.
@@ -120,9 +100,9 @@ ZIP_FILES = {ZIP_DIR + n for n in (
 )}
 
 # Names that existed in the shipped assemblies only for the debug plugin or the
-# tests, and were moved out on 2026-10-20. Each is distinctive enough not to
-# collide with a game or library name; generic ones (Status, Set, Aim) are left
-# out on purpose rather than risk a false alarm.
+# tests. Each is distinctive enough not to collide with a game or library name;
+# generic ones (Status, Set, Aim) are left out on purpose rather than risk a
+# false alarm.
 DEBUG_ONLY_NAMES = {
     "TrackerDiag", "PlanetUnlockedSetPatch", "TrackerRecolours", "SetShowAll",
     "TotemPokes", "CachePokes", "CeilingOverride", "RaiseLocationsChanged",
@@ -240,8 +220,8 @@ def check_dev_plugins():
             fail("dev plugin versions", "%s: no [BepInPlugin] found" % name)
             continue
         third = m.group(1).strip()
-        # A bare literal must equal the csproj. A reference (the shipping
-        # plugin's fix) cannot drift and is accepted as-is.
+        # A bare literal must equal the csproj. A reference (e.g. Plugin.Version)
+        # is accepted as-is: its value is NOT compared with the csproj.
         if third.startswith('"'):
             literal = third.strip('"')
             if literal != declared:
@@ -254,8 +234,7 @@ def check_dev_plugins():
 
 
 def check_apworld(path, version):
-    """The .apworld is what a player installs. Until this existed, nothing
-    anywhere asserted a single thing about it."""
+    """The .apworld a player installs: exact file set and declared version."""
     if not os.path.exists(path):
         fail("apworld contents", "no such file: %s" % path)
         return

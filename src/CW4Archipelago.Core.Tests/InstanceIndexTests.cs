@@ -69,7 +69,7 @@ public class InstanceIndexTests
     {
         // Sorted order is (12,3)=1, (80,3)=2, (40,9)=3. Complete only the LAST
         // one in sorted order; the answer must be 3, where a high-water mark
-        // would have said 1. This is the bug this file exists to fix.
+        // would have said 1.
         var cells = new List<(int X, int Y)> { (40, 9), (12, 3), (80, 3) };
         var done = new[] { true, false, false };
         Assert.Equal(new[] { 3 }, InstanceIndex.DoneInstances(cells, done, 3));
@@ -100,7 +100,8 @@ public class InstanceIndexTests
     /// taken, so instance 2 is the check owed - and the designer's rule is that
     /// instance 1, the one nearest the rift lab, is the free one, so getting
     /// these the wrong way round would both mislabel the check and hand out the
-    /// wrong requirement.</summary>
+    /// wrong requirement.
+    /// proven: campaign-instance-cells (docs/proven-requirements.json)</summary>
     [Fact]
     public void MapCells_NamesTheCollectedCache_WithoutEverSeeingItIntact()
     {
@@ -112,8 +113,7 @@ public class InstanceIndexTests
         var remaining = new List<(int X, int Y)> { (66, 51) };
         Assert.Equal(new[] { 2 }, InstanceIndex.DoneFromRemembered(known, remaining, 2));
 
-        // (66,51) gone instead: instance 1. A count-based rule says "1" for
-        // both of these, which is exactly the bug.
+        // (66,51) gone instead: instance 1. A count-based rule says "1" for both.
         remaining = new List<(int X, int Y)> { (150, 63) };
         Assert.Equal(new[] { 1 }, InstanceIndex.DoneFromRemembered(known, remaining, 2));
 

@@ -1,27 +1,11 @@
 #!/bin/bash
-# Message-box behavior battery: the box builds and hosts itself on a screen-space
-# canvas, ingests server messages (item receive/send) and connection lines with AP
-# colors, history survives a second mission boot, and a mission entered with a
-# history behind you opens the log at the BOTTOM.
+# Message-box battery against a local AP server: the box builds and hosts itself
+# on a screen-space canvas, ingests server messages (item receive/send) and
+# connection status lines, history survives a second mission boot with one box
+# per mission entry, and a mission entered with a FULL history behind you opens
+# the log at the BOTTOM.
 #
-# This harness was the last one still carrying three defects the others had
-# already been fixed for, and all three were found by finally running it:
-#
-#   1. It called `mark` in four places without ever DEFINING it, when every
-#      other harness in tools/ defined its own (mark and since now live in
-#      tools/lib.sh, for all of them). `MARK` therefore stayed 0 and `since`
-#      returned the whole log every time, so each assertion could be satisfied
-#      by a line printed in an earlier step. It failed loose, not tight, which
-#      is why nothing looked wrong until the stderr was read.
-#   2. It waited on "MSGBOX: anchored to minimap", a string the mod does not
-#      emit. The real line is "MSGBOX: built on '<canvas>'". Two assertions
-#      could not pass at all, whatever the box did.
-#   3. It hardcoded port 38281 and killed whatever was LISTENING there - the
-#      default Archipelago port, i.e. the player's own server for another game.
-#      It also overwrote the BepInEx config and deleted the AP slot cache with
-#      no restore, which is what left a real session pointed at a dead test
-#      port under a test slot name. Free port plus snapshot/restore now,
-#      matching offline-test.sh.
+# Usage: tools/msgbox.sh [multidata]   (game must be CLOSED)
 set -u
 
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh" \
@@ -46,8 +30,7 @@ find_free_port() { local p; for p in $(seq "$1" "$2"); do
 SRV_PID=""; PORT=""
 stop_server() {
   if [ -n "$SRV_PID" ]; then printf "/exit\n" >> "$SRV_IN" 2>/dev/null; sleep 2; kill "$SRV_PID" 2>/dev/null; fi
-  # Only what is listening on the port THIS run chose. A blanket kill on 38281
-  # took out the player's own MultiServer for a different game.
+  # Only what is listening on the port THIS run chose.
   if [ -n "$PORT" ]; then
     for pid in $(pids_on_port "$PORT"); do taskkill //PID "$pid" //F >/dev/null 2>&1; done
   fi
@@ -116,12 +99,7 @@ sleep 12; MARK=0
 wait_since "AP CONNECTED slot='$SLOT'" 60; verdict $? "connected"
 
 echo "[msgbox] step 2: boot mission -> the box builds"
-# Unlock what we are about to boot. Starters are RANDOM per seed, and this
-# harness used to assume story1 was bootable - on a seed where it was not, the
-# boot was refused and three assertions failed downstream (the box never built,
-# so no objective could complete and the box then built for the first time in
-# story2, tripping the do-not-rebuild check). One locked mission, three
-# confusing failures, none of them about the message box.
+# Unlock what we are about to boot: starters are random per seed.
 srv "/send $SLOT Mission Unlock: Farsite"
 srv "/send $SLOT Mission Unlock: Home"
 mark
@@ -136,7 +114,7 @@ send "ada:close"; sleep 1
 wait_since "MSGBOX: built on" 20; verdict $? "message box built"
 since | grep "MSGBOX: built on" | tail -1 | sed 's/^.*MSGBOX:/[msgbox]   MSGBOX:/'
 
-echo "[msgbox] step 3: item receive -> colored line"
+echo "[msgbox] step 3: item receive -> line ingested"
 mark
 srv "/send $SLOT Cannon"
 wait_since "AP MESSAGE: .*Cannon" 20; verdict $? "item receive message ingested"
@@ -152,12 +130,9 @@ send "disconnect"; sleep 2
 since | grep -q "STATUS TOAST: Archipelago:"; verdict $? "connection status line appended"
 
 echo "[msgbox] step 6: history survives a second mission boot"
-# FILL THE BOX FIRST. The scroll assertion below is the whole point of this
-# harness, and until 2026-09-10 it ran against a box holding eight lines - which
-# settles its layout almost instantly. The bug it was meant to catch only
-# appears once there is enough text that TMP needs many frames to measure it,
-# and the box holds up to 200 lines. An eight-line fixture cannot fail, so it
-# passed while the mod shipped the bug twice.
+# FILL THE BOX FIRST. A log that opens part-way up only shows once there is
+# enough text that TMP needs many frames to lay it out (the box holds up to
+# ApMessageBox.MaxLines, 200), so a short fixture cannot fail.
 send "msgbox:fill 150"; sleep 4
 since | grep -oE "MSGBOX FILL: added [0-9]+ line\(s\), history=[0-9]+" | tail -1 | sed 's/^/[msgbox]   /'
 send "connect"; sleep 6
@@ -171,17 +146,12 @@ send "msgbox:dump"; sleep 2
 H2=$(since | grep -oE "MSGBOX DUMP: history=[0-9]+" | tail -1 | grep -oE "[0-9]+$")
 echo "[msgbox]   history after reboot=$H2"
 [ "${H2:-0}" -ge "${H1:-1}" ] && [ "${H2:-0}" -gt 0 ]; verdict $? "history retained across missions ($H1 -> $H2)"
-# Rebuilding on a mission change is CORRECT, and this used to assert the
-# opposite. The box hosts itself on AchievementCanvas, which the scene change
-# destroys, so IsAlive() goes false and TryBuild() makes a new one - the log
-# shows exactly one "built on" per SCENE: 'Game'. The earlier assertion was
-# written from a single run where the canvas happened to survive, and it then
-# failed on every seed where it did not, while the box was working perfectly.
-#
-# What actually matters is that there is ONE box, not that it is the same one:
-# a second build without the first being gone would orphan a box and double
-# every line. So count builds against mission entries rather than forbidding
-# them, and let the render and scroll assertions below prove it works.
+# Rebuilding on a mission change is correct: the box hosts itself on
+# AchievementCanvas, which the scene change destroys, so IsAlive() goes false
+# and TryBuild() makes a new one. What matters is ONE box: a second build
+# without the first being gone would orphan a box and double every line. So
+# count builds against mission entries, and let the render and scroll
+# assertions below prove it works.
 BUILDS=$(grep -c "MSGBOX: built on" "$GAME_LOG")
 ENTRIES=$(grep -c "New GameSpace" "$GAME_LOG")
 echo "[msgbox]   box builds=$BUILDS, mission entries=$ENTRIES"
@@ -189,14 +159,9 @@ echo "[msgbox]   box builds=$BUILDS, mission entries=$ENTRIES"
 verdict $? "one box per mission entry, none orphaned ($BUILDS builds / $ENTRIES entries)"
 
 # Entering a mission with a history behind you must open the log at the BOTTOM,
-# on the newest line. Reported from play on v0.1.7: "when i load into a level the
-# text client starts in the middle."
-#
-# The render did call ScrollToBottom, but the content uses a VerticalLayoutGroup
-# with a PreferredSize ContentSizeFitter and TMP recomputes its metrics in its
-# own pass, so the position was applied against a height still smaller than
-# final. Canvas.ForceUpdateCanvases does not cover TMP. It re-pins for a few
-# frames now.
+# on the newest line. TMP recomputes its metrics in its own pass, which
+# Canvas.ForceUpdateCanvases does not cover, so the mod re-pins the scroll while
+# the content height is still moving (ApMessageBox.LateTick).
 #
 # The rendered-line check is the control: an empty box reports scroll 0 whatever
 # happens, so without it this assertion would pass on a box showing nothing.

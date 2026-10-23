@@ -33,17 +33,22 @@ you return there - which also re-sends anything you checked while offline.
 ## Uninstalling
 
 Delete winhttp.dll, doorstop_config.ini, .doorstop_version, changelog.txt,
-and the BepInEx and dotnet folders from the game directory.
+and the BepInEx and dotnet folders from the game directory, plus
+steam_appid.txt if you added it while troubleshooting.
 
 **One extra step for your saves.** So that a save from one seed can never appear
 in another, the mod treats
 `Documents/My Games/creeperworld4/saves/farsite` as slot-specific: connecting to
-a different slot moves the current contents into
-`Documents/My Games/creeperworld4/archipelago/save-archive/<seed>-<slot>/` and restores
-that slot's set. Your original pre-mod campaign saves are archived under the key
-`vanilla`.
+a different slot moves the current contents into the previous slot's folder,
+`Documents/My Games/creeperworld4/archipelago/save-archive/<seed>-<slot>/`, and
+restores the new slot's set from its own folder there. Your original pre-mod
+campaign saves are archived under the key `vanilla`.
 
-So if you uninstall while a slot is active, move the contents of
-`archipelago/save-archive/vanilla/` back into `saves/farsite/`. Nothing is ever
-deleted, but the archive folder is the only place to look for saves that seem to
-have vanished. Campaign progress (mcs.dat) is not touched at all.
+So if you uninstall while a slot is active, `saves/farsite/` holds that slot's
+saves: move them out first if you want to keep them, then move the contents of
+`archipelago/save-archive/vanilla/` back into `saves/farsite/`. Saves are moved,
+not deleted (a file or mission folder is only replaced when one with the same
+name is already where it is being moved to, and a replaced folder goes with
+every save in it), so the archive folder is the place to look for
+saves that seem to have vanished. Campaign progress (mcs.dat) is not touched at
+all.

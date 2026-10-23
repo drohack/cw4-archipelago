@@ -64,8 +64,8 @@ class ApworldAllowlist(Base):
         self.assertEqual(cr.FAILURES, [])
 
     def test_a_stray_file_fails(self):
-        # The case the old "no test/" blocklist could not see: an untracked
-        # file in apworld/cw4 that the builder picks up from the filesystem.
+        # An untracked file in apworld/cw4 that the builder picks up from the
+        # filesystem.
         cr.check_apworld(self.build(extra=["cw4/scratch.py"]), "9.9.9")
         self.assertIn("apworld contents", self.rules_failed())
 

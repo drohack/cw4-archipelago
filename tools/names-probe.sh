@@ -1,26 +1,16 @@
 #!/usr/bin/env bash
-# Resolve the game's real unit names, and settle a contradiction in the docs.
+# Resolve the game's real unit names. Build-pane keys (porterAvailable ->
+# "porter"), unit names (the keys of UnitData.unitConstants) and data names
+# (GetDataName(), lowercased) are different name spaces, and code comparing a
+# build-pane key against GetDataName() silently skips that building.
 #
-# Three name spaces exist and mixing them up has cost this project hours:
-# build-pane keys (porterAvailable -> "porter"), unit names (the 88 keys of
-# UnitData.unitConstants), and data names (GetDataName(), lowercased). Several
-# build-pane keys are not unit names at all, so code comparing one against
-# GetDataName() silently skips those buildings - that is how trap stun, weapon
-# drain and spore targeting passed over pylons, miners and ERN portals.
-#
-# "porter" was the one left unresolved when this was written, and the docs then
-# disagreed with themselves about it: one entry said 'Reactor' and 'DeliveryPad'
-# are the INTERNAL names of the MINER and PORTER buttons, while the mapping
-# table said miner -> Collector. This probe settled it (2026-08-31): both were
-# right about different name spaces, and porter is DeliveryPad + DeliveryDrone -
-# see docs/research-findings.md, "A fourth name space" and "The 88-name
-# registry, dumped".
-#
-# The oracle is already in the dev tools: every build button owns a
-# UnitBuildGhost which owns the PREFAB it places, so ghost -> prefab data name is
-# the mapping with no guessing. It uses FindObjectsOfTypeAll, so nothing has to
-# be built or even unlocked. Also captured: the full 88-name registry, which
-# this probe first recorded (now in docs/research-findings.md).
+# Logs the build ghosts (every build button owns a UnitBuildGhost, found with
+# FindObjectsOfTypeAll, so nothing has to be built or unlocked; their prefabs
+# carry no UnitManager, so they give no data name - docs/research-findings.md
+# "Two oracles that do NOT work"), dumps the UnitData.unitConstants registry
+# and the CMOD GUIDs, and checks candidate names with spawn:. Results:
+# docs/research-findings.md, "A fourth name space" and "The 88-name registry,
+# dumped".
 #
 # Usage: tools/names-probe.sh          (game must be CLOSED)
 set -u
@@ -32,13 +22,9 @@ require_game
 CMD="$GAME_DIR/BepInEx/cw4dev-commands.txt"      # dev tools channel, not the randomizer's
 OUT="${TEMP:-/tmp}/cw4-names-probe.txt"
 
-# RESTORE THE CHEAT STATE ON THE WAY OUT. This turns AllBuildings ON below, to
-# load every build ghost regardless of the campaign schedule, and used to leave
-# it on - which poisons the NEXT harness. span-survey.sh caught that on
-# 2026-09-17 and refused to run: with AllBuildings forcing the availability
-# flags, every map would have reported an identical build list and the survey
-# would have been 26 identical lies. Its positive control is why that was loud
-# rather than silent; this trap is why it should not recur.
+# Restore the dev-tools config on exit: AllBuildings is turned on below (to
+# load every build ghost) and would otherwise force every later harness's
+# availability flags.
 DEV_CFG_BAK="${TEMP:-/tmp}/cw4-names-probe-devcfg.bak"
 [ -f "$DEV_CFG" ] && cp "$DEV_CFG" "$DEV_CFG_BAK"
 restore_dev_cfg() {
@@ -72,7 +58,7 @@ echo "== the decisive mapping: build ghost -> real unit name =="
 grep "DEVTOOLS build ghosts" "$GAME_LOG" | tail -1 | tr '  ' '\n' | grep -- "->" | sort | tee -a "$OUT"
 
 echo
-echo "== the 88-name registry (recorded nowhere in the repo until now) =="
+echo "== the UnitData.unitConstants registry (docs/research-findings.md \"The 88-name registry, dumped\") =="
 grep "DEVTOOLS ENEMY=false" "$GAME_LOG" | tail -1 | tee -a "$OUT"
 
 echo

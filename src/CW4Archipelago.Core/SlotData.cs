@@ -21,34 +21,36 @@ public sealed class SlotData
     ///
     /// Sent for every seed, not just a SPAN one: a campaign seed's roster is
     /// story1..story20 in order, which is exactly what the untouched galaxy view
-    /// already shows, so the retarget is a no-op there. That is deliberate -
-    /// there is one code path, and the common case exercises it.
+    /// already shows, so every guid and title write leaves the mission
+    /// unchanged there (see SpiralRoster). That is deliberate - there is one
+    /// code path, and the common case exercises it.
     ///
     /// EMPTY MEANS AN OLD SEED. A seed generated before this key existed sends
-    /// nothing, and the fallbacks below give it the campaign roster, which is
-    /// what it was built with.</summary>
+    /// nothing, and MissionRules.Roster then gives it the campaign roster, which
+    /// is what it was built with.</summary>
     [JsonPropertyName("mission_roster")]
     public List<string> MissionRoster { get; set; } = new();
 
     [JsonPropertyName("location_requirements")]
     public Dictionary<string, List<List<string>>> LocationRequirements { get; set; } = new();
 
-    /// <summary>Requirements at the STRICT (non-casual) tier.
+    /// <summary>The PHYSICAL requirements (rules.requirement_groups(physical=True)):
+    /// what a player cannot proceed without.
     ///
-    /// Lets the tracker separate "cannot be reached" from "reachable, but this
-    /// logic tier does not promise it": casual logic adds anti-air the design
-    /// notes call optional, so a check gated only by that is yellow, while one
-    /// gated by a weapon or a factory is red. Identical to
-    /// <see cref="LocationRequirements"/> under standard logic.</summary>
+    /// Lets the tracker paint red only where a check is unreachable, and yellow
+    /// where it is reachable but out of logic. Differs from
+    /// <see cref="LocationRequirements"/> wherever a soft entry or the casual
+    /// or easy tier adds a requirement.</summary>
     [JsonPropertyName("strict_location_requirements")]
     public Dictionary<string, List<List<string>>> StrictLocationRequirements { get; set; } = new();
 
-    /// <summary>Objective slots each mission must finish to be won.
-    ///
-    /// Lets a completion imply its required objectives' checks. Farsite was
-    /// beaten in full and sent "Mission Complete" while "Custom" never went
-    /// out, because the game reported the mission complete in the same frame
-    /// that IsMissionObjectiveComplete(5) still read false.</summary>
+    /// <summary>Objective slots each mission must finish to be won, by
+    /// specifier. Lets a completion imply its required objectives' checks,
+    /// because the game can report a mission complete while an objective still
+    /// reads incomplete. A SPAN map is won by finishing any one objective, so
+    /// its entry is empty - except Chanson's Custom (slot 5), which the game
+    /// itself flags required.
+    /// proven: mission-complete-before-objective-flag (docs/proven-requirements.json)</summary>
     [JsonPropertyName("required_objectives")]
     public Dictionary<string, List<int>> RequiredObjectives { get; set; } = new();
 
@@ -60,34 +62,31 @@ public sealed class SlotData
     // Amounts for the energy upgrades. They travel here rather than in the item
     // names so that item ids stay identical across every yaml. Each is a whole
     // number - a maximum, or the copy count that reaches it; see EnergyRules.
-    /// <summary>Where the storage total stops. The rift lab's own store is
-    /// about 100, so the 900 ceiling is roughly 1000 total.</summary>
+    /// <summary>Where the storage total stops (energy_storage_max). Range and
+    /// default: apworld/cw4/options.py.</summary>
     [JsonPropertyName("energy_storage_max")]
     public int EnergyStorageMax { get; set; } = 200;
 
-    /// <summary>How many copies reach that maximum. The per-copy step is
-    /// derived from the pair, so the last copy lands exactly on the cap and
-    /// none is wasted: 200 over 8 copies is 25 each.</summary>
+    /// <summary>How many copies reach that maximum; the per-copy step is
+    /// derived from the pair (EnergyRules).</summary>
     [JsonPropertyName("energy_storage_copies")]
     public int EnergyStorageCopies { get; set; } = 8;
 
-    /// <summary>How many copies reach the generation maximum. 10 over 8 copies
-    /// is 1.25 energy/sec each.</summary>
+    /// <summary>How many copies reach the generation maximum; the per-copy
+    /// step is derived from the pair (EnergyRules).</summary>
     [JsonPropertyName("base_generation_copies")]
     public int BaseGenerationCopies { get; set; } = 8;
 
-    /// <summary>Where the generation total stops, in energy per second. For
-    /// scale, CW4's own production is about 3 to 4/sec, so the default of 10
-    /// roughly triples the economy at full stack.</summary>
+    /// <summary>Where the generation total stops, in energy per second.</summary>
     [JsonPropertyName("base_generation_max")]
     public int BaseGenerationMax { get; set; } = 10;
 
-    // Magnitudes for the ERN port upgrade items, as whole PERCENTS, travelling
-    // here for the same reason the energy amounts do: item ids must be
-    // identical across every yaml, so a name can never carry an amount.
+    // Magnitudes for the ERN port upgrade items, as whole PERCENTS, here for the
+    // same reason as the energy amounts above.
     //
-    // The defaults are the measured values, not guesses - see
-    // docs/ern-upgrade-measurements.md.
+    // The Build Speed default (150) is measured - see ErnUpgradeRules.CeilingFor;
+    // the rate and cap defaults mirror apworld/cw4/options.py; the copy count's
+    // default is a compatibility value, below.
 
     /// <summary>How many copies of each ERN upgrade item reach the maxima
     /// below, exactly as EnergyStorageCopies does for the energy curve.
@@ -95,13 +94,7 @@ public sealed class SlotData
     /// THE DEFAULT OF 4 IS THE COMPATIBILITY VALUE, not the current option
     /// default. A seed generated before this key existed sends nothing, and 4
     /// is what those seeds were built with - so an old seed keeps behaving
-    /// exactly as it did. New seeds send their real count.
-    ///
-    /// Before this existed the divisor was the hardcoded MaxCopies, which meant
-    /// lowering the pool's copy count silently lowered the CEILING rather than
-    /// coarsening the steps - the opposite of how the energy knob behaves.
-    /// Dropping the pool to 2 copies capped efficiency at 150 percent instead
-    /// of 200 and rate at 250 instead of 400.</summary>
+    /// exactly as it did. New seeds send their real count.</summary>
     [JsonPropertyName("ern_upgrade_copies")]
     public int ErnUpgradeCopies { get; set; } = 4;
 
@@ -116,12 +109,8 @@ public sealed class SlotData
     [JsonPropertyName("ern_cap_max_percent")]
     public int ErnCapMaxPercent { get; set; } = 200;
 
-    /// <summary>The same, for Build Speed only, which needs its own value.
-    ///
-    /// The game shortens build time steeply and non-linearly: measured 363 /
-    /// 186 / 33 ticks at 0 / 100 / 200 percent, so a 200 percent ceiling makes
-    /// construction about 11x base and dwarfs every other upgrade. 150 lands on
-    /// 99 ticks, which is 1.88x the 100 percent rate.</summary>
+    /// <summary>The same, for Build Speed only (see
+    /// ErnUpgradeRules.CeilingFor).</summary>
     [JsonPropertyName("ern_cap_max_build_speed_percent")]
     public int ErnCapMaxBuildSpeedPercent { get; set; } = 150;
 
@@ -145,11 +134,9 @@ public sealed class SlotData
     public IReadOnlyList<IReadOnlyList<string>> ForLocation(string location)
         => LocationRequirements.TryGetValue(location, out var g) ? g : NoGroups;
 
-    /// <summary>The strict-tier requirement for one location. A seed generated
-    /// before the strict table existed sends none, and then the tier table IS
-    /// the strict one - which is exactly right for a standard-logic seed and
-    /// errs toward calling an unreachable check red rather than yellow for a
-    /// casual one.</summary>
+    /// <summary>The strict (physical) requirement for one location. A seed
+    /// generated before the strict table existed sends none; the tier table then
+    /// stands in, which errs toward red rather than yellow.</summary>
     public IReadOnlyList<IReadOnlyList<string>> ForLocationStrict(string location)
     {
         var table = StrictLocationRequirements.Count > 0

@@ -40,9 +40,7 @@ public sealed class SlotStore
             CheckedLocations = state.CheckedLocations.ToArray(),
             PendingChecks = state.PendingChecks,
             GoalPending = state.GoalPending,
-            // The trap/boon high-water mark. It was missing here, so it reset
-            // to zero on every launch and connect - and connecting re-delivers
-            // the whole received list, so every trap fired again.
+            // The trap/boon high-water mark - see SlotState.TrapsApplied.
             TrapsApplied = state.TrapsApplied,
         };
         File.WriteAllText(path, JsonSerializer.Serialize(dto, new JsonSerializerOptions { WriteIndented = true }));

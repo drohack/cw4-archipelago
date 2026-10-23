@@ -1,0 +1,718 @@
+{
+  "about": "Registry of hand-tested facts - about Creeper World 4, its libraries, its maps and the Windows tooling around them - that the code and docs in this repo rely on. Comments cite an entry as `proven: <id> (docs/proven-requirements.json)` instead of retelling the test; re-verify with the entry's method when the game or the code it supports changes.",
+  "entries": [
+    {
+      "id": "ammo-resupply-fills-weapons",
+      "claim": "The Ammo Resupply boon fills every player weapon's ammo to full.",
+      "method": "tools/trapboon-test.sh (expects the log line \"BOON resupply: filled\"); debug `boon:ammo` in a live mission",
+      "evidence": "Confirmed working in game; no figures recorded beyond the harness log line.",
+      "relied_on_by": ["BoonRules.AmmoResupply", "BoonEffects.Resupply"]
+    },
+    {
+      "id": "archon-cache-requirements",
+      "claim": "On Archon (story12) the near cache, inside the starting shield, needs only a Terp, while the far cache needs a weapon plus Shield and Factory in logic, with a Pylon as a physical route outside logic.",
+      "method": "manual: play Archon once per item set; tools/instance-dump.sh to confirm which instance is which cell",
+      "evidence": "Designer playthrough: near cache taken with a Terp alone; far cache reached with Shield + Factory + weapon, and by Pylon with some trickery. Far cache is instance 1 at (144,53), near-centre cache instance 2 at (95,74), by (cellY, cellX) order.",
+      "relied_on_by": ["rules.OBJECTIVE_INSTANCE_EXTRA[(12, \"Collect\")]", "rules.OBJECTIVE_INSTANCE_SOFT[(12, \"Collect\")]", "rules.WAIVES_MISSION_REQUIREMENTS", "apworld/cw4/test/test_access.py (Archon section comment)", "tools/reachability.py (docstring, EXPECT_SINGLE)", "tools/gen_spanreqs.py (docstring)", "tools/parity_check.py (Archon rows)"],
+      "doc": "docs/randomizer-design.md#Caches that need no weapon"
+    },
+    {
+      "id": "archon-resource-node-positions",
+      "claim": "Archon (story12) has six resource nodes, at map cells (122,40), (128,71), (73,47), (106,88), (95,32) and (77,78).",
+      "method": "debug `boot:story12`, then `ern:resources` (cell = world x/z, proven: cell-equals-world-xz)",
+      "evidence": "2026-10-22: six RESOURCE node lines, PRODUCTION_INTERVAL=20, pos=(122,40) (128,71) (73,47) (106,88) (95,32) (77,78).",
+      "relied_on_by": ["DebugChannel.SpawnAt"]
+    },
+    {
+      "id": "archon-single-land-component",
+      "claim": "Archon's map is entirely land in one connected component, so no Pylon is needed to reach any part of it.",
+      "method": "python tools/reachability.py (over the map dump from tools/map-dump.sh)",
+      "evidence": "Archon is 100 percent land in a single connected component.",
+      "relied_on_by": ["apworld/cw4/test/test_access.py (Archon section comment)", "rules.OBJECTIVE_OWN[(12, \"Collect\")]", "rules.OBJECTIVE_INSTANCE_EXTRA[(12, \"Collect\")]", "tools/reachability.py (docstring, EXPECT_SINGLE)"]
+    },
+    {
+      "id": "booted-mission-pause-owners",
+      "claim": "A booted mission is paused under owner \"main\" and re-paused under owner \"gamemessage\" by ADA's opening messages, and the sim runs only while both are cleared, repeatedly.",
+      "method": "tools/cache_autotest.sh",
+      "evidence": "Six minutes of game time took two minutes of wall clock only once both owners were cleared repeatedly.",
+      "relied_on_by": ["tools/cache_autotest.sh (header)"],
+      "doc": "docs/research-findings.md#The game's own build path, and a real cache pickup (2026-09-18)"
+    },
+    {
+      "id": "build-panes-hidden-at-scene-entry-no-flash",
+      "claim": "Hiding every UnitBuildPane at Game scene entry and revealing them over several frames shows no locked button, on fresh boot, restart and resume.",
+      "method": "tools/apbattery.sh (step 6 waits for \"REVEAL OK\")",
+      "evidence": "Battery 13/13; no locked button seen on fresh boot, restart or resume.",
+      "relied_on_by": ["UnitGate (class summary)", "UnitGate.OnSceneEnter"],
+      "doc": "docs/research-findings.md#Blank struct tab: SOLVED (2026-08-25, probe v0.30, battery 13/13)"
+    },
+    {
+      "id": "buildings-dump-reports-real-availability",
+      "claim": "CW4DevTools `buildings:dump` reports a mission's real build-availability flags rather than a constant list.",
+      "method": "tools/span-survey.sh (CONTROL block on story1)",
+      "evidence": "story1 reports available=2/26 (rift lab and tower only).",
+      "relied_on_by": ["tools/gen_spantable.py", "DevTools.DumpAvailability"],
+      "doc": "docs/design/span-survey.md#The build list prunes nothing",
+      "experimental": true
+    },
+    {
+      "id": "buried-cache-elevation-delta",
+      "claim": "An info cache's elevation minus its terrain column height is 0 when the cache is exposed and negative when it is buried.",
+      "method": "python tools/reachability.py (buried-caches section)",
+      "evidence": "Exposed caches read exactly 0 and buried ones -5 to -9, on all ten classified campaign caches including Sequence's within-map pair.",
+      "relied_on_by": ["tools/reachability.py (analyse)", "tools/gen_spanreqs.py (docstring)"]
+    },
+    {
+      "id": "cache-pickup-is-destroyunit",
+      "claim": "Collecting an info cache calls InfoCache.DestroyUnit, never InfoCache.Retrieved, and removes the cache from GameSpace.mustCollect and from the scene, so no live object records which cache was taken.",
+      "method": "tools/cache_autotest.sh (real pickup via the build ghost; read cachePokes with debug `perf`); tools/instance-dump.sh cache-identity phase (debug `cache:destroy`); tools/cache-handtest.sh for a pickup by hand",
+      "evidence": "On Home (story2), with the hook on Retrieved, cachePokes stayed 0 through a real pickup while mustCollect went 1 -> 0 and Collect read DONE. On Farsite, mustCollect 2 -> 1 and InfoCache objects in the scene 2 -> 1, none flagged retrieved.",
+      "relied_on_by": ["CacheDestroyedPatch", "LocationWatcher.SendCaches", "InstanceIndex.DoneFromRemembered", "MapCells (summary emitted by tools/gen_mapcells.py)", "DebugChannel.CacheDestroy", "tools/eventdriven-test.sh (cache step)", "tools/instance-dump.sh", "tools/cache-handtest.sh", "docs/randomizer-design.md#Structural rules", "DebugChannel.InstanceDump", "DebugChannel.CountsDump"],
+      "doc": "docs/research-findings.md#The game's own build path, and a real cache pickup (2026-09-18)"
+    },
+    {
+      "id": "campaign-instance-cells",
+      "claim": "Each per-instance location maps to a fixed map cell: Farsite caches (66,51)=1 and (150,63)=2; Archon caches (144,53)=1 and (95,74)=2; Sequence caches (239,89)=1 and (89,125)=2; Sequence's top-left emitters (17,76)=6 and (35,124)=11; Shattered totems (54,48)=1, (201,141)=2 and (18,185)=3; Sequence nullify targets (198,25)=1, (199,40)=2, (233,45)=3, (244,55)=4, (209,73)=5, (194,88)=7, (204,88)=8, (180,102)=9, (209,103)=10, (165,132)=12, (212,135)=13 and (146,144)=14.",
+      "method": "tools/instance-dump.sh",
+      "evidence": "The cells above, as dumped from the live game.",
+      "relied_on_by": ["apworld/cw4/test/test_access.py (per-instance tests)", "rules.WAIVES_INSTANCE", "rules.OBJECTIVE_INSTANCE_EXTRA", "rules.OBJECTIVE_INSTANCE_EXTRA[(11, \"Totems\")]", "rules.OBJECTIVE_INSTANCE_EXTRA[(17, \"Nullify\")]", "InstanceIndexTests"]
+    },
+    {
+      "id": "can-nullify-reset-every-tick",
+      "claim": "A write of UnitManager.CAN_NULLIFY = false lasts only until the sim resets the flag on the next tick.",
+      "method": "CW4DevTools `null:protect all`, then `null:list` a tick later",
+      "evidence": "The sim restored CAN_NULLIFY within a tick.",
+      "relied_on_by": ["DevCommands.Nullify (protect/allow branch)", "FinaleLock (class summary)", "NullifierTargetPatch"],
+      "doc": "docs/research-findings.md#Nullification is a fourth removal path, and `impervious` does not stop it (2026-08-29)"
+    },
+    {
+      "id": "cell-equals-world-xz",
+      "claim": "World x and z map 1:1 to map cells, while World.GetCreeperVertex(x, y) returns mesh-local coordinates, not world space.",
+      "method": "debug `trap:coord`",
+      "evidence": "GetCellX(0/50/100) = 0/50/100; story1's rift lab at world (41,7,33) is cell (41,33); GetCreeperVertex(50,50) = (18,6,18).",
+      "relied_on_by": ["TrapEffects.CellToWorld", "GameUtil.CellToWorld", "DebugTraps.Coord", "DevCommands.Spawn"],
+      "doc": "docs/design/2026-08-26-traps-spike.md#Two coordinate findings that were silently breaking things"
+    },
+    {
+      "id": "connect-attempt-can-hang",
+      "claim": "Any TryConnectAndLogin call can intermittently never return.",
+      "method": "tools/retry-interval.sh; tools/offline-test.sh",
+      "evidence": "300 s run: attempts 1 and 2 hung and were abandoned by the 45 s watchdog, attempts 3 to 5 returned normally. A 420 s run on the same build: zero watchdog fires.",
+      "relied_on_by": ["ApClient.ConnectWatchdogSeconds", "ApClient.StartConnectWatched", "ApClient.OffPool"],
+      "doc": "docs/design/2026-09-04-offline-and-disconnects.md#The reference client is the model"
+    },
+    {
+      "id": "copy-item-empty-wildcard-is-silent",
+      "claim": "In Windows PowerShell 5.1, Copy-Item with a wildcard that matches nothing is a silent no-op, even under $ErrorActionPreference = \"Stop\".",
+      "method": "manual: in Windows PowerShell 5.1 set $ErrorActionPreference = 'Stop', run Copy-Item on a wildcard that matches no file, and observe that no error is raised",
+      "evidence": "Verified directly; no output recorded.",
+      "relied_on_by": ["tools/package-release.ps1 (staged-assembly assert)", "tools/check_release.py (docstring)"]
+    },
+    {
+      "id": "dead-port-reconnect-schedule",
+      "claim": "Against a dead port, reconnect attempts fire at about t+22 s, 35 s, 59 s and 103 s after game launch. The gaps between firings (13, 24, 44 s) are the 10/20/40 s backoff plus the few seconds each failed connect takes to report back; attempt 1 also carries game startup before the main menu's auto-connect.",
+      "method": "tools/retry-interval.sh",
+      "evidence": "Attempt 1 at t+22s, 2 at t+35s, 3 at t+59s, 4 at t+103s.",
+      "relied_on_by": ["tools/offline-test.sh (120 s bound on \"AP RECONNECT: attempt 2 firing\")", "tools/retry-interval.sh (header)"],
+      "doc": "docs/design/2026-09-04-offline-and-disconnects.md#The reference client is the model"
+    },
+    {
+      "id": "emitters-absent-on-some-missions",
+      "claim": "Some campaign missions have no emitters at mission start.",
+      "method": "debug `trap:status` (emitters=) or `trap:emit` on each mission",
+      "evidence": "None on story1, story5, story8; story2 has 1, story3 2, story4 4, story6 3, story7 2.",
+      "relied_on_by": ["DebugTraps (emitter block)", "TrapEffects (class summary)", "apworld/cw4/items.py POOL_TRAP_ITEMS"],
+      "doc": "docs/design/2026-08-26-traps-spike.md#Mission coverage (the caveat for two traps)"
+    },
+    {
+      "id": "enemy-flags-do-not-identify-hostiles",
+      "claim": "Neither UnitConstants.ENEMY nor UnitManager.enemy separates player units from the rest: ENEMY is false for all 88 unit types, and enemy is false on the hostile Pod and on Ultrac and SuperTower (neutral towers that become the player's once connected), with only Emitter reading true.",
+      "method": "CW4DevTools `dump` (or the DumpUnits hotkey) on any mission and read the DEVTOOLS ENEMY= lines; the same dump on story3 for UnitManager.enemy",
+      "evidence": "DEVTOOLS ENEMY=false (88). On story3, Pod, Ultrac and SuperTower report enemy=false; only Emitter reports true.",
+      "relied_on_by": ["GameUtil.IsPlayerUnit", "DevTools.PlayerKeys", "DevTools.DumpUnits"],
+      "doc": "docs/design/2026-08-26-traps-spike.md#`UnitManager.enemy` is not a player/enemy discriminator"
+    },
+    {
+      "id": "energy-production-field-is-a-summary",
+      "claim": "GameSpace.energyProduction is a summary the sim recomputes every tick: it does not follow the Energy Production upgrade, and a write to it changes only the readout.",
+      "method": "debug `ern:stats` or `ern:dumpall gs` while an ERN ramps Energy Production; manual: write a +20 bonus into energyProduction and read GEN",
+      "evidence": "energyProduction read 0 throughout while the store climbed; a +20 bonus written to it displayed as 601; with statEnergyGeneration pinned at 3,000,001 the store filled at the same rate as at GEN 1.",
+      "relied_on_by": ["EnergyGranter (class summary)", "UpgradeProbe.DumpAll", "UpgradeProbe.Stats"],
+      "doc": "docs/research-findings.md#What is NOT the energy economy"
+    },
+    {
+      "id": "energy-rate-confounded-by-consumers",
+      "claim": "A measured energy rate is production minus consumption, so consumers left on the map change it from run to run.",
+      "method": "debug `measure:energy <ticks>` with and without cannons left over from a build test",
+      "evidence": "One run read 0.053 / 0.070 / 0.087 per tick; the next, with cannons drawing ammo, 0.043 / 0.021 / 0.033.",
+      "relied_on_by": ["MeasureProbe.Tick", "MeasureProbe.CountConsumers"]
+    },
+    {
+      "id": "energy-store-is-riftlab-ammo",
+      "claim": "The energy store is GameSpace.commandBase.ammo and its capacity is commandBase.MAX_AMMO (100 for the rift lab alone), and GameSpace.energyStore only mirrors it.",
+      "method": "CW4DevTools `energy:scan`, `energy:give` and `energy:ammo` on a booted mission; tools/trapboon-test.sh for the Energy Cache and Drain path",
+      "evidence": "energyStore 63 against rift lab ammo 62.999; the store sat at exactly MAX_AMMO 100 until MAX_AMMO += 400, then climbed past (125 at MAX_AMMO 500); granted ammo persisted (23 -> 423, then rising); debug `boon:energy 0.25` moved the store 22.9 -> 47.9 against MAX_AMMO 100 (the shipped CacheFraction is 0.5); `boon:energy 1.0` then clamped at 100.",
+      "relied_on_by": ["EnergyGranter (class summary)", "BoonEffects.EnergyCache", "TrapEffects.Energy", "DevTools.TopUpEnergy", "DevTools.ApplyGenerationBonus", "SlotData.EnergyStorageMax", "apworld/cw4/options.py EnergyStorageMax", "EnergyRules (class summary)"],
+      "doc": "docs/research-findings.md#Energy: the store is the rift lab's ammo (2026-08-30)"
+    },
+    {
+      "id": "ern-build-speed-ceiling",
+      "claim": "Build Speed is not linear in ERN efficiency: a cannon builds in 363 ticks at 0, 186 at 1.0, 99 at 1.4 and 1.5, 78 at 1.6, 54 at 1.7 and 33 at 1.8 and above, so a 1.5 ceiling gives 1.88x the 1.0 rate.",
+      "method": "manual: hold a full set of Progressive ERN Efficiency Cap: Build Speed (debug `item:` x ern_upgrade_copies, 4 without slot data), then set each ceiling with debug `ern:cap <value>`, let a docked Build Speed ERN reach it, then time `measure:build cannon`",
+      "evidence": "eff 0: 363, 1.0: 186, 1.4: 99, 1.5: 99 (three repeats), 1.6: 78, 1.7: 54, 1.8: 33, 2.0: 33 ticks.",
+      "relied_on_by": ["ErnUpgradeRules.CeilingFor", "SlotData.ErnCapMaxBuildSpeedPercent", "ErnUpgradeRulesTests.BuildSpeedHasALowerCeilingThanTheRest", "ErnUpgradeRulesTests.BuildSpeedCeilingIsTheMeasuredValue", "apworld/cw4/options.py ErnCapMaxBuildSpeed"],
+      "doc": "docs/ern-upgrade-measurements.md#Results"
+    },
+    {
+      "id": "ern-cap-extends-ramp",
+      "claim": "Capping the unclamped elapsed docking time keeps ERN efficiency rising at 1/3600 per tick, so a higher cap lengthens the ramp (100 percent at 3600 ticks, 200 percent at 7200) instead of steepening it.",
+      "method": "debug `ern:dump` and `upgrade:units` over a timed window while holding cap items",
+      "evidence": "Scaling the efficiency instead made four cap items climb at 2/3600; capping elapsed time gives 1/3600, reaching 100 percent at 3600 and 200 percent at 7200 ticks; cannon MYRANGE 9, 11 (100 percent), 13 (200 percent). Re-measured 2026-10-22 with four cap items on Fire Range: efficiency read exactly elapsed/3600 at every sample from 0.58 to 1.88, and 2.0 by tick 7307.",
+      "relied_on_by": ["ErnUpgrades.Effective", "ErnUpgrades.ComputeEffective", "ErnCeiling.Scale"],
+      "doc": "docs/ern-upgrade-measurements.md#The ramp shape - FIXED"
+    },
+    {
+      "id": "ern-docked-times-is-timestamp",
+      "claim": "ERNInterface.dockedTimes[i] is the tick an ERN docked, not a counter, and its efficiency is (tickCount - dockedTimes[i]) / EFFICIENCY_TIME.",
+      "method": "debug `ern:dump` across a timed window",
+      "evidence": "Efficiency rose 0.219 -> 0.494 over 990 ticks (990/3600 = 0.275) while dockedTimes never moved.",
+      "relied_on_by": ["ErnUpgrades (class summary)", "docs/in-game-testing.md"],
+      "doc": "docs/in-game-testing.md#Things that are timestamps, not counters"
+    },
+    {
+      "id": "ern-spawned-beside-rift-lab-is-dockable",
+      "claim": "UnitManager.CreateUnitAtPosition(\"ern\", pos) beside the placed rift lab spawns a live ERN that docks.",
+      "method": "manual: receive a Progressive ERN item in a mission, place the rift lab, and watch for \"ERN granted near rift lab\" and the ERN docking; tools/apbattery2.sh checks only the \"ERN: target N this mission\" registration",
+      "evidence": "Spawned and docked live on story2; no figures recorded.",
+      "relied_on_by": ["ErnGranter (class summary)", "tools/apbattery2.sh (section E)"]
+    },
+    {
+      "id": "ern-static-getefficiency-is-sim-read",
+      "claim": "Units read the static ERNInterface.GetEfficiency; the instance GetEff feeds only the port UI.",
+      "method": "debug `upgrade:units` with only GetEff patched, then with the static GetEfficiency patched",
+      "evidence": "GetEff read 2.0 on demand while cannon MYRANGE never moved; with the static patched, MYRANGE went 9 -> 11 -> 13.",
+      "relied_on_by": ["ErnEfficiencyPatch", "ErnEffPatch", "src/CW4Archipelago/Plugin.cs (TryPatch comment)", "UpgradeProbe.EffPair"],
+      "doc": "docs/in-game-testing.md#Patch the accessor the SIM reads, not the one your probe reads"
+    },
+    {
+      "id": "ern-surge-needs-no-portal",
+      "claim": "An ERN Surge lifts its upgrade to the game's own 100 percent level with no ERN Portal or docked ERN on the map. Shown for five of the six upgrades; Mine Production's surge is unmeasured.",
+      "method": "debug `boon:surge <i>` on a mission with no ERN Portal, then `upgrade:units` and the `measure:` commands",
+      "evidence": "Commit 69e9774: \"MYRANGE 9->11 with NO PORTAL, and Fire Rate 8->6, Build Speed 363->186, Move Speed 192->126, Energy Production 0.0533->0.0700 - each landing on the exact figure a fully docked ERN produces at 100 percent\"; \"Mine Production's SURGE is the one honest gap\".",
+      "relied_on_by": ["BoonRules.SurgePrefix", "apworld/cw4/items.py BOON_ITEMS"]
+    },
+    {
+      "id": "ern-upgrade-effects-at-ceiling",
+      "claim": "At 200 percent efficiency the ERN upgrades give Mine Production 3.00x, Move Speed about 2.8x, Fire Rate 2.00x, Energy Production 1.63x and Fire Range 1.50x, and Fire Range and Energy Production are linear in efficiency.",
+      "method": "manual: hold a full set of each upgrade's Cap items (debug `item:` x ern_upgrade_copies, 4 without slot data), then debug `ern:cap`, `upgrade:units`, `ern:dumpall cannon` and the `measure:` commands at 0, 100 and 200 percent",
+      "evidence": "Cannon range 9 / 11 / 13 cells at 0 / 100 / 200 percent; reload 8 -> 4; Energy Production +31.25 percent per 100 percent; all six confirmed in game.",
+      "relied_on_by": ["ErnUpgradeRules.CeilingFor", "apworld/cw4/items.py ERN_UPGRADE_NAMES_ORDER", "apworld/cw4/options.py ErnCapMax"],
+      "doc": "docs/ern-upgrade-measurements.md#Strength comparison, all six at their ceiling"
+    },
+    {
+      "id": "ever-after-parked-off-map",
+      "claim": "Vanilla parks the story20 (Ever After) planet about 88 units (world space) off the level-select spiral and draws 19 link lines for 20 connections, omitting Founders -> Ever After.",
+      "method": "CW4DevTools `story:open`, then `planets:dump` (DEVPLANET positions, DEVLINES count=)",
+      "evidence": "World (36,59,-67) against a spiral spanning x -10..4, z 13..19; DEVLINES count=19.",
+      "relied_on_by": ["FinalePlacement (class summary)", "FinalePlacement.LinkAnchorTo", "DevCommands.PlanetsDump"],
+      "doc": "docs/research-findings.md#Ever After (story20) is parked off the galaxy map (2026-08-29)"
+    },
+    {
+      "id": "farsite-collect-slot-reads-disabled",
+      "claim": "MissionObjectiveData.enabled and count are unreliable: Farsite's Collect slot reads enabled=False, count=0 while two caches are collectable.",
+      "method": "manual: win Farsite (story1) with the mod and read the OBJDUMP log line (LocationWatcher.DumpObjectiveSlots)",
+      "evidence": "enabled=False count=0 with two caches on the map; on a real pickup Collect flipped to DONE while count stayed 0.",
+      "relied_on_by": ["LocationWatcher (class summary)", "LocationWatcher.AllIfObjectiveDone", "LocationWatcher.SendRequiredObjectives", "DebugChannel.CountsDump"],
+      "doc": "docs/research-findings.md#Nullification is a fourth removal path, and `impervious` does not stop it (2026-08-29)"
+    },
+    {
+      "id": "farsite-has-no-totems",
+      "claim": "Farsite (story1) has no totems; its objectives are two info caches and a Custom objective in slot 5.",
+      "method": "debug `counts:dump` on story1",
+      "evidence": "totems=0, infoCaches=2, only objective slot 5 enabled.",
+      "relied_on_by": ["MissionRules.CampaignObjectives", "MissionRules.ExpectedObjectiveIndices", "ObjectiveIcons.IconAlias", "MissionObjectivesTests", "GlyphLocationTests"]
+    },
+    {
+      "id": "fire-rate-writes-cool-down",
+      "claim": "The Fire Rate upgrade writes the effective reload into Cannon.COOL_DOWN.",
+      "method": "debug `ern:dumpall cannon` at 0, 100 and 200 percent, then diff",
+      "evidence": "COOL_DOWN 8 -> 6 -> 4.",
+      "relied_on_by": ["UpgradeProbe.DumpAll", "UpgradeProbe.Stats", "MeasureProbe.TimeMove"],
+      "doc": "docs/ern-upgrade-measurements.md#Results"
+    },
+    {
+      "id": "founders-land-bridge-terp-crossing",
+      "claim": "On Founders (story19) the enemy builds a land bridge to the starting island that is too bumpy for weapons until a Terp levels it.",
+      "method": "manual: play Founders and cross by the enemy's land bridge with a Terp",
+      "evidence": "\"the enemy actually builds a land bridge to the starting island, the problem is that it's too bumpy to put weapons on it normally.\"",
+      "relied_on_by": ["test_founders_crosses_by_either_platform_or_terp", "test_founders_cache_needs_terp_and_beacon_but_not_a_platform", "rules.OBJECTIVE_OWN[(19, \"Nullify\")]", "tools/reachability.py (static-terrain comment)"],
+      "doc": "docs/design/mission-requirements-worksheet.md#19. Founders"
+    },
+    {
+      "id": "founders-reactor-is-nullify-11",
+      "claim": "Founders' (story19) neutron reactor, the CMOD unit named abe9d7ea-2d74-42d5-ba9a-f86ed89b1871, is nullify instance 11 of 17, at map cell (50,114).",
+      "method": "debug `boot:story19`, then `inst:dump`; rank the INST NULLIFY lines by (cellY, cellX) ascending, as InstanceIndex.Assign does",
+      "evidence": "2026-10-22: 17 INST NULLIFY lines; the reactor is raw=14 cell=(50,114) name='abe9d7ea-2d74-42d5-ba9a-f86ed89b1871'. By (cellY, cellX) it sorts 11th: the Emitter at (39,114) shares its row and sorts 10th, the AirSacCauldron at (9,126) sorts 12th. No two targets share a cell.",
+      "relied_on_by": ["rules.FINALE_LOCKED_LOCATIONS (Founders finale gate on Founders - Custom and Founders - Nullify 11)", "FinaleLock.NeutronReactorGuid", "TestFoundersFinaleLockedChecks", "tools/parity_check.py (EXPECTED_CHANGED_REQUIREMENTS comment)"],
+      "doc": "docs/randomizer-design.md#Scope"
+    },
+    {
+      "id": "founders-starting-island-totems-are-1-and-5",
+      "claim": "Founders' two starting-island totems are instances 1 and 5; instances 2, 3 and 4 are across the chasm.",
+      "method": "manual: take the two right-hand starting-island totems on Founders and read which checks the mod sends",
+      "evidence": "The mod sent \"Founders - Totem 1\" and \"Founders - Totem 5\".",
+      "relied_on_by": ["rules.OBJECTIVE_INSTANCE_EXTRA[(19, \"Totems\")]", "test_founders_chasm_totems_take_the_terp_route_too", "tools/instance-dump.sh (header)"],
+      "doc": "docs/randomizer-logic.md#19. Founders"
+    },
+    {
+      "id": "hasbuildbar-true-on-finished-units",
+      "claim": "HasBuildBar and BuildBarCubes describe the build bar (5 cubes on every unit), not remaining progress, so they read true on finished units; isBuilding is the build-progress signal.",
+      "method": "CW4DevTools `dump` with a finished and an unfinished unit on the map",
+      "evidence": "A HasBuildBar fallback flagged every finished building, including ones instant-built a frame earlier.",
+      "relied_on_by": ["DevTools.FinishBuild", "DevTools.ReportSkippedBuild"],
+      "doc": "docs/developing.md#Two invariants the cheats must keep"
+    },
+    {
+      "id": "hints-reclaim-needs-nullifier",
+      "claim": "Hints' (story7) Reclaim objective cannot be taken with a lone Mortar and no Nullifier.",
+      "method": "manual: play Hints holding only a Mortar and attempt Reclaim",
+      "evidence": "Hints' Reclaim was the last check logic thought a lone Mortar could take, and in play it was not remotely doable.",
+      "relied_on_by": ["test_reclaim_always_needs_a_nullifier", "rules.requirements_for_kind"],
+      "doc": "docs/randomizer-design.md#Implemented"
+    },
+    {
+      "id": "home-riftlab-nearest-legal-cell",
+      "claim": "On Home (story2) the nearest cell that accepts a rift lab is 20 cells from the info cache at (145,91).",
+      "method": "CW4DevTools `boot:story2`, then `build:scan riftlab 145 91`",
+      "evidence": "Nearest legal cell 20 from the cache.",
+      "relied_on_by": ["DevCommands.Chain"],
+      "doc": "docs/research-findings.md#The game's own build path, and a real cache pickup (2026-09-18)"
+    },
+    {
+      "id": "impervious-does-not-block-nullify",
+      "claim": "UnitManager.impervious does not stop nullification: the finale's obelisk reactors ship impervious and are nullifiable.",
+      "method": "CW4DevTools `null:list` on Founders (story19)",
+      "evidence": "The obelisk reactors read impervious and are listed and taken as nullifier targets.",
+      "relied_on_by": ["FinaleLock (class summary)", "NullifierTargetPatch", "FinaleLock.NeutronReactorGuid", "DevCommands.Nullify (protect/allow branch)"],
+      "doc": "docs/research-findings.md#Nullification is a fourth removal path, and `impervious` does not stop it (2026-08-29)"
+    },
+    {
+      "id": "indestructible-needs-impervious-not-health",
+      "claim": "Holding a unit at MAX_HEALTH does not keep it alive: DESTROY_ON_UNEVEN_TERRAIN and Platform.DestroyUnit remove units at full health, and only impervious plus clearing that flag holds them.",
+      "method": "manual: CW4DevTools Indestructible on, place platforms, change the terrain under them, then `dump` and read the DEVSTATE impervious/uneven counts",
+      "evidence": "Platforms were destroyed with health held at MAX_HEALTH.",
+      "relied_on_by": ["DevTools.MakeTough", "DevTools.DumpUnits (DEVSTATE)"],
+      "doc": "docs/research-findings.md#How a unit dies: health is only one of the paths (2026-08-29)"
+    },
+    {
+      "id": "infinite-resources-fills-consumer-wares",
+      "claim": "CW4DevTools InfiniteResources fills the ammo wares of network-connected consumer units in play.",
+      "method": "manual: CW4DevTools InfiniteResources on, play a mission with liftic, redon and bluite consumers on the network (tools/devtools-test.sh skips this check on story7)",
+      "evidence": "liftic, redon and bluite all filled in play.",
+      "relied_on_by": ["tools/devtools-test.sh (wareTotal SKIP)", "DevTools.TopUpUnit"]
+    },
+    {
+      "id": "injected-monobehaviours-are-thin-shims",
+      "claim": "A MonoBehaviour injected into IL2CPP must be a thin shim: an (IntPtr) constructor and Unity messages that call into a plain static class, with no static state, helper methods or logic of its own. With statics on the injected class, every mission load crashed.",
+      "method": "manual: add a static field and a static method to the injected MonoBehaviour, then load any mission, by hand or by boot; the crash is native, so read the minidump (EXCEPTION_STACK_OVERFLOW, about 20k frames in one JIT region)",
+      "evidence": "2026-08-24, probe bisect: builds with a static whitelist field and a static ApplyTo() on the injected class died at StartMission with EXCEPTION_STACK_OVERFLOW (7 of 8 minidumps, about 19,900 return addresses into one JIT region), manual launches included. A byte-exact v0.3 redeploy and the build with all state moved to a plain ProbeCore did not crash. Correlation was decisive across 8+ runs; the mechanism is unconfirmed.",
+      "relied_on_by": ["ModBehaviour", "DebugBehaviour (src/CW4Archipelago.Debug/Plugin.cs)", "DevBehaviour (src/CW4DevTools/Plugin.cs)"],
+      "doc": "docs/research-findings.md#The crash: cause isolated to code structure"
+    },
+    {
+      "id": "instantbuild-reaches-pylon-and-miner",
+      "claim": "CW4DevTools InstantBuild reaches pylons and miners, whose data names are TowerBridge and Collector.",
+      "method": "manual: CW4DevTools InstantBuild on, place a pylon and a miner, and grep the log for \"DEVTOOLS: instant-built\"",
+      "evidence": "towerbridge and collector appear in the instant-built lines.",
+      "relied_on_by": ["DevTools.FinishBuild"],
+      "doc": "docs/developing.md#Two invariants the cheats must keep"
+    },
+    {
+      "id": "interop-wrappers-compare-by-pointer",
+      "claim": "Two interop wrappers for the same native object are never reference-equal, because every interop property access returns a fresh wrapper; identity has to be compared by `.Pointer`.",
+      "method": "manual: fetch the same pane twice through interop properties and compare with == and by .Pointer (the probe's single-active pane enforcement)",
+      "evidence": "2026-08-25, probe v0.30: the single-active pane check compared wrappers with == and deactivated every pane including the target, which left the struct tab blank; comparing .Pointer fixed it, and the regression battery passed 13/13.",
+      "relied_on_by": ["GameUtil (class summary, single-active pane resync)", "the appliers' GameSpace-change checks (gs.Pointer)", "TrackerView, SpiralRoster, BoonEffects, ErnUpgrades and FinalePlacement (keys and identity by .Pointer)", "DebugTraps", "CW4DevTools DevTools"],
+      "doc": "docs/research-findings.md#Blank struct tab: SOLVED (2026-08-25, probe v0.30, battery 13/13)"
+    },
+    {
+      "id": "launch-and-load-prefixes-block-safely",
+      "claim": "Harmony prefixes on GalaxyMissionPanel.OnLaunch and MissionPanelLoadBoxRow.OnLoad that return false block the launch and the save load without crashing.",
+      "method": "manual: with a mission locked, press its Launch button and one of its save rows; tools/apbattery2.sh checks only the gate decision (debug `gatecheck:`)",
+      "evidence": "Both prefixes blocked cleanly in the probe; no crash.",
+      "relied_on_by": ["MissionGate (class summary)"],
+      "doc": "docs/research-findings.md#Save-load gate CLOSED"
+    },
+    {
+      "id": "load-rows-inactive-until-panel-shown",
+      "claim": "MissionPanelLoadBoxRow objects are inactive until their panel is shown, so an active-only FindObjectsOfType misses them.",
+      "method": "debug `clickplanet:storyN`, then `loadsave:` with each finder",
+      "evidence": "The active-only search found nothing even with the popup open.",
+      "relied_on_by": ["DebugChannel.LoadSave"]
+    },
+    {
+      "id": "main-menu-canvas-sort-orders",
+      "claim": "The main menu's root canvases are MainMenuCanvas (sort order 0), \"Modal And Notification Canvas\" (50) and AchievementCanvas (99).",
+      "method": "debug `canvas:dump` on the main menu; the MENU log line from MenuUi.BuildPanel",
+      "evidence": "Sort orders 0, 50 and 99 as listed.",
+      "relied_on_by": ["MenuUi.BuildPanel"]
+    },
+    {
+      "id": "map-objective-markers-dumped",
+      "claim": "The level select's own objective markers match MissionRules.MissionObjectives on 19 of 20 campaign missions; Farsite draws a Totems marker although it has no totems, in vanilla too.",
+      "method": "debug `glyphs:dump`",
+      "evidence": "Dumped from the live game into MissionObjectivesTests.DrawnByTheGame; 19 of 20 equal, Farsite differs.",
+      "relied_on_by": ["MissionObjectivesTests.DrawnByTheGame", "ObjectiveIcons.IconAlias"],
+      "doc": "docs/developing.md#Icons that were not ours: the map's marker set can disagree with the mission"
+    },
+    {
+      "id": "mission-complete-before-objective-flag",
+      "claim": "IsMissionComplete() can read true while IsMissionObjectiveComplete(slot) still reads false in the same frame.",
+      "method": "manual: win Farsite (story1) in full on a connected slot and read the OBJDUMP and INFERRED log lines",
+      "evidence": "Seed 47803770604823003263: Farsite beaten in full, \"Farsite - Mission Complete\" sent, \"Farsite - Custom\" never sent; IsMissionObjectiveComplete(5) false in that frame.",
+      "relied_on_by": ["SlotData.RequiredObjectives", "apworld/cw4/__init__.py CW4World.fill_slot_data (required_objectives)", "LocationWatcher.SendRequiredObjectives", "LocationWatcher.DumpObjectiveSlots"]
+    },
+    {
+      "id": "missions-grant-units-by-script",
+      "claim": "Some missions grant a unit by script through BuildUnitManager.SetAvailable (Farsite: Cannon, triggered by player progress rather than elapsed time; Not My Mars: Miner), and the button stays after the flag is reset.",
+      "method": "manual: launch Farsite without Cannon and watch for \"UNITGATE: refused the mission's grant of 'cannon'\"; debug `boot:story1`, `sim:hold`, wait five minutes, then `units`",
+      "evidence": "Five minutes of held sim with no player actions never reached Farsite's grant; the refusal is logged when a played grant fires.",
+      "relied_on_by": ["UnitGate.Getters", "UnitGrantPatch", "DebugChannel.Grant"]
+    },
+    {
+      "id": "move-speed-not-in-move-speed-field",
+      "claim": "A cannon's MOVE_SPEED field stays 0.09 at every Move Speed level; the upgrade is applied while stepping.",
+      "method": "debug `ern:dumpall cannon` at 0, 100 and 200 percent and diff; time moves with `measure:move`",
+      "evidence": "MOVE_SPEED 0.09 at all levels; moves timed at 192 / 129 / 108 ticks per 12 cells.",
+      "relied_on_by": ["MeasureProbe.TimeMove"],
+      "doc": "docs/ern-upgrade-measurements.md#Results"
+    },
+    {
+      "id": "movetarget-five-arg-ctor-throws",
+      "claim": "On a debug-spawned cannon the five-argument MoveTarget(um, cellX, cellY, waypoint, temp) constructor throws NullReferenceException while MoveTarget(um) plus Init works, and moveTargets stays null until a first move order (ClearMoveTargets does not allocate it).",
+      "method": "debug `measure:move` with the five-argument constructor substituted",
+      "evidence": "NullReferenceException at the constructor step on six attempts.",
+      "relied_on_by": ["MeasureProbe.TimeMove"]
+    },
+    {
+      "id": "no-player-units-at-mission-load",
+      "claim": "A mission starts with no player units; the player places the rift lab.",
+      "method": "tools/map-dump.sh story2",
+      "evidence": "story2 dumps zero player units even after the sim ticks.",
+      "relied_on_by": ["tools/reachability.py (docstring)", "tools/gen_spanreqs.py (docstring)", "tools/gen_spandata.py (SPAN_NEEDS_MOVER comment, SPLIT_MAPS)"]
+    },
+    {
+      "id": "not-my-mars-mover-is-soft",
+      "claim": "Not My Mars (story3) cannot be beaten with a weapon alone and needs the Miner; with a weapon and the Miner but no mover its objectives are still reachable by hovering the rift lab across the gap (possible, not promised), and a Pylon or Porter is the mover that makes it a sure route. A Platform also crosses but is hard work, so it is no better than the hover.",
+      "method": "manual: play Not My Mars once per item set - weapon only; weapon + Miner, crossing by hovering the rift lab; weapon + Miner + Platform; weapon + Miner + Pylon or Porter",
+      "evidence": "Designer grading: \"weapon only is red\"; \"to get across the gap you need either platform, pylon, or porter... if you have pylon or porter with miner + weapon it should be green, but with miner + weapon and platform it's yellow\"; \"we should set Not My Mars to require Miners to be unlocked. you can't get energy from towers so this is basically impossible to beat.\"; on the hover: \"You can cheese it by moving the rift lab back and forth and 'cheat' the connection while it's flying... but that's hard mode move.\"",
+      "relied_on_by": ["rules.MISSION_EXTRA[3]", "rules.MISSION_SOFT[3]", "rules.OBJECTIVE_OWN (Not My Mars note)", "test_access.TestMovementRequirements", "test_not_my_mars_colours_match_the_spec"],
+      "doc": "docs/design/mission-requirements-worksheet.md#3. Not My Mars"
+    },
+    {
+      "id": "nullified-units-stay-in-nullifiable-set",
+      "claim": "Nullifying a structure leaves it alive in GameSpace.nullifiableUnits; only UnitManager.IsSuppressed() changes.",
+      "method": "debug `null:dump` on a save of We Were Never Alone (story6) with every target nullified, against a fresh start of the same mission",
+      "evidence": "Nine targets nullified and the objective complete, all nine still in the set and alive; suppressed=true on all nine against false on a fresh start, with dead, enabled, CAN_NULLIFY and health identical.",
+      "relied_on_by": ["NullifyRules", "NullifyRulesTests", "LocationWatcher.Tick", "LocationWatcher.SendNullify", "DebugChannel.NullDump"],
+      "doc": "docs/research-findings.md#Nullification is a fourth removal path, and `impervious` does not stop it (2026-08-29)"
+    },
+    {
+      "id": "objective-customname-not-rendered",
+      "claim": "A write to MissionObjectiveData.customName sticks in the data but never reaches the screen because ObjectiveRow rebuilds its label; a postfix on ObjectiveRow.LateUpdate does reach it.",
+      "method": "manual: open Founders (story19) with the finale gate closed and read the objective label",
+      "evidence": "The customName write stayed in the data with no on-screen change; the postfix label showed, first clipped to \"UNBEATABLE - BEAT 1 ...\".",
+      "relied_on_by": ["ObjectiveRowPatch"],
+      "doc": "docs/developing.md#The audit was measured, not just reasoned"
+    },
+    {
+      "id": "objective-marker-setter-retextures",
+      "claim": "Writing SpanNetworkPlanetObjective.objective swaps the marker's texture, and markers sit at x = 0.55 * ordinal with scale 0.7.",
+      "method": "debug `glyphs:dump`; tools/map-visual-check.sh",
+      "evidence": "ObjTotem -> ObjCollect on write; x = 0.55 * k and scale 0.7 on every planet.",
+      "relied_on_by": ["TrackerView.GlyphSpacing", "TrackerView.ReconcileGlyphs"],
+      "doc": "docs/research-findings.md#Objective markers: layout, re-texturing, and Refresh's duplicates (2026-08-31)"
+    },
+    {
+      "id": "objective-required-flag-matches-campaign",
+      "claim": "The game's per-slot MissionObjectiveData.required flag matches locations.REQUIRED_OBJECTIVES on the campaign missions.",
+      "method": "tools/objflag-control.sh",
+      "evidence": "story2 reports slots 0, 1, 4; story6 reports 2; story20 reports 0, 1, 2, 5 - an exact match.",
+      "relied_on_by": ["tools/objflag-control.sh", "tools/gen_spantable.py", "docs/design/span-survey.md"],
+      "doc": "docs/design/span-survey.md#Almost nothing is a required objective"
+    },
+    {
+      "id": "outside-poll-timing-measures-harness",
+      "claim": "Timing a build from bash by polling `ern:stats` through the command file measures the harness round trip, not the build.",
+      "method": "manual: spawn a cannon with instantbuild off at ERN Build Speed 0 and 100 percent, poll debug `ern:stats` from bash until isBuilding is false, and compare with `measure:build cannon`",
+      "evidence": "Exactly 540 ticks at 0 percent and at 100 percent.",
+      "relied_on_by": ["MeasureProbe (class summary)"]
+    },
+    {
+      "id": "planet-refresh-appends-markers",
+      "claim": "SpanNetworkPlanet.Refresh appends its authored objective markers without clearing the container.",
+      "method": "debug `diag:refresh <planet title>`, repeated",
+      "evidence": "Objective children 3 -> 4 -> 5 on consecutive calls.",
+      "relied_on_by": ["TrackerView.ReconcileGlyphs", "PlanetRefreshPatch", "ModCore.DropPlanetMarkerCache", "DebugChannel.DiagRefresh", "docs/developing.md"],
+      "doc": "docs/research-findings.md#Objective markers: layout, re-texturing, and Refresh's duplicates (2026-08-31)"
+    },
+    {
+      "id": "planet-refresh-repaints-neighbours",
+      "claim": "Refreshing one level-select planet can change a neighbour's visuals without that neighbour's Refresh running.",
+      "method": "debug `diag:watch` while unlocking a planet",
+      "evidence": "Unlocking Not My Mars left Ruins Repurposed showing its sphere for 20+ consecutive frames with its refresh counter unmoved; 41 wrong frames before the whole-map repaint, 2 after.",
+      "relied_on_by": ["PlanetRefreshPatch"],
+      "doc": "docs/developing.md#The flashing planet: one hook was not enough"
+    },
+    {
+      "id": "pods-carry-liftic",
+      "claim": "Every Pod in the campaign and in SPAN carries Liftic (ware30).",
+      "method": "tools/map-dump.sh (podWare field), then tools/gen_spanreqs.py",
+      "evidence": "All ten pods across story2, story3 and story4, and SPAN's three Pod maps, carry Liftic.",
+      "relied_on_by": ["tools/gen_spanreqs.py (docstring)"],
+      "experimental": true
+    },
+    {
+      "id": "porter-is-deliverypad-and-drone",
+      "claim": "A built porter is a DeliveryPad plus a DeliveryDrone, both classified as the player's.",
+      "method": "manual: place a porter by hand, then CW4DevTools `dump` (DumpUnits)",
+      "evidence": "DeliveryPad/DeliveryPad=MINEx1 and DeliveryDrone/DeliveryDrone=MINEx1; ReportSkippedBuild stayed quiet.",
+      "relied_on_by": ["GameUtil.ExtraPlayerKeys", "DevTools.ReportSkippedBuild"]
+    },
+    {
+      "id": "refog-by-setdefogterrain-zero",
+      "claim": "SetDeFogTerrain(x, y, 0) over the cells with GetFogTerrain > 0 re-fogs a defogged map.",
+      "method": "manual: on story15, defog the map, then write SetDeFogTerrain(x, y, 0) over every cell with GetFogTerrain > 0 and compare screenshots",
+      "evidence": "story15 defogged cells 0 -> 7845 -> 0; screenshots dark -> revealed -> dark.",
+      "relied_on_by": ["TrapEffects (closing block)"],
+      "doc": "docs/design/2026-08-26-traps-spike.md#Results per effect"
+    },
+    {
+      "id": "resource-cache-stacks-and-clamps",
+      "claim": "A factory holds only the wares its mission gives it a channel for, and SetProducedWares adds stock on those, stacking per grant and clamping at Factory.MAX_WARES.",
+      "method": "tools/trapboon-test.sh (\"BOON resource cache:\"); debug `boon:cache <ware>`; manual for the no-factory and no-channel cases",
+      "evidence": "On story2 liftic had channel 2 and bluite, redon and greenar none; stacks 10 -> 20 -> 30, clamps at 360; with no factory or no channel the boon whiffs cleanly.",
+      "relied_on_by": ["BoonRules.ResourceCache", "BoonEffects.ResourceCache", "BoonEffects.ResourceCacheOne"]
+    },
+    {
+      "id": "resource-production-interval-static",
+      "claim": "Resource.PRODUCTION_INTERVAL keeps its map value at every Mine Production level.",
+      "method": "debug `ern:resources` at 0, 100 and 200 percent",
+      "evidence": "20 (or 60, per map) at all three levels.",
+      "relied_on_by": ["MeasureProbe.TotalWares", "UpgradeProbe.Resources"],
+      "doc": "docs/ern-upgrade-measurements.md#Mine Production: measured, and the three observables it took"
+    },
+    {
+      "id": "resupply-reaches-riftlab-and-ghosts",
+      "claim": "An ammo pass over every player weapon also reaches the rift lab, whose ammo is the energy store, and units still under construction.",
+      "method": "tools/trapboon-test.sh (log \"[energy stores skipped: N]\")",
+      "evidence": "Without a filter: \"filled 5 weapons, 54 ammo added\" against five unbuilt ghosts, and Resupply refilled and Drain emptied the energy store.",
+      "relied_on_by": ["BoonEffects.IsEnergyStore", "BoonEffects.Resupply", "TrapEffects.Drain"],
+      "doc": "docs/in-game-testing.md#Read the thing that should NOT move, too"
+    },
+    {
+      "id": "riftlab-stun-time-and-tick-rate",
+      "claim": "The sim runs at 30 ticks per second and the rift lab's STUN_TIME is 300 ticks (10 s).",
+      "method": "debug `trap:stun`, then `trap:status`",
+      "evidence": "Stun counted 900 -> 420 in about 16 s; rift lab STUN_TIME 300; per-unit stun counted 300 -> 210.",
+      "relied_on_by": ["TrapEffects.TicksPerSecond", "TrapEffects.StunSeconds", "BoonEffects.ShieldTicks"],
+      "doc": "docs/design/2026-08-26-traps-spike.md#Calibration"
+    },
+    {
+      "id": "saves-farsite-move-not-cloud-restored",
+      "claim": "Files moved out of saves/farsite stay moved across a restart with Steam Cloud on, unlike a deleted mcs.dat, which the cloud restores.",
+      "method": "manual: move the contents of saves/farsite elsewhere, restart CW4 with Steam Cloud on, and check the folder",
+      "evidence": "The moved saves were not restored; a deleted mcs.dat was restored on the next launch.",
+      "relied_on_by": ["SaveArchiver (class summary)"],
+      "doc": "docs/research-findings.md#Save archiving: Steam Cloud PIVOT"
+    },
+    {
+      "id": "serious-wall-cleared-by-cannon-terp-or-miner",
+      "claim": "Serious's (story8) wall is cleared by any one of Cannon, Terp or Miner added to the rift lab, tower, Mortar and Nullifier; Mortar and Nullifier alone are not enough.",
+      "method": "manual: play Serious once per item set",
+      "evidence": "Control (Mortar + Nullifier) not possible; Cannon clears; Terp clears; Miner clears (about +10 generation from the RESO field).",
+      "relied_on_by": ["rules.OBJECTIVE_OWN[(8, \"Nullify\")]", "rules.OBJECTIVE_OWN[(8, \"Reclaim\")]"],
+      "doc": "docs/randomizer-design.md#Wall test results (Serious, benchmark mission)"
+    },
+    {
+      "id": "server-down-is-loginfailure",
+      "claim": "Archipelago.MultiClient.Net reports a server that is down as a LoginFailure (\"Connection timed out\") with no ErrorCodes, not as an exception.",
+      "method": "tools/offline-test.sh (unreachable phase)",
+      "evidence": "LoginFailure \"Connection timed out\" with ErrorCodes empty and no exception; the mod logs \"cannot reach server\", not a refusal.",
+      "relied_on_by": ["ApClient.ConnectBlocking"]
+    },
+    {
+      "id": "setforegroundwindow-needs-attachthreadinput",
+      "claim": "Windows refuses SetForegroundWindow from a background process unless the caller first attaches to the foreground thread's input queue with AttachThreadInput.",
+      "method": "tools/game-key.ps1 (reports FAILED when CW4 is not foreground)",
+      "evidence": "Without AttachThreadInput the keystroke landed in VS Code.",
+      "relied_on_by": ["tools/game-key.ps1 (header)", "docs/developing.md"],
+      "doc": "docs/developing.md#Checking the overlay against a HUD mode"
+    },
+    {
+      "id": "shattered-wallis-totems-need-factory",
+      "claim": "Shattered (story11) and Wallis (story18) totems cannot be filled with rift lab, tower and Mortar alone; both need the Factory to turn greenar into liftic.",
+      "method": "manual: play Shattered and Wallis with rift lab, tower and Mortar only",
+      "evidence": "\"No both Shattered and Wallis need refinery/factory to collect greenar and convert to liftic.\"",
+      "relied_on_by": ["rules.OBJECTIVE_OWN[(11, \"Totems\")]", "rules.OBJECTIVE_OWN[(18, \"Totems\")]"],
+      "doc": "docs/randomizer-design.md#Playthrough findings (user, 2026-09-03) - AUTHORITATIVE"
+    },
+    {
+      "id": "socket-closed-fires-more-than-once",
+      "claim": "The Archipelago session's SocketClosed event can fire more than once for one disconnect.",
+      "method": "tools/offline-test.sh (step 3b: a deliberate disconnect must stay disconnected)",
+      "evidence": "A manual disconnect silently reconnected mid-test while OnSocketClosed cleared the deliberate-disconnect flag on each event.",
+      "relied_on_by": ["ApClient.OnSocketClosed"]
+    },
+    {
+      "id": "span-guid-is-launch-specifier",
+      "claim": "Every SPAN map's planet guid is its LoadGame launch specifier.",
+      "method": "tools/span-survey.sh (boots each guid with CW4DevTools `span:boot <guid>`)",
+      "evidence": "All 26 booted and each loaded the requested map; specifier == guid on every one.",
+      "relied_on_by": ["tools/gen_spancsharp.py (SpanMissionTable.Guids)", "MissionRules.Specifier", "DevCommands.SpanBoot", "tools/gen_spandata.py (SPAN_MISSIONS header)", "apworld/cw4/locations.py mission_specifier", "tools/gen_spantable.py"],
+      "doc": "docs/design/span-survey.md#SPAN Experiments: survey",
+      "experimental": true
+    },
+    {
+      "id": "span-icons-need-rebuild",
+      "claim": "Setting a planet's map_objectives does not move its drawn objective icons; they have to be rebuilt.",
+      "method": "tools/span-swap-test.sh (screenshots); CW4DevTools `span:icons`",
+      "evidence": "Shown twice by screenshot (swap-2-after.png).",
+      "relied_on_by": ["tools/span-swap-test.sh", "tools/span-e2e-test.sh (header)", "DevCommands.SpanIcons", "DevCommands.SpanSwap"],
+      "experimental": true
+    },
+    {
+      "id": "span-map-launches-from-farsite-planet",
+      "claim": "A SPAN map retargeted onto a Farsite level-select planet launches from the level select and autosaves under saves/farsite.",
+      "method": "tools/span-swap-test.sh",
+      "evidence": "The harness's PASS lines; no output recorded.",
+      "relied_on_by": ["tools/span-e2e-test.sh (header)", "tools/span-swap-test.sh (header)"],
+      "experimental": true
+    },
+    {
+      "id": "span-not-vacuously-complete",
+      "claim": "A SPAN map with no required objective does not read complete at load.",
+      "method": "tools/objflag-control.sh, or CW4DevTools `span:boot <guid>` and read IsMissionComplete",
+      "evidence": "Forgotten Fortress reads IsMissionComplete=False at load; MissionCompletionStats.IsMissionComplete(spec) is True for beaten Farsite missions and False for unplayed SPAN ones.",
+      "relied_on_by": ["DevCommands.ObjectiveDump", "tools/gen_spantable.py (survey prose)"],
+      "doc": "docs/design/span-survey.md#Almost nothing is a required objective",
+      "experimental": true
+    },
+    {
+      "id": "spawn-at-anchor-height-buries-units",
+      "claim": "Spawning a unit at the rift lab's height instead of the terrain height at the target cell buries it where the ground there is higher.",
+      "method": "manual: place an ERN with UnitManager.CreateUnitAtPosition at the rift lab's Y beside higher ground and read debug `ern:status` (ERNPOS dy); debug `spawn:erninterface` now takes the terrain height and shows the fixed case",
+      "evidence": "A spawned ERN existed and was dumpable but sat inside a rise and was unusable; a granted ERN was reported \"spawned in the ground again\" in play.",
+      "relied_on_by": ["ErnGranter.Tick", "GameUtil.OnGroundNear", "DebugChannel.Spawn", "DebugChannel.ErnStatus", "GameUtil.GroundHeight"]
+    },
+    {
+      "id": "spawned-units-not-adopted",
+      "claim": "Units placed by UnitManager.CreateUnitAtPosition are never adopted by the simulation: they claim no land, join no network, produce no energy and collect nothing.",
+      "method": "CW4DevTools `boot:story2`, then `spawn:CommandBase` and `spawn:Tower` beside the cache with instantbuild on, compared with `build:chain` (tools/cache_autotest.sh); debug `spawnat:collector <x> <y>` on a story12 resource node",
+      "evidence": "On Home a spawned rift lab and tower five cells from the cache on clear height-3 ground read energyProduction=0 and never collected it, while build:chain collected it (mustCollect 1 -> 0); a spawned collector joined no network at any distance, paused or not, with instant build on; SetWareHeld did not stick on spawned units.",
+      "relied_on_by": ["DevCommands.Build", "DevCommands.Energy (add, build and refresh branches)", "DebugChannel.SpawnAt", "tools/cache_autotest.sh", "tools/cache-handtest.sh", "tools/devtools-test.sh", "DevCommands.Nullify (kill branch)"],
+      "doc": "docs/research-findings.md#The game's own build path, and a real cache pickup (2026-09-18)"
+    },
+    {
+      "id": "spore-structure-mode-unsteerable",
+      "claim": "Spore TARGET_BEHAVIOR.STRUCTURE picks a building of any owner, while LOCATION aims exactly at the given cell.",
+      "method": "debug `trap:aim`",
+      "evidence": "On story1, 12 of 12 STRUCTURE spores landed on a unit while the player owned 1 of 36 buildings; LOCATION distance 0.",
+      "relied_on_by": ["TrapEffects.SporeAim"],
+      "doc": "docs/design/2026-08-26-traps-spike.md#Spore targeting: two traps, and why neither uses the game's STRUCTURE mode"
+    },
+    {
+      "id": "steam-launch-loads-bepinex",
+      "claim": "Launching Creeper World 4 from the Steam library loads BepInEx.",
+      "method": "manual: launch CW4 from the Steam library and check BepInEx/LogOutput.log",
+      "evidence": "Confirmed by hand (droha), 2026-10-22; no log excerpt recorded.",
+      "relied_on_by": ["docs/installation.md (Step 2 and Troubleshooting)", "README.md (install steps)", "apworld/cw4/docs/setup_en.md"],
+      "doc": "docs/installation.md#Step 2: First launch"
+    },
+    {
+      "id": "strider-workall-transformer-max-not-player",
+      "claim": "Strider, Workall, Transformer and Max are map or editor units, not the player's.",
+      "method": "CW4DevTools `spawn:Strider` (and the other three), then `dump`",
+      "evidence": "All four spawn and read =other.",
+      "relied_on_by": ["DevTools.ReportSkippedBuild"],
+      "doc": "docs/research-findings.md#The 88-name registry, dumped (2026-08-31)"
+    },
+    {
+      "id": "terraform-bar-height",
+      "claim": "The terraform bar is 74 reference units tall at bottom centre, so a dev overlay at OverlayY = 80 clears it.",
+      "method": "tools/game-key.ps1 -vk 76 (Terraform), then the `shot:` command",
+      "evidence": "Bar measured at 74 units off the pixels of an in-engine screenshot.",
+      "relied_on_by": ["DevOverlay.Build", "src/CW4DevTools/Plugin.cs (OverlayY)", "docs/developing.md"],
+      "doc": "docs/developing.md#Checking the overlay against a HUD mode"
+    },
+    {
+      "id": "tower-of-darkness-beatable-without-miner",
+      "claim": "Tower of Darkness (story15) is beatable holding exactly its logic requirements, with no Miner and no energy items.",
+      "method": "tools/story15-handtest.sh, then play the mission",
+      "evidence": "\"Yes very doable with no miners on Tower of Darkness. not a requirement.\"",
+      "relied_on_by": ["rules.MISSION_EXTRA", "rules.MISSION_SOFT", "test_miner_appears_only_where_verified", "tools/story15-handtest.sh"],
+      "doc": "docs/randomizer-design.md#Cross-mission questions, answered"
+    },
+    {
+      "id": "tower-of-darkness-beatable-without-snipers",
+      "claim": "Tower of Darkness (story15) is beatable without Snipers; they only make it easier.",
+      "method": "tools/story15-handtest.sh, then play the mission",
+      "evidence": "\"snipers are not needed, but nice to haves. you can beat the level without them.\"",
+      "relied_on_by": ["rules.CASUAL_DEFENSE_FROM", "test_sniper_on_tower_of_darkness_is_casual_only"],
+      "doc": "docs/randomizer-design.md#Cross-mission questions, answered"
+    },
+    {
+      "id": "tower-range-is-3d",
+      "claim": "Tower placement range counts height, so a hop within range on a flat map dump can be out of range where the ground steps.",
+      "method": "CW4DevTools `build:chain` over stepped terrain (tools/cache_autotest.sh), for example on Far York Farm (knucracker18)",
+      "evidence": "A hop measuring nine cells on a flat map dump was over range wherever the ground stepped; a fixed hop stopped 16 cells short of Far York Farm's cache, and halving failed hops reached it.",
+      "relied_on_by": ["DevCommands.Chain", "tools/cache_autotest.sh"]
+    },
+    {
+      "id": "unit-registry-lacks-pane-keys",
+      "claim": "UnitData.unitConstants holds 88 PascalCase unit names, none of them \"pylon\", \"miner\", \"porter\" or \"riftlab\", and GetDataName() never returns those build-pane keys.",
+      "method": "CW4DevTools `dump` (the DEVTOOLS ENEMY= lines list the whole registry)",
+      "evidence": "88 names; those four absent.",
+      "relied_on_by": ["UnitRules (class summary)", "GameUtil.IsPlayerUnit", "DevTools.PlayerKeys"],
+      "doc": "docs/research-findings.md#The 88-name registry, dumped (2026-08-31)"
+    },
+    {
+      "id": "unreachable-host-fails-in-seconds",
+      "claim": "Against a dead port, a failed TryConnectAndLogin normally returns within 4 to 6 seconds.",
+      "method": "tools/retry-interval.sh",
+      "evidence": "Attempts 1 to 4 each logged \"cannot reach server\" within 4 to 6 seconds.",
+      "relied_on_by": ["ApClient.ConnectWatchdogSeconds"],
+      "doc": "docs/design/2026-09-04-offline-and-disconnects.md#The reference client is the model"
+    },
+    {
+      "id": "upgrademanager-inert-in-farsite",
+      "claim": "The UpgradeManager singleton is never constructed in the Farsite campaign, so GetLevel and Purchase on it do nothing; ERNInterface is the live upgrade system.",
+      "method": "manual: call UpgradeManager GetLevel/Purchase in a Farsite mission, then read debug `ern:dump`",
+      "evidence": "The calls did nothing; no values recorded.",
+      "relied_on_by": ["UpgradeProbe (class summary)"]
+    },
+    {
+      "id": "wallis-needs-cannon-and-sniper",
+      "claim": "Wallis (story18) is beatable with Miners, Snipers and Cannons but not with Mortars and Snipers, and without a Miner it is possible but outside logic.",
+      "method": "manual: play Wallis once per item set",
+      "evidence": "\"I was able to beat it with Miners, Snipers, and Cannons only... I think Mortars and Snipers only is not possible (red)\".",
+      "relied_on_by": ["rules.MISSION_EXTRA[18]", "rules.MISSION_SOFT[18]", "test_wallis_needs_a_cannon_specifically", "test_wallis_miner_is_yellow_not_red"],
+      "doc": "docs/randomizer-design.md#Completing a mission"
+    },
+    {
+      "id": "ware-ids-same-across-missions",
+      "claim": "WaresManager's ware ids read the same on every mission measured: bluite 0, redon 1, greenar 2, arg 29, liftic 30, including on a mission without that ware.",
+      "method": "debug `boot:storyN`, then `ware:ids`, on several missions",
+      "evidence": "2026-10-22: identical on story1, story2 and story12 (Archon, which reported liftic=30 as well).",
+      "relied_on_by": ["BoonEffects.WareId", "MeasureProbe.WareIds"]
+    },
+    {
+      "id": "ware-overfill-blocks-deliveries",
+      "claim": "A unit whose ware slot holds more than its AMMO_WARES capacity treats itself as full and refuses deliveries, and the state persists after the cheat is off.",
+      "method": "manual: fill a sprayer to 1000 bluite with CW4DevTools, then deliver with a porter",
+      "evidence": "The sprayer refused every porter delivery and never sprayed.",
+      "relied_on_by": ["DevTools (class summary)", "DevTools.TopUpUnit"],
+      "doc": "docs/developing.md#Two invariants the cheats must keep"
+    }
+  ]
+}

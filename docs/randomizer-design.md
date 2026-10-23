@@ -7,10 +7,10 @@ requires, and what is placed early - read
 narrative behind those rules: the reasoning, the corrections, and one section
 kept deliberately as the approach that was discarded.
 
-Status: IMPLEMENTED and current as of 2026-08-31. This top half describes what the
-randomizer actually does; the dated sections further down are the trail of how it
-got here, kept because the reasoning behind several decisions is the only record
-of why they are not the obvious thing.
+Status: IMPLEMENTED. This top half describes what the randomizer does now; the
+dated sections further down are the trail of how it got here, kept because the
+reasoning behind several decisions is the only record of why they are not the
+obvious thing.
 
 Read this front matter as authoritative. It was rewritten on 2026-08-31 after an
 audit found it still described the original 2026-08-25 draft - per-type locations,
@@ -34,9 +34,14 @@ See also: [AP feature comparison + recommendations](design/2026-08-26-ap-feature
 - The finale is additionally gated on a COUNT of other missions completed -
   `missions_for_finale`, default 12, maximum 19, 0 to disable. Reaching Founders
   is not enough; the mission is made genuinely unwinnable until the count is met.
+  The mod does that by keeping the neutron reactor from being nullified, so
+  `Founders - Custom` and the reactor's own check, `Founders - Nullify 11`, need
+  the same count in logic as the goal (proven: founders-reactor-is-nullify-11).
 - **story20, Ever After, is an ordinary mission, not the finale.** The campaign
-  reaches it through a cutscene after Founders and it is not on the map at all;
-  the mod places it beside Wallis so it can be played like any other.
+  parks it about 88 units off the level-select spiral with no line to it (see
+  research-findings.md, "Ever After (story20) is parked off the galaxy map");
+  the mod moves the twentieth slot's mission beside slot 18 (Ever After beside
+  Wallis on a campaign-only seed) so it can be played like any other.
 
 ## Items
 
@@ -48,13 +53,13 @@ See also: [AP feature comparison + recommendations](design/2026-08-26-ap-feature
 | `Progressive ERN` | `progressive_erns`, default 4 | Range 0-40. Never required to finish a mission, so this is purely pool budget |
 | `Build Limit +1 (<Unit>)` | **not generated** | Every building starts at the "unlimited" sentinel of -1, so there is no limit to raise and the item does nothing. Ids kept, pool entry removed - see the build-limits note below |
 | Energy storage / base generation | `energy_storage_copies` + `base_generation_copies`, default 20 + 20 | Useful, not filler. Two items, applied to the rift lab, generated as fixed counts. See "Energy items" below |
-| `Progressive ERN Efficiency Rate/Cap: <upgrade>` | 12 names x `ern_upgrade_copies`, default 2 | Filler. Fixed counts, because a fifth copy would do nothing; see [ern-upgrade-measurements.md](ern-upgrade-measurements.md) |
+| `Progressive ERN Efficiency Rate/Cap: <upgrade>` | 12 names x `ern_upgrade_copies`, default 2 | Filler. Fixed counts, because a copy past ern_upgrade_copies would do nothing; see [ern-upgrade-measurements.md](ern-upgrade-measurements.md) |
 | Traps | 6 | Share of the slots left after every fixed count, set by `trap_percentage`, default 50. Six are generated; a seventh, Emitter Overdrive, keeps its item id only - see the traps section |
 | Boons | the rest | Ammo Resupply, Energy Cache, Field Shield, Resource Cache and six `ERN Surge: <upgrade>`. One-shot filler that pads the pool to the location count, alternating through `items.PAD_ITEMS` |
 
 There is no "ERN Spawning" item. An earlier draft proposed one; it was never
 built, and the deny-sweep idea it depended on was explicitly ruled out - see
-"Degradation over failure".
+the ERN Spawning addendum (under "Buildings the mod does not model").
 
 ## Locations
 
@@ -89,13 +94,12 @@ Three things about this that are easy to get wrong:
   or not the mission requires nullifying them.
 - **Instances are numbered by IDENTITY.** "Totem 3" is one particular totem,
   ranked by map cell - see "An instance is a STRUCTURE, not an ordinal" below.
-  This used to read "numbered by ACTIVATION ORDER: the game cannot tell one totem
-  from another, so the Nth activation sends the Nth check", and the premise was
-  simply false - every structure carries `UnitManager.cellX`/`cellY`.
+  Every structure carries `UnitManager.cellX`/`cellY`.
 
 The per-mission counts live in `INSTANCE_COUNTS` (`apworld/cw4/locations.py`), not
-in this document, so they cannot drift. `REQUIRED_OBJECTIVES` no longer drives the
-location table - it only feeds mission-completion requirements.
+in this document, so they cannot drift. `REQUIRED_OBJECTIVES` does not drive the
+location table - it feeds mission-completion requirements and the
+`required_objectives` slot data.
 
 Client/apworld contract (slot_data requirement groups, persistence, tracker
 colors, save archiving): see design/2026-08-25-mod-wiring-design.md.
@@ -110,7 +114,8 @@ Unit logic is NOT on the region edge. It sits on the LOCATIONS inside each
 mission, which is what lets a player enter a mission they cannot yet finish and
 still collect the checks they can reach. That distinction is load-bearing for the
 finale: Founders holds 24 checks, and gating entry would put all of them behind
-the mission count.
+the mission count. Only two wait for it, `Founders - Custom` and
+`Founders - Nullify 11` (see Scope).
 
 Spheres are emergent: Archipelago computes them from these rules during fill.
 
@@ -120,9 +125,12 @@ The rules are explicit per-mission tables in `apworld/cw4/rules.py`, NOT semanti
 predicates. An earlier draft used SC2-style `has_offense` / `has_economy` /
 `has_antiair` categories derived from the vanilla unlock schedule; that was
 abandoned because it disagreed with how the missions actually play. The tables are
-`OFFENSE`, `GREENAR_CHAIN`, `PREREQUISITES`, `MISSION_EXTRA`, `OBJECTIVE_OWN`,
-`WAIVES_MISSION_REQUIREMENTS` and `DEFENSIVE`, and the sections below describe
-each.
+`OFFENSE`, `GREENAR_CHAIN`, `PREREQUISITES`, `MISSION_EXTRA`, `MISSION_SOFT`,
+`OBJECTIVE_OWN`, `OBJECTIVE_SOFT`, `OBJECTIVE_INSTANCE_EXTRA`,
+`OBJECTIVE_INSTANCE_SOFT`, `WAIVES_MISSION_REQUIREMENTS`, `WAIVES_INSTANCE`,
+`DEFENSIVE` and `EASY_DEFENSE`, and the sections below describe each. The
+`_SOFT` tables hold what logic assumes but play does not strictly need: the
+tracker paints those checks yellow rather than red when they are missing.
 
 Four points the abandoned predicates got wrong, spelled out because they are the
 mistakes most likely to be re-introduced:
@@ -136,11 +144,12 @@ mistakes most likely to be re-introduced:
   first suspected, needs none; see "Cross-mission questions, answered".
 - **Anti-air is not required in the standard tier, with three exceptions.**
   Missile Launcher gates nothing in standard. Sniper gates The Compound and
-  Wallis mission-wide and Sequence's twelve harder nullify targets, and is one
-  option of three for Somewhere in Spacetime's nullify and reclaim. Under
-  `logic_difficulty: casual` one of
-  them - either - is required from mission 6 onward; under `easy` the same,
-  and then from mission 13 both are, and both weapons too.
+  Wallis mission-wide and Sequence's twelve harder nullify targets, its Reclaim
+  and (soft) its buried cache - and so, in logic, its Mission Complete - and is
+  one option of three for Somewhere in Spacetime's nullify and reclaim (soft).
+  Under `logic_difficulty: casual` one of them - either - is required from
+  mission 6 onward; under `easy` the same, and then from mission 13 both are,
+  and both weapons too.
 - **Logic is NOT bounded by the vanilla unlock schedule.** The draft claimed logic
   "never requires MORE than vanilla, only equivalents". That is false, and
   deliberately so: mission 11 needs Porter or Platform (vanilla gives them at 12
@@ -153,7 +162,8 @@ mistakes most likely to be re-introduced:
 - Locks/unlocks: per-frame whitelist enforcement + LeftPane refresh recipe.
   Unit gating is genuinely per-frame; the mission MAP is not - it is driven by
   `Span.Start` and `SpanNetworkPlanet.Refresh`, see docs/developing.md.
-- Live delivery: works mid-mission (SetEnabledButtons path).
+- Live delivery: works mid-mission (the same LeftPane refresh,
+  `LeftPane.RefreshUnitBuildPanes`).
 - Location sends: per-instance, from patches on `Totem.totemComplete` and
   `InfoCache.DestroyUnit` plus a once-a-second safety poll. Nullification has no
   hook and relies on the poll.
@@ -163,8 +173,11 @@ mistakes most likely to be re-introduced:
   restores it. The mod owns the display from AP state and leaves the file alone.
   Save isolation moves `saves/farsite` per slot instead.
 - Palette: FOUR colours - red not accessible, yellow reachable but not in logic,
-  green reachable and in logic, grey finished. A mission with some remaining
-  checks in logic and some not (`TrackerStatus.Partial`) is drawn green.
+  green reachable and in logic, grey finished. Each objective marker on an
+  unlocked planet takes the best colour of the checks left in it
+  (`TrackerRules.Aggregate`): green if any is in logic (`TrackerStatus.Partial`
+  when mixed), else yellow if any is out of logic, else red. Planets themselves
+  are not tinted; a locked planet shows the game's "?".
 - Menu: chronom/markV/colonies/editor hidden; AP login panel functional.
 
 ## Survey data (probe v0.54, automated, 2026-08-25)
@@ -223,7 +236,7 @@ the designer's playthrough disagreed with it mission after mission.
     has_offense = cannon OR mortar OR sprayer   (sprayer is NOT offense)
     has_nullify = nullifier                      (now type-wide, all 20)
     has_antiair = missilelauncher OR sniper      (casual tier only)
-    has_economy = miner                          (not in logic at all)
+    has_economy = miner                          (not a general rule; six missions)
     has_terraform = terp                         (per-objective, not per-mission)
     Baseline: never stricter than vanilla        (false - see Unit logic above)
 
@@ -231,7 +244,10 @@ Every line above is wrong in the way noted beside it. The real rules are the
 explicit tables in `apworld/cw4/rules.py`.
 
 
-## Logic corrections from the designer (user, 2026-08-25) - AUTHORITATIVE
+## Logic corrections from the designer (user, 2026-08-25) - the original brief, SUPERSEDED where marked
+
+Kept as the brief the tables were built from. Where it differs from
+`apworld/cw4/rules.py`, the code and the sections above and below win.
 
 Mission order: **open missions** - any mission whose Unlock item is held is
 playable (unit logic permitting). The linear chain affects map display only.
@@ -241,29 +257,38 @@ Real unit requirements (looser than vanilla schedule):
   Sprayers additionally require blueite (resource availability per mission).
   -> has_offense = cannon OR mortar (sprayer only counts where blueite
   is obtainable).
+  (SUPERSEDED: Sprayer is in no rule - see "Unit logic".)
 - **Snipers / missile launchers are nice-to-have**, defensive/survival aids,
   NOT win requirements. May soften difficulty on spore-heavy missions but
   logic must not require them... except possibly survival-objective cases.
+  (SUPERSEDED: Snipers are required on The Compound, Wallis and Sequence.)
 - **Nullifier is ONLY needed for "nullify enemies" objectives** - not for
   general mission completion. Nullify-objective locations require it;
   missions themselves usually don't.
+  (SUPERSEDED: every Reclaim check needs it too, and Archon needs it
+  mission-wide - see the addendum below and "Per-objective requirements".)
 - **Air units** (runway/bomber/acbomber) need enough energy + space;
   **rockets are their own thing** (rocketpad).
 - **Refinery (greenarrefinery) is required for: rocket, platform, and
   beacon (chronat)** - prerequisite chain in item logic.
+  (SUPERSEDED: now the Factory alone; the refinery was merged into it.)
 - **Factory may be needed to hold greenar/blueite/redon** before use
   (verify in-game which resources need factory storage).
+  (ANSWERED: not in logic - see "Still not in logic, deliberately".)
 - **Miners can mine blueite only on missions that allow it / have ground
   for it** - per-mission resource table needed (future survey pass:
   resource deposits per map).
 - **Some missions might need porter to complete** - identify which
   (per-mission review needed).
+  (ANSWERED: Porter is never the only way - see "Cross-mission questions,
+  answered".)
 
 Revised baseline rule sketch per mission:
   in_logic(storyN) = MissionUnlock(N)
                      AND has_offense (cannon|mortar) [story2+]
                      AND has_economy(miner) [storyN where energy demands]
                      AND porter [only the porter-required missions]
+                     (ANSWERED: Porter is never the only way; see above)
   objective-level rules:
     nullify objective -> nullifier
     collect/custom objectives -> per-mission review
@@ -271,24 +296,26 @@ Revised baseline rule sketch per mission:
   logic levels: casual requires defenses, hard does not).
 
 Addendum (user, 2026-08-26) - objective requirements:
-- **Totems objective requires greenar**: totems are activated by feeding them
-  greenar, so the greenar chain (Greenar Refinery) is required wherever a
-  Totems objective is a location. Encoded in rules.requirements_for_kind.
-  CORRECTED: **14** of the twenty carry the chain - 5, 7, 8, 9, 10, 11, 12, 13,
-  14, 15, 16, 18, 19, 20. Missions 2, 3 and 4 require NOTHING for their totems:
-  they run off loose liftic caches, so there is deliberately no type-wide Totems
-  rule. The chain is now the Factory alone (`rules.GREENAR_CHAIN`): the Factory
-  item unlocks the refinery too, since 2026-09-03.
-- **Nullify objective requires the Nullifier.** CORRECTED: this is now
-  **type-wide on all 20 missions**, not four. Encoding it only on the missions
-  that require nullifying left every OPTIONAL nullify target reachable
-  bare-handed once those targets became checks - roughly 120 locations. The
-  missions themselves still never require it, only their nullify locations do.
-  **CHANGED 2026-10-21:** no longer quite true. Every Reclaim check needs it too
-  (type-wide since 2026-09-03), Archon requires it mission-wide
-  (`MISSION_EXTRA[12]`, hedged), and the Mission Complete checks of 2, 6, 11,
-  12, 15 and 20, and Founders' Victory event, carry it because a required
-  objective there needs it.
+- **Totems objective requires the greenar chain**: totems are fed liftic, which
+  these maps supply only as greenar for the refinery and factory to convert, so
+  the chain is required wherever a Totems objective is a location. **14** of
+  the twenty carry it - 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 19, 20 -
+  written per mission in `rules.OBJECTIVE_OWN`. Missions 2, 3 and 4 require
+  NOTHING of their own for their totems: they run off loose liftic caches, so
+  there is deliberately no type-wide Totems rule. The chain is the Factory alone
+  (`rules.GREENAR_CHAIN`): the Factory item unlocks the refinery too, since
+  2026-09-03.
+- **Nullify objective requires the Nullifier**, **type-wide on all 20
+  missions**. Encoding it only on the four missions that require nullifying
+  left every OPTIONAL nullify target reachable bare-handed once those targets
+  became checks - 104 of the 120 nullify locations. Every Reclaim check needs it
+  too (type-wide since 2026-09-03). A mission needs it only through a required
+  objective or a mission-wide rule: Archon requires it mission-wide
+  (`MISSION_EXTRA[12]`, hedged), so its Mission Complete carries it; the
+  Mission Complete checks of 2, 6, 11, 15 and 20, and Founders' Victory event,
+  carry it because a required objective there needs it; and Sequence's (17)
+  carries it in logic only, because its required Collect includes the buried
+  cache, which logic approaches with a Nullifier and a Sniper.
 Caveat: Totem.ammoWares is authored PER MAP (ware type -> amount), so a map
 could in principle demand a different ware. GetAmmoWareWanted reads 0 for all
 wares at mission start, so the live requirement was not readable - the blanket
@@ -307,8 +334,9 @@ missed that most missions let the player take their cache with nothing but a rif
 lab and one tower.
 
 Reading rules: only what is genuinely REQUIRED becomes logic ("helped but not
-needed" is difficulty-tier material, so snipers and missiles are out, with one
-exception); and where the worksheet hedges, require rather than not, since
+needed" is difficulty-tier material, so snipers and missiles are out, except
+Snipers on The Compound, Wallis and Sequence, where play showed they are
+needed); and where the worksheet hedges, require rather than not, since
 too-tight logic only makes seeds linear while too-loose can make them unwinnable.
 Hedged calls are marked HEDGED in the code with the note they came from.
 
@@ -366,10 +394,8 @@ immediately with rift lab and single tower"): missions 2, 3, 4, 5, 7, 10, 11, 13
 for a different reason - its caches are buried - and so needs only a Terp for
 its near-centre cache: "you can get with just a terp" (designer, 2026-09-16). Its
 far cache re-states a weapon, plus Pylon or Shield to get there, and logic wants
-Shield and Factory, because it sits outside the starting shield in the rain. The
-older quote "If you have a pylon and a terp you can get the 2nd item (no weapons
-needed)" was withdrawn by the designer. See the comment on
-WAIVES_MISSION_REQUIREMENTS in rules.py.
+Shield and Factory, because it sits outside the starting shield in the rain. See
+the comment on WAIVES_MISSION_REQUIREMENTS in rules.py.
 
 This is what makes a starting weapon unnecessary, and it is why cannon, mortar and
 sprayer can all stay real checks rather than one being handed over up front.
@@ -377,35 +403,59 @@ sprayer can all stay real checks rather than one being handed over up front.
 Not waived, because the worksheet says the opposite: More and More ("No easy way
 to get the item at the start ... it starts under creep"), Tower of Darkness ("No
 easy way to get item. need to fight back creep"), The Compound, Sequence, Wallis,
-Founders, Ever After.
+Founders. (We Were Never Alone, Serious and Ever After have no cache.)
 
 ### Per-objective requirements
 
 WHAT each check needs is in [randomizer-logic.md](randomizer-logic.md), which
 `tools/audit/logictable.py` regenerates from `rules.py` and which is therefore
-the only document here that cannot drift. This table used to restate it and had
-drifted in four rows; it now carries only the WHY, which the generated table has
-no room for.
+the only document here that cannot drift. This table carries only the WHY, which
+the generated table has no room for.
 
 | Objective | Why it is written the way it is |
 |---|---|
-| Nullify, every mission | TYPE-WIDE rather than per-mission. Encoding it only where nullifying is required left every OPTIONAL nullify target - about 120 locations - reachable bare-handed. |
+| Nullify, every mission | TYPE-WIDE rather than per-mission. Encoding it only where nullifying is required left every OPTIONAL nullify target - 104 of the 120 nullify locations - reachable bare-handed. |
 | Nullify on 11 Shattered | The targets are across open space, so a mover earns its place here. |
 | Nullify on 15 Tower of Darkness | A Chronat beacon is the only way to reach the centre. |
-| Totems on 2, 3, 4 | The exception to the type-wide Totems rule: these three run off loose liftic caches and need nothing. |
-| Totems, the other fourteen | Greenar feeds the totems, and the chain is ONE item (Refinery and Factory were merged), so the rule names the Factory alone. |
+| Totems on 2, 3, 4 | No Factory: these three run off loose liftic caches, which is why the Factory is written per mission in `OBJECTIVE_OWN` rather than as a type-wide Totems rule. They still need whatever the mission needs. |
+| Totems, the other fourteen | Totems are fed liftic made from greenar, and the refinery-and-factory chain is ONE item (they were merged), so the rule names the Factory alone. |
 | Reclaim on 6 We Were Never Alone | HEDGED. The requirement is the designer's "probably nessesary", not a measurement, and is flagged so it can be revisited. |
 | Collect on 12 Archon | Buried, so a Terp. The far cache also needs a weapon and a Pylon or Shield, and logic wants Shield and Factory - see above. |
 | Collect on 16, 18, and cache 1 on 17 | Buried - Terp. Sequence's cache 2 needs only a weapon. |
 | Collect on 19 Founders | Buried (Terp) AND in darkness, so a Chronat as well. |
-| Custom on 19 Founders | The obelisk reactors and then the neutron reactor, behind enemy lines, which is why it needs a Platform or Terp to leave the starting island on top of the Nullifier. |
+| Custom on 19 Founders | The obelisk reactors and then the neutron reactor, behind enemy lines, which is why it needs a Platform or Terp to leave the starting island on top of the Nullifier. It also needs the finale count, because the mod keeps the neutron reactor from being nullified until the count is met. |
 
 ### Structural rules
 
 **Mission Complete inherits its objectives.** A mission cannot end until its
-required objectives are done, so its completion check carries the union of their
-requirements plus the mission's own. A waived cache waives the weapon for ITS
-check only.
+required objectives are done, so its completion check carries the mission's own
+requirements plus every requirement group of every check of each required
+objective (`rules.mission_complete_requirements`) - per-instance rules
+(`OBJECTIVE_INSTANCE_EXTRA` / `_SOFT`) and the type-wide Nullifier included. On
+the campaign that matters in two places. Sequence's only required objective is
+Collect, and its buried cache needs a Terp (hard) and, in logic, a Nullifier and
+a Sniper, so its Mission Complete - and with it the Beaten event the finale
+count reads - needs them too. Archon's far cache adds "Pylon or Shield" to its
+Mission Complete's strict (physical) layer. Folding in only the objective-wide
+rules, as an earlier version did, left Sequence's Mission Complete asking for a
+weapon alone once its Terp moved from the objective to the buried cache. A
+waived cache waives the weapon for ITS check only.
+
+**A SPAN map is won by completing ANY ONE of its objectives in full**
+(designer's rule). So no SPAN objective is individually required, except
+Chanson's Custom, which the game itself flags required: `required_objectives`
+in slot data is empty for every SPAN map but Chanson's. A SPAN map's Mission
+Complete carries the map's own requirements plus one OR group of whatever
+completes some objective: on most maps "Factory or Nullifier" (every totem, or
+every nullify target, or the reclaim), and nothing extra on Mark V Sample,
+Before Time and Day of Infamy, whose totems need nothing beyond a weapon, nor
+on Chanson, whose required Custom needs nothing beyond a weapon either. The mod's
+win safety net (`LocationWatcher.SendRequiredObjectives`) sends only required
+objectives' checks, so a SPAN win sends none but Chanson's Custom; each
+objective's checks are sent as the player completes them. Treating every
+enabled objective as required, as the first SPAN version did, made Mission
+Complete ask for a Factory on 23 maps and made a SPAN win send every
+objective's checks.
 
 **Prerequisite expansion.** Platform, Chronat and Rocket Pad need the greenar
 chain to build, so any rule requiring one also requires the Factory (the chain is
@@ -432,12 +482,13 @@ Shattered is the clean demonstration, and it is the bug the designer reported
 from play ("Shattered says it can do the final totem (top left corner), but you
 need porter or platform"). Its three totems sit at cells (54,48), (201,141) and
 (18,185); the mover requirement belongs to (18,185), the top-left one beside the
-nullify targets, which sorts to instance 3. The game's own iteration order
-happens to present (18,185) FIRST, so under the high-water mark finishing it
-credited `Totem 1` - an instance carrying no mover requirement at all. Measured
-end to end by `tools/instance-identity.sh`, which now requires the check sent to
-match the completed cell's rank and forbids `Totem 1` when the completed totem is
-not rank 1.
+nullify targets, which sorts to instance 3. In the recorded run the game's own
+iteration order (which is undefined) presented (18,185) FIRST, so under the
+high-water mark finishing it credited `Totem 1` - an instance carrying no mover
+requirement at all. Measured end to end by `tools/instance-identity.sh`, which
+now requires the check sent to match the completed cell's rank and forbids
+`Totem 1` when the completed totem is not rank 1 (that half SKIPs on a run where
+the game completes rank 1).
 
 **Two questions, and only one of them involves position.** Conflating them is
 the natural misreading, so to be explicit:
@@ -515,12 +566,11 @@ Three consequences worth keeping in view:
   moved by a game update drops to counting with a logged warning rather than
   confidently naming the wrong one.
 
-  An earlier version used a set observed intact earlier in the run. That is
-  strictly weaker - it can never help a save whose caches were taken before the
-  mod was installed, because by then the full set has never been seen - and it
-  was never actually saved, despite its comment. It was removed on 2026-10-20:
-  every mission with two or more caches (1, 12, 17) has a table row, and every
-  SPAN mission has at most one cache, where counting loses nothing.
+  Knowing the set, rather than observing it, is what serves a save whose
+  caches were taken before the mod was installed. A mission the table does not
+  cover falls through to counting and loses nothing by it: every mission with
+  two or more caches (1, 12 and 17) has a row, and every SPAN mission has at
+  most one cache, where there is no ordering to lose.
 
 ### Starter missions are RANDOM, and there is no starting weapon
 
@@ -530,7 +580,9 @@ means a mission whose cache can be taken with the rift lab and a single tower.
 Nothing requires the campaign to start at its beginning - missions are open - so
 the starters are drawn at random from the ten that qualify (1, 2, 3, 4, 5, 7,
 10, 11, 13, 14 - `roster.STARTER_ELIGIBLE`) and every seed opens somewhere
-different. `starter_missions` sets how many, default 2.
+different. `starter_missions` sets how many, default 2. With SPAN on, the first
+starter is always one of those ten and any other may be Far York Farm
+(`roster.SPAN_STARTER_ELIGIBLE`).
 
 Farsite IS eligible, and getting there took a rule change. Its first cache is
 free and its second is not, and while a waiver was keyed by (mission, kind) the
@@ -540,9 +592,11 @@ mission that could never open a seed. Waivers are now keyed by INSTANCE
 cell, so Farsite waives cache 1 alone. Archon stays excluded: it waives the
 weapon, but its caches are buried behind a Terp.
 
-`opening.force_early_mission` additionally forces one more free-cache unlock that
-is not already a starter, so the opening always widens. Without something like
-it, generation failed on 1 of the first 20 seeds tested.
+`opening.force_early_mission` additionally forces one more unlock that is not
+already a starter - a free-cache mission when one is left in the roster,
+otherwise any roster mission - unless the bootstrap runs, which widens the
+opening instead. Without something like it, generation failed on 1 of the first
+20 seeds tested.
 
 **Every mission's unlock has an item id, including ones that start unlocked.**
 Ids must not shift with the starter set - building them from the non-starters
@@ -557,11 +611,10 @@ an additional level ... have it connected to level 18 as a new branch and it can
 be to the right of Wallis."
 
 Implemented: `FINAL_MISSION = 19` in the apworld and `MissionRules.FinalMission`
-in the mod, so finishing Founders sends the goal and Ever After became an
-ordinary mission with its own Mission Complete check. The location count is
-unchanged by that decision - though the per-instance rework has since taken it
-from 58 to 236. The mod's off-map placement hangs Ever After off Wallis and
-to its right.
+in the mod, so finishing Founders sends the goal and Ever After is an
+ordinary mission with its own Mission Complete check. FinalePlacement hangs
+the twentieth slot's mission off slot 18, to its right (Ever After off Wallis on
+a campaign-only seed).
 
 ### Cross-mission questions, answered
 
@@ -584,23 +637,20 @@ to its right.
   hedge - unlike Archon's two entries, which were hedges and were promoted on
   purpose - so it must not be promoted into `MISSION_EXTRA` later.
   `test_sniper_on_tower_of_darkness_is_casual_only` pins the sniper half.
-  The miner half is pinned by `test_miner_appears_only_where_verified`, and
-  it no longer says "gates nothing": economy IS in logic on six missions
-  now. This paragraph cited a test name that never existed.
+  The miner half is pinned by `test_miner_appears_only_where_verified`, which
+  lists the six missions where the Miner IS in logic, Tower of Darkness not
+  among them.
 
 ### Still not in logic, deliberately
 
-Factory-for-storage as a general rule, Miner, and anything about ERNs. The
-worksheet does not establish them as required, and guessing would risk
-unwinnable seeds in the one direction that matters.
+Factory-for-storage as a general rule, Miner as a general rule, and anything
+about ERNs. The worksheet does not establish them as required, and guessing
+would risk unwinnable seeds in the one direction that matters.
 
-Miner is no longer a guess: it was the one item this could have got wrong, and the
-mission it could have got wrong is now played and reported above.
-
-**CHANGED 2026-10-21:** Miner is no longer on this list. Later play put it in
-logic on six missions (Not My Mars, Ruins Repurposed, Serious, Sequence, Wallis,
-Ever After), pinned by `test_miner_appears_only_where_verified`; it is still not
-a general rule.
+The Miner is in logic only where play put it: six missions (Not My Mars, Ruins
+Repurposed, Serious, Sequence, Wallis, Ever After), pinned by
+`test_miner_appears_only_where_verified`. Tower of Darkness, the mission it
+could have got wrong, is played and reported above.
 
 ## Traps, energy items and the option set (2026-08-30) - IMPLEMENTED
 
@@ -621,17 +671,12 @@ handled in `Appliers/TrapApplier.cs`:
 
 - Reconnecting re-delivers the WHOLE received-items list. Firing on the receive
   event would replay every trap the player had ever been sent. Progress is a
-  persisted high-water mark (`SlotState.TrapsApplied`) over that list instead, so
-  it survives a reconnect and a restart.
-  **CORRECTION (2026-09-04): it did neither until this date.** The field was
-  missing from `SlotStore`'s DTO, and the connect path built a fresh state that
-  never carried it, so it reset to zero on every launch and every reconnect and
-  the whole list re-fired. Fixed, and now tested in `SessionReconcileTests`
-  rather than by a test that only checked the field in memory. See
+  persisted high-water mark (`SlotState.TrapsApplied`) over that list instead,
+  saved through `SlotStore` and carried across the connect path, so it survives
+  a reconnect and a restart - tested in `SessionReconcileTests`. See
   [design/2026-09-04-offline-and-disconnects.md](design/2026-09-04-offline-and-disconnects.md).
-- A trap received at the menu has nothing to act on. Those queue and fire on the
-  next mission, one per tick, so a backlog stings repeatedly rather than landing
-  as a single unsurvivable wall.
+- A trap received at the menu has nothing to act on. Those queue until the next
+  mission has a placed rift lab, then fire one per frame.
 
 Trap names are pinned by tests on both sides. The mod dispatches on the exact
 strings, so a rename would otherwise stop traps firing silently rather than fail.
@@ -727,13 +772,14 @@ The amounts travel in slot_data.
 ### The narrow opening, and the bootstrap that fixes it (2026-09-01)
 
 Every starter-eligible mission has exactly ONE cache collectable with no items -
-Farsite has two caches but only the first is free - so `starter_missions: 1` gives
-a one-location opening. That shape is intended: the single free cache hands you an
-unlock, that mission's free cache hands you the next thing, and the seed chains
-until a weapon turns up.
+Farsite has two caches but only the first is free - so `starter_missions: 1`, which
+was selectable when this was written (the minimum is now 2), gave a one-location
+opening. That shape was intended: the single free cache hands you an unlock, that
+mission's free cache hands you the next thing, and the seed chains until a weapon
+turns up.
 
-It also used to fail to generate about **12 percent** of the time, and now fails
-**0 times in 300 seeds**. Two separate causes, worth keeping apart.
+It also failed to generate about **12 percent** of the time, and with the fix
+below failed **0 times in 300 seeds**. Two separate causes, worth keeping apart.
 
 **Cause one: two early items, one slot.** Archipelago's "early" means a location
 reachable holding nothing, and there was exactly one. The world asked for both a
@@ -789,11 +835,10 @@ yaml, so it is a re-roll rather than a heuristic guessing at intent.
 than `SAFE_OPENING`, the world places items itself, drawn at RANDOM from those
 that actually open something, into a location drawn at random from those reachable
 and empty. It stops as soon as there is slack, and the general fill takes over.
-Only `starter_missions: 1` reaches it; at 2 or more it is a no-op.
-**CHANGED 2026-10-21:** `starter_missions: 1` is no longer selectable (the
-minimum is 2), and the bootstrap now runs below `opening.bootstrap_threshold` -
+It runs only when the opening is narrower than `opening.bootstrap_threshold` -
 casual or easy logic at two starters, or a SPAN roster one location wide - and
-only when every player is Creeper World 4 (`World.needs_bootstrap`).
+only when every player is Creeper World 4 (`World.needs_bootstrap`). A standard
+campaign seed at two starters never reaches it.
 
 It is not a script. The item and the location are both random draws - the only
 thing forbidden is picking something that opens nothing while a dud would be
@@ -802,12 +847,13 @@ and the first item varied across eight different items.
 
 **`early_weapon` still works at this width**, which the previous attempt gave up
 on. The requested weapon gets first refusal whenever it is one of the productive
-choices, and it went first in **31 of 40** seeds. It is skipped only where a
-weapon genuinely opens nothing - measured per starter, a weapon alone opens 5
-checks on Not My Mars and Ruins Repurposed, 3 on Farsite and Shattered, 2 on Home,
-1 on Hints, War and Peace and Somewhere in Spacetime, and **0 on We Know Nothing
-and The Experiment**. Those last two are exactly the 2-in-10 that made
-"weapon only" fail 13 times in 60.
+choices, and it went first in **31 of 40** seeds at one starter. It is skipped
+only where a weapon genuinely opens nothing. Under the rules of the time that
+was **We Know Nothing and The Experiment**, exactly the 2-in-10 that made
+"weapon only" fail 13 times in 60. Under today's rules a weapon alone opens
+checks on only two starters, Farsite (3) and Home (2) - every other starter's
+checks also want a Miner, a Factory, a Nullifier or a mover
+(`roster.weapon_breadth`).
 
 ### Which weapon opens the seed
 
@@ -822,8 +868,9 @@ results, seed for seed, so list order does not choose the winner.
 
 `early_weapon` lets a player choose instead. It is placement, not logic: a rule
 saying a mission needs a mortar specifically would be false wherever a cannon also
-works, so the option uses Archipelago's `early_items`, the same mechanism that
-already forces a second mission unlock early.
+works, so the option uses Archipelago's `local_early_items`, the same mechanism
+that already forces a second mission unlock early; when every player is Creeper
+World 4, `opening.place_own_progression` honours the request itself.
 
 **What it costs, measured by ROLE.** The first version of this section compared
 Cannon against Cannon and reported a large regression. That was an artefact:
@@ -866,13 +913,15 @@ those multiworlds never had a weapon requested at all.
 
 Both are fixed in v0.2.1: `place_own_progression` places the requested early
 items into the locations reachable holding nothing before the rest, inside its
-retry loop, and `force_early_*` ask `World.needs_bootstrap` rather than the
-width. `tools/audit/earlysweep.py` generated 10,000 seeds in each of seven
+retry loop, and `force_early_*` defer to the bootstrap only when
+`World.needs_bootstrap` is true; the weapon also gives way to the unlock when
+the opening is fewer than two locations wide (`opening.TWO_EARLY_ITEMS`).
+`tools/audit/earlysweep.py` generated 10,000 seeds in each of seven
 multiworld shapes - solo, two and four CW4 players, and CW4 beside ChecksFinder,
 VVVVVV, Meritous and Timespinner - with 0 failures and every request early. The
-same run shows the fill retrying 7 to 20 times less often than with the requests
-dropped. `TestOwnFillHonoursEarlyItems` and four sibling classes pin it; run
-against the old code they fail 64 times.
+same run shows the fill retrying about 7 to 24 times less often than with the
+requests dropped. `TestOwnFillHonoursEarlyItems` and four sibling classes pin
+it; run against the old code they fail 64 times.
 
 The first row is history rather than a setting. An `unforced` value existed
 briefly and was removed: it reproduced the old distribution exactly, but once the
@@ -929,7 +978,7 @@ nothing on any unit on any mission.
 At the default weights that was 24 items in a 256-item seed - about one check in
 ten paying out nothing, with no in-game signal that anything was missing. Same
 rule that removed Emitter Overdrive, applied to a worse case: that trap is dead on
-a third of the campaign, this item was dead on all of it.
+roughly a quarter to a third of the campaign, this item was dead on all of it.
 
 Only the ids remain (2026-10-20). The mod no longer applies a build limit and the
 `filler_build_limit_weight` option is gone; the names stay because item ids are
@@ -956,9 +1005,9 @@ Raised while sizing the pool (59 locations vs 47 real items = 12 filler slots):
 
 1. **Caches as individual locations.** The "blocks you connect the network to"
    are InfoCaches, and they ARE the Collect objective - `GameSpace.mustCollect`
-   equals the InfoCache count on every mission measured. Today all of a
-   mission's caches collapse into ONE "Collect" check; each could be its own
-   location instead. **SHIPPED** - see the Locations section at the top. The
+   equals the InfoCache count on every mission measured. When this was raised
+   all of a mission's caches collapsed into ONE "Collect" check; each could be
+   its own location instead. **SHIPPED** - see the Locations section at the top. The
    per-mission counts live in `INSTANCE_COUNTS` (`apworld/cw4/locations.py`);
    there is no table in this document (an earlier draft promised one).
 2. **First-nullify as a location.** `GameSpace.nullifiableUnits` is the set the
@@ -973,20 +1022,14 @@ Raised while sizing the pool (59 locations vs 47 real items = 12 filler slots):
    unstartable, which is the intended gate but must never be the ONLY reachable
    state (at least one pre-placed mission must be in the starter set).
    `riftLabPreplaced` is measured from `GameSpace.commandBase` by
-   `counts:dump`. There is no table for it in this document; run the command
-   existing at mission load.
+   `counts:dump`. There is no table for it in this document; run the command at
+   mission load.
 
-CAVEAT on all counts below: they are measured at MISSION START. Enemies, totems
-and nullifiable structures can appear during play - story2 has both a Nullify
-and a Totems objective yet reports 0 nullifiable and 0 totems at load. Treat
-these as a floor, not a total.
-
-**CORRECTION 2026-08-31, and this one matters:** for the COUNTED objectives the
-counts are now exact, because they define the location set. The survey confirmed
+Counts below are measured at MISSION START. For the COUNTED objectives that is
+exact, because they define the location set: the survey (2026-08-31) confirmed
 every required counting objective has a non-zero target at load, so nothing is
-hidden behind mid-mission spawning, and story2 reports 2 totems and 1 nullifiable
-rather than the zeros this caveat cites. Believing "a floor, not a total" now
-would suggest the location set is incomplete when it is not.
+hidden behind mid-mission spawning - story2, with both a Nullify and a Totems
+objective, reports 2 totems and 1 nullifiable. The location set is complete.
 
 ### Per-mission resources (survey, 2026-08-26)
 
@@ -999,13 +1042,16 @@ Map deposits at mission start. Feeds the sprayer/bluite and miner questions.
 | greenar (GreenarMother) | 1 each on 5,7,8,9,10,11,12,13,14,16,18,20; 2 on 15; 3 on 17,19 |
 | none at all | 1, 2, 3, 4 |
 
-KNOWN GAPS in this survey, do not treat as complete:
+KNOWN GAP in this survey, do not treat it as complete:
 - **greenar is undercounted**: only GreenarMother units are counted, but the
   game also has greenar CRYSTALS (`greenarCrystal`, `greenarLocations`,
   `CreateGreenar`). Missions 2,3,4 have Totems objectives with zero counted
-  greenar, which is most likely crystals rather than a contradiction.
-- ~~**powerZoneCells read 0 on all 20 missions** and is UNVERIFIED~~ -
-  **CLOSED 2026-08-31, the zeros are real.** See "Power zones: verified absent"
+  greenar, which is no contradiction: their totems run off loose liftic caches
+  (see "Playthrough findings").
+
+Not a gap:
+- **powerZoneCells read 0 on all 20 missions, and the zeros are real**
+  (verified 2026-08-31). See "Power zones: verified absent"
   in [research-findings.md](research-findings.md). Three checks: a second
   independent reader (the raw `World.powerZone` int array) agrees with
   `GetPowerZone`, `rawLen == width*height` on every map tried, and a positive
@@ -1037,23 +1083,11 @@ place on purpose so the two copies cannot drift.
 
 ### Buildings the mod does not model (2026-08-26) - RESOLVED, it models all three
 
-**This section's premise was a naming mistake and is kept only to explain it.**
-`ReactorButton`, `SuperTowerButton` and `DeliveryPadButton` are not three
-unmodelled buildings - they are the BUTTON OBJECT NAMES of the miner, the pylon
-and the porter, all three of which the mod has always driven through
-`minerAvailable`, `pylonAvailable` and `porterAvailable`. See "A fourth name
-space" in [research-findings.md](research-findings.md).
-
-The original text follows.
-
-
 The build panes contain `ReactorButton`, `SuperTowerButton` and
-`DeliveryPadButton`. None of the three is among the 26 BuildUnitManager
-`xxxAvailable` flags UnitGate drives, and none is in UnitRules or the item
-pool. They ARE gated by the game (with only Tower granted, all three read
-`=off` while TowerButton reads `=ON`), so this is not an open hole in the
-whitelist - but it is unresolved whether they ever become available in an AP
-run, since per-slot save archiving resets campaign progression.
+`DeliveryPadButton`. They are not unmodelled buildings - they are the BUTTON
+OBJECT NAMES of the miner, the pylon and the porter, all three of which the mod
+drives through `minerAvailable`, `pylonAvailable` and `porterAvailable`. See "A
+fourth name space" in [research-findings.md](research-findings.md).
 
 Addendum (user, 2026-08-25): add an **ERN Spawning** unlock - whether ERNs
 can be spawned at all (for the ERN portal / supercharging units). Late-game
@@ -1072,14 +1106,16 @@ mechanics, all working even while the game is paused:
   (GameSpace.commandBase is null until placed) and then spawn beside it,
   one per 30 frames. User docked them and supercharged units - fully
   functional. Docked ERNs leave the available pool as expected.
-- Probe commands: ern:status / ern:make / ern:grant:N / ern:deny / ern:allow.
+- Probe commands at the time: ern:status / ern:make / ern:grant:N / ern:deny /
+  ern:allow. Of these only `ern:status` remains in the debug channel.
 - Not needed: the ERN portal production path (portal prefab name unknown -
   "ernportal" etc. all null in CreateUnitAtPosition; irrelevant now).
 FINAL DESIGN (user-approved 2026-08-25): Progressive ERN items are purely
 additive - spawn N beside the rift lab at mission start for N items held,
 plus live spawn on receipt, waiting for the rift lab if needed. Map-native
-ERNs stay untouched; the deny sweep exists in the probe but is NOT part of
-the randomizer (user: "i don't think i care about ern deny").
+ERNs stay untouched; the deny sweep was a probe command only and was never
+part of the randomizer (user: "i don't think i care about ern deny").
+Implemented in `Appliers/ErnGranter.cs`.
 
 ## Playthrough findings (user, 2026-09-03) - AUTHORITATIVE
 
@@ -1099,8 +1135,9 @@ that was too loose, not tuning.
     and Mortar only: "No both Shattered and Wallis need refinery/factory to
     collect greenar and convert to liftic."
   - So Home, Not My Mars and Ruins Repurposed are the ONLY free-totem missions.
-    `test_early_totems_run_on_loose_liftic` names that exception list, so a new
-    totem mission fails the suite until someone classifies it.
+    `test_early_totems_run_on_loose_liftic` pins those three as free and two
+    others as needing the Factory; it does not enumerate every totem mission, so
+    a new one has to be classified by hand.
 
 - **Reclaim needs a Nullifier on every mission.** It is "clear the map", which
   cannot finish while anything still produces creeper: "that's typically the
@@ -1108,16 +1145,15 @@ that was too loose, not tuning.
   Encoded per-mission it had covered only We Were Never Alone, leaving nine of
   eleven Reclaim checks asking for a weapon alone.
 
-- **CHANGED 2026-10-21:** on Not My Mars the Miner became HARD on 2026-09-13
-  ("weapon only is red", `MISSION_EXTRA[3]`); the mover is what is soft there
-  now. Ruins Repurposed is unchanged. The original entry:
-- **Miner gates Not My Mars and Ruins Repurposed, SOFT.** Both are energy
-  problems caused by map geography, not income appetite. Soft because neither is
-  literally impossible - Not My Mars can be done by hovering the rift lab
-  between islands, which the designer rejected as logic, and Ruins is "doable,
-  but it's hard mode/out of logic". Logic requires the Miner so the generator
-  never counts on a hard-mode run; the tracker shows yellow because the player
-  CAN do it.
+- **Miner gates Not My Mars and Ruins Repurposed.** Both are energy problems
+  caused by map geography, not income appetite.
+  - Ruins Repurposed is SOFT (`MISSION_SOFT[4]`): "doable, but it's hard
+    mode/out of logic". Logic requires the Miner so the generator never counts
+    on a hard-mode run; the tracker shows yellow because the player CAN do it.
+  - Not My Mars is HARD (`MISSION_EXTRA[3]`, 2026-09-13): "weapon only is red",
+    because towers cannot carry energy across to the objectives' islands.
+    Hovering the rift lab between islands, which the designer rejected as
+    logic, is why its MOVER requirement (Pylon or Porter) is soft instead.
 
 ### The mortar + nullifier baseline
 
@@ -1148,14 +1184,12 @@ mortar.
 
 ### Open: what clears the wall
 
-NOT ENCODED, deliberately, because there is no data yet. Missions 8 and 14 to 20
-currently carry no firepower requirement, so logic still overstates what a lone
-mortar can do there.
-
-**CHANGED 2026-10-21:** the runs below were encoded. Serious' Nullify and Reclaim
-need Cannon, Terp or Miner (`OBJECTIVE_OWN`, hard); Somewhere in Spacetime's need
-Cannon, Sniper or Terp (`OBJECTIVE_SOFT`); Wallis needs a Cannon and Ever After
-both weapons (`MISSION_EXTRA`).
+Encoded from the runs below: Serious' Nullify and Reclaim need Cannon, Terp or
+Miner (`OBJECTIVE_OWN`, hard); Somewhere in Spacetime's need Cannon, Sniper or
+Terp (`OBJECTIVE_SOFT`); Wallis needs a Cannon and Ever After both weapons
+(`MISSION_EXTRA`). Still open: on 15, 16, 17 and 19 nothing was added for this
+wall beyond Cannon OR Mortar, so the baseline's "NOT enough" there is not
+encoded.
 
 The designer's account of why it is hard to state:
 
@@ -1181,7 +1215,7 @@ OR-group beside the Nullifier.
 Test protocol agreed 2026-09-03: one benchmark mission (Serious), one run per
 candidate, the harness granting the exact item set so only the play is manual.
 Candidates: Cannon (the designer's prime suspect - "Cannons can do most
-anything" from 2026-08-25 remains untested against this wall), Terp, Miner,
+anything" from 2026-08-25 was then untested against this wall), Terp, Miner,
 Miner + Factory, and 2 ERNs / bonus energy.
 
 **Price of the ERN answer:** ERN and energy items are deliberately
@@ -1360,13 +1394,10 @@ TWO CANDIDATES DELIBERATELY LEFT OUT of m14's group:
 - **Sprayer** ("Factories and sprayers would help"). Cannot be expressed
   soundly. An OR-group is satisfied by any ONE member, so listing "Sprayer"
   would claim a bare Sprayer suffices - and a sprayer needs a Factory and
-  bluite to be a weapon at all. _expand only adds a prerequisite when EVERY
-  member of the group shares it, which is correct and means it will not rescue
-  a mixed group. Encoding this needs a nested requirement the format does not
-  have. **CHANGED 2026-10-21:** `_expand` now does handle a mixed group, by
-  adding a clause (the other members OR the prerequisite), so the Factory half
-  would be expressible; the bluite half is a map resource no item provides, and
-  Sprayer is still in no rule.
+  bluite to be a weapon at all. `_expand` handles a mixed group by adding a
+  clause (the other members OR the prerequisite), so the Factory half would be
+  expressible; the bluite half is a map resource no item provides, so Sprayer
+  is in no rule.
 - **ERNs** ("might work. I think 2-3"). Hedged, and it carries the price of
   turning a useful item into progression. Left for a deliberate decision rather than
   smuggled in on a maybe.
@@ -1400,7 +1431,8 @@ one member, so:
 Tonight's evidence is from ONE map, so a single shared group across missions 8
 and 14 to 20 would be the broad, dangerous kind of guess.
 
-PROPOSED SHAPE, pending the mission 14 spot-check:
+PROPOSED SHAPE (the mission 14 spot-check has since run; what was actually
+encoded is in "Open: what clears the wall"):
 
 - **Cannon is the safest shared member**, because it works on the demand side.
   It needs no RESO field and no terpable terrain, so it travels between maps in
@@ -1475,8 +1507,10 @@ it computes a playthrough and refuses to output one it cannot prove beatable -
 so a `FillError` never ships a broken seed. It writes NO seed, and the human
 re-runs generation.
 
-But it happened about once in 18,000 solo seeds, and a randomizer whose seeds
-sometimes fail to build is bad design.
+But it happened - 1 in 4,000 solo seeds on the real pipeline (the table below),
+and 3 in 3,000 when re-measured on 2026-09-14 with our fill switched off
+([fill-reliability](design/2026-09-14-fill-reliability.md)) - and a randomizer
+whose seeds sometimes fail to build is bad design.
 
 WHY IT HAPPENED. `Fill.fill_restrictive` is greedy and its backtracking is
 hard-capped - each item may be swapped at most twice ("if swap_count > 1:
@@ -1486,13 +1520,15 @@ the opening failed to chain in the first few placements and it stopped with the
 world still empty (one had 231 of 236 locations unfilled, holding 15 mission
 unlocks).
 
-WHAT DID NOT WORK, all measured, all recorded in apworld/cw4/opening.py:
-bootstrapping standard seeds (7x worse), pre-placing a guaranteed opener (8x),
-dropping the early weapon request (24x), extra early unlocks (worse), and
-ordering the fill's location list in EITHER direction (3x). Constraining the
-starter draw to include a mission a weapon can open was measured at "0 in
-12,600" and then RETRACTED - bucketing 9,000 seeds by starter category showed
-failures spread evenly, and two of four failing pairs contained a broad mission.
+WHAT DID NOT WORK, all measured; the first five are tabled in the "WHAT FAILS,
+AND WHAT DID NOT HELP" comment in `apworld/cw4/opening.py`: bootstrapping
+standard seeds (7x worse), pre-placing a guaranteed opener (8x), dropping the
+early weapon request (24x), extra early unlocks (worse), and ordering the fill's
+location list in
+EITHER direction (3x shallowest first, 3.4x deepest first). Constraining the
+starter draw to include a mission a weapon can open did not help either:
+bucketing 9,000 seeds by starter category showed failures spread evenly, and
+two of four failing pairs contained a broad mission.
 
 WHAT WORKED. Two things, both about the problem rather than the search:
 
@@ -1502,7 +1538,8 @@ WHAT WORKED. Two things, both about the problem rather than the search:
 2. **Placing our own progression, with retries** - `opening.place_own_progression`,
    called from `World.pre_fill`. A world cannot catch or retry the MAIN fill, but
    it can place its own items and retry, which is exactly what `oot` does for
-   songs (6 attempts) and `pokemon_emerald` for badges and HMs.
+   songs (up to 10 attempts in Archipelago 0.6.7) and `pokemon_emerald` for
+   badges and HMs.
 
 MEASURED, on the real pipeline rather than through the unit tests:
 
@@ -1527,18 +1564,25 @@ requested items in the pool - and this fill had already taken them. So
 on, from the day it landed. It now places them first itself; see "Which weapon
 opens the seed" above for the measurements.
 
-SOLO ONLY (`opening.place_own_progression` returns at once in any multiworld that
-contains another game). A multiworld does not need it - measured
+ONLY WHEN EVERY PLAYER IS CREEPER WORLD 4 - solo, or a multiworld of CW4
+players only (`opening.place_own_progression` returns at once in any multiworld
+that contains another game). A mixed multiworld does not need it - measured
 0 failures in 200 - and applying it there would place all our progression
 locally, costing the cross-game placements the design values. The designer
-initially asked for it everywhere, then chose solo-only once it was clear the
-retry LOOP is free but the fill itself runs every time.
+initially asked for it everywhere, then chose this restriction once it was clear
+the retry LOOP is free but the fill itself runs every time.
 
-TESTING NOTE. `CW4TestBase` switches this fill OFF by default, because access
-tests assert reachability by removing items from the POOL and a pre-placed item
-is not in the pool - 27 of them broke the moment it was added, and they would
-have kept passing while testing nothing. The fill is covered directly by
+TESTING NOTE. `CW4TestBase` switches this fill OFF by default; it stays on for
+`test_fill` (`CW4TestBase.FILL_TESTS`) and for subclasses that set
+`own_fill = True`, such as `TestOwnProgressionFill` and
+`TestOwnFillHonoursEarlyItems`. It is off because access tests assert
+reachability by removing items from the POOL and a pre-placed item is not in the
+pool - 27 of them broke the moment it was added, and they would have kept
+passing while testing nothing. The fill is covered directly by
 `TestOwnProgressionFill`, and generation is measured by
-`tools/audit/realfillrate.py`, which runs the real pipeline. `tools/audit/
-fillrate.py` drives the unit tests and therefore does NOT exercise this - a
-20,000-seed sweep with it looked unchanged for exactly that reason.
+`tools/audit/realfillrate.py`, which runs the real pipeline.
+`tools/audit/fillrate.py` drives the unit tests' `test_fill`, which has run
+with this fill on since 2026-09-14 (see
+[fill-reliability](design/2026-09-14-fill-reliability.md), "The test path is not
+the shipped path"); before that it did not exercise this, which is why a
+20,000-seed sweep with it looked unchanged.

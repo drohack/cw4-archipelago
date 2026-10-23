@@ -4,20 +4,11 @@ using UnityEngine;
 namespace CW4Archipelago.Appliers;
 
 /// <summary>
-/// Stopwatches that run INSIDE the game loop.
-///
-/// WHY THIS EXISTS. Build Speed was measured from bash by spawning a unit and
-/// polling "ern:stats" until isBuilding went false. Every poll is a file write,
-/// a log flush and a read back, so the round trip costs seconds - and the
-/// measurement came out as exactly 540 ticks at 0 percent AND at 100 percent.
-/// Two identical numbers to the tick are the signature of a stopwatch measuring
-/// ITSELF rather than the thing under test.
-///
-/// The same applies to an energy RATE: sampling a store from outside means the
-/// interval is whatever the harness latency happened to be that time.
-///
-/// So the timing moves in here, where it can look every tick and the interval
-/// is exact. The harness only starts a measurement and reads one result line.
+/// Stopwatches that run INSIDE the game loop, where they can look every tick
+/// and the interval is exact. The harness only starts a measurement and reads
+/// one result line. Timing from outside through the file channel measures the
+/// harness's own round trip (proven: outside-poll-timing-measures-harness
+/// (docs/proven-requirements.json)).
 /// </summary>
 public static class MeasureProbe
 {
@@ -41,16 +32,11 @@ public static class MeasureProbe
         try { cb = gs.commandBase; } catch { }
         if (cb == null || !GameUtil.IsAlive(cb)) { ModCore.Log.LogWarning("MEASURE build: no command base"); return; }
 
-        // ONE known-good cell, cleared before reuse.
-        //
-        // Two wrong approaches came first. Reusing the cell WITHOUT clearing it
-        // gave 363 / 186 / 33 ticks, and the 33 was an artifact of building
-        // onto an occupied spot (indestructible keeps every earlier cannon
-        // standing). Stepping to a fresh cell each time instead walked off the
-        // buildable area, so later spawns returned null and the run reported
-        // "NO RESULT" for the two levels that mattered.
-        //
-        // Destroying the previous one keeps the cell both free and known-good.
+        // ONE known-good cell, cleared before reuse: indestructible keeps every
+        // earlier unit standing, so the cell would otherwise be occupied, and
+        // stepping to a fresh cell each time walks off the buildable area so
+        // later spawns return null. Destroying the previous one keeps the cell
+        // both free and known-good.
         if (_lastBuilt != null)
         {
             try { if (GameUtil.IsAlive(_lastBuilt)) _lastBuilt.DestroyUnit(false, false, false); }
@@ -69,9 +55,7 @@ public static class MeasureProbe
         catch (Exception e) { ModCore.Log.LogWarning($"MEASURE build: spawn '{key}' threw {e.Message}"); return; }
 
         // Worded with "result=" so the harness greps ONE pattern for every
-        // outcome. A failed placement previously matched no pattern at all
-        // and surfaced as "NO RESULT", which reads like a hung mod rather
-        // than a spawn that was refused.
+        // outcome, a refused placement included.
         if (made == null)
         {
             ModCore.Log.LogWarning($"MEASURE build: result=noplace '{key}' could not be placed");
@@ -95,16 +79,12 @@ public static class MeasureProbe
     private static Vector3 _moveFrom;
     private static bool _sawMoving;
 
-    /// <summary>Order a cannon to relocate and time the trip.
-    ///
-    /// Cannons CAN move - CAN_MOVE reads true on one - which is what makes this
-    /// possible, and an earlier run wrongly wrote Move Speed off as
-    /// unmeasurable because it only watched a stationary cannon's fields.
-    ///
-    /// It has to be TIMED rather than read: unlike Fire Rate, which rewrites
-    /// COOL_DOWN in place (8 -> 6 -> 4), MOVE_SPEED stays at 0.09 whatever the
-    /// upgrade is doing, so the multiplier is applied while stepping and never
-    /// stored anywhere a dump can see.</summary>
+    /// <summary>Order a cannon (CAN_MOVE is true on one) to relocate and time
+    /// the trip. Timed rather than read: unlike Fire Rate, which rewrites
+    /// COOL_DOWN in place (proven: fire-rate-writes-cool-down), the Move Speed
+    /// multiplier is never stored where a dump can see it (proven:
+    /// move-speed-not-in-move-speed-field (docs/proven-requirements.json)).
+    /// Results: docs/ern-upgrade-measurements.md.</summary>
     public static void TimeMove(float dist)
     {
         var gs = GameSpace.instance;
@@ -130,12 +110,8 @@ public static class MeasureProbe
         }
         if (pick == null) { ModCore.Log.LogWarning("MEASURE move: result=nounit no landed movable cannon"); return; }
 
-        // STEP-LABELLED, because the first version wrapped the whole
-        // sequence in one try and reported only
-        // "result=threw NullReferenceException" - six times, with no way to
-        // tell whether the ctor, IsLegal, the moveTargets list or SetMoveState
-        // was the one that threw. A stack-free exception message is not a
-        // diagnosis.
+        // STEP-LABELLED, so a failure names the call that threw - the
+        // exception message alone carries no stack.
         string step = "start";
         try
         {
@@ -146,15 +122,14 @@ public static class MeasureProbe
             int tx = cx + (int)dist;
 
             step = "clear";
-            // BEFORE constructing anything: a unit that has never moved can
-            // have a null moveTargets list, and Clear is what establishes it.
+            // Clear any stale targets BEFORE constructing anything. This does
+            // not allocate a null moveTargets list - see the "list" step.
             try { pick.ClearMoveTargets(); } catch (Exception ce) { ModCore.Log.LogWarning($"MEASURE move: clear threw {ce.Message}"); }
 
             // The five-argument ctor MoveTarget(um, cellX, cellY, waypoint,
-            // temp) throws NullReferenceException inside itself on a
-            // debug-spawned cannon - six attempts, every one at this step. It
-            // presumably expects state the normal drag-a-ghost flow sets up.
-            // The one-argument ctor plus an explicit Init is the lighter path.
+            // temp) throws on a debug-spawned cannon (proven:
+            // movetarget-five-arg-ctor-throws (docs/proven-requirements.json)).
+            // The one-argument ctor plus an explicit Init works.
             step = "ctor";
             var mt = new MoveTarget(pick);
             step = "init";
@@ -223,9 +198,9 @@ public static class MeasureProbe
     private static int _wareStart = -1;
     private static float _wareFrom;
 
-    /// <summary>The ware types a resource node can yield. Read once from the
-    /// game rather than hard-coded, because the indices are assigned by
-    /// WaresManager and there is no reason to assume they are 0,1,2.</summary>
+    /// <summary>The ware types a resource node can yield, read from WaresManager
+    /// rather than hard-coded (proven: ware-ids-same-across-missions
+    /// (docs/proven-requirements.json)).</summary>
     private static int[] WareIds()
     {
         var ids = new System.Collections.Generic.List<int>();
@@ -235,14 +210,11 @@ public static class MeasureProbe
         return ids.ToArray();
     }
 
-    /// <summary>Total mined ware held across every player unit.
-    ///
-    /// This is the Mine Production observable. The cheap route was tried first
-    /// and failed: Resource.PRODUCTION_INTERVAL stays at 20 through 0, 100 and
-    /// 200 percent, so unlike Fire Rate's COOL_DOWN the upgrade is not written
-    /// into the node. The nodes also sat at counter=0 wareAvailable=False the
-    /// whole time, because a node produces nothing until something is actually
-    /// mining it - which is why every earlier attempt measured a flat zero.</summary>
+    /// <summary>Total ware held (GetWareHeld, bluite/redon/greenar) across
+    /// every player unit. NOT a Mine Production observable: GetWareHeld reads a
+    /// factory's input slots, not its mined output, and a total saturates. See
+    /// docs/ern-upgrade-measurements.md "Mine Production: measured, and the
+    /// three observables it took".</summary>
     private static float TotalWares(GameSpace gs)
     {
         float total = 0f;
@@ -334,10 +306,9 @@ public static class MeasureProbe
             }
             else if (_sawBuilding)
             {
-                // A build that was never seen in progress is NOT a zero-tick
-                // build - it is a build that finished instantly because
-                // instantbuild was left on, and reporting it as a fast result
-                // would be the same mistake as before.
+                // Only a build seen in progress is reported; one never seen
+                // building finished instantly (instantbuild left on) and is
+                // handled below, not reported as a fast result.
                 ModCore.Log.LogInfo(
                     $"MEASURE build: result=ok '{_buildLabel}' took {tick - _buildStart} ticks " +
                     $"(start={_buildStart} end={tick})");
@@ -393,9 +364,8 @@ public static class MeasureProbe
             float held = TotalWares(gs);
             int span = tick - _wareStart;
             float delta = held - _wareFrom;
-            // Zero is a REAL possible answer here (nothing is mining), so it is
-            // reported plainly rather than suppressed - a silent nothing was
-            // already mistaken for "the upgrade does nothing" once.
+            // Zero is a REAL possible answer here, so it is reported plainly
+            // rather than suppressed.
             ModCore.Log.LogInfo(
                 $"MEASURE ware: {delta:0.###} ware over {span} ticks " +
                 $"= {(span > 0 ? delta / span : 0f):0.#####}/tick " +
@@ -411,13 +381,9 @@ public static class MeasureProbe
             int span = tick - _energyStart;
             float delta = store - _storeStart;
 
-            // CONSUMPTION IS REPORTED, because the store delta is production
-            // MINUS use and reading it as production alone is what made this
-            // measurement irreproducible. One run gave a clean linear
-            // 0.053 / 0.070 / 0.087 per tick; the next gave
-            // 0.043 / 0.021 / 0.033 - not because the upgrade changed, but
-            // because cannons left over from the build test were drawing ammo
-            // packets. A rate quoted without its consumer count is not a result.
+            // CONSUMPTION IS REPORTED: the store delta is production MINUS
+            // use, so leftover consumers confound the rate (proven:
+            // energy-rate-confounded-by-consumers (docs/proven-requirements.json)).
             ModCore.Log.LogInfo(
                 $"MEASURE energy: {delta:0.###} energy over {span} ticks " +
                 $"= {(span > 0 ? delta / span : 0f):0.#####}/tick " +

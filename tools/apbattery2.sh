@@ -1,8 +1,10 @@
 #!/bin/bash
-# Extended integration battery: goal/victory, save-load gate decision, live
+# Extended integration battery against a local AP server: save-load gate, live
 # tracker update while the page is open, retired build-limit items left
-# unapplied, ERN items, plus the
-# new mechanics (save archiving, reconnect-on-menu, server-message toasts).
+# unapplied, ERN item, goal on the finale, save archiving, menu-entry
+# auto-connect, the server-message receive path.
+#
+# Usage: tools/apbattery2.sh [multidata]   (game must be CLOSED)
 set -u
 
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh" \
@@ -10,13 +12,9 @@ set -u
 require_game
 
 # --- pick our own port, and never kill anyone else's server -------------------
-# This used to be a fixed 38281 with a "kill whatever is listening on it"
-# cleanup, which takes out an unrelated project's Archipelago server and then
-# races it for the bind. Choose a free port instead, remember the PID we start,
-# and kill only that.
-# listening() and find_free_port() come from tools/lib.sh.
+# Own port range (registry in tools/lib.sh); kill only what this run started.
 AP_PORT="$(find_free_port 38301 38380)"
-if [ -z "$AP_PORT" ]; then echo "ABORT: no free port in 38301-38380"; exit 1; fi
+if [ -z "$AP_PORT" ]; then echo "[ab2] ABORT: no free port in 38301-38380"; exit 1; fi
 CMD="$AP_CMD"
 SLOT="DrohaCW4"
 MULTIDATA="${1:-$(ls -t "$REPO"/.aptest/server/*.archipelago 2>/dev/null | head -1)}"
@@ -77,15 +75,8 @@ echo "[ab2]   save-archive active='$ACTIVE'"
 echo "$ACTIVE" | grep -q "$SLOT"; verdict $? "saves isolated to this slot (active=$ACTIVE)"
 
 # --- (A) save-load gate DECISION (same check the OnLoad patch uses) ---
-# Missions that can NEVER start unlocked, so they are guaranteed locked at the
-# start of any seed. STARTER_ELIGIBLE is (1,2,3,4,5,7,10,11,13,14), so anything
-# outside that is safe: 6, 8, 9, 12, 15, 16, 17, 18, 19, 20.
-#
-# This used to assert "story3 locked, story1 unlocked - starter". Both were wrong.
-# Starter missions became RANDOM per seed, so story3 is only sometimes locked and
-# story1 is never a starter at all - Farsite is now eligible but still has to be
-# drawn. A test that hard-codes which missions a seed opened with is asserting
-# something only the seed knows.
+# Missions that can never start unlocked (not in apworld/cw4/roster.py
+# STARTER_ELIGIBLE), so they are locked at the start of any seed.
 LOCKED_A=story16      # The Compound
 LOCKED_B=story17      # Sequence
 echo "[ab2] step 3: save-load gate decision"
@@ -105,11 +96,6 @@ echo "[ab2] step 4: live tracker update while viewing"
 mark
 send "story:open"; sleep 6
 send "tracker:dump"; sleep 2
-# Sequence, not War and Peace. story10 IS starter-eligible, so a seed can hand it
-# to you already open - and when it did, this assertion failed while the NEXT one
-# passed, because a mission that is already unlocked cannot be seen to unlock.
-# An intermittent failure that looks like a regression is worse than a constant
-# one.
 since | grep -q "TRACKER: $LOCKED_B 'Sequence' status=Locked"; verdict $? "$LOCKED_B locked before item"
 mark
 srv "/send $SLOT Mission Unlock: Sequence"
@@ -117,40 +103,31 @@ wait_since "AP ITEM RECEIVED: Mission Unlock: Sequence" 20
 srv "/send $SLOT Cannon"
 sleep 4
 send "tracker:dump"; sleep 2
-# Probe the UNLOCK and the REPAINT, not the mission's colour. Colour was the
-# wrong instrument: MissionStatus aggregates LocationStatus, and every one of
-# Sequence's 18 checks needs Terp or Nullifier (see docs/randomizer-logic.md),
-# neither of which this step grants - so the mission correctly stays Locked
-# after its unlock arrives, and asserting otherwise fails on a working product.
-# It passed on one seed and failed on the next only because the two runs had
-# picked up different items by this point, which is the same seed-dependence
-# the comment above records for War and Peace, traded for a worse instance of
-# itself rather than removed.
-#
-# The two things this step actually exists to prove, each measured directly:
+# Assert the UNLOCK and the REPAINT, not the colour: Sequence's colour depends
+# on which items this seed has already delivered, so it varies run to run.
 since | grep -q "TRACKER: reconciled $LOCKED_B icons"; verdict $? "the tracker repainted $LOCKED_B while the page was open"
 mark
 send "gatecheck:$LOCKED_B"; sleep 2
 since | grep -q "DEBUG GATECHECK: '$LOCKED_B' allowed=True"; verdict $? "$LOCKED_B is unlocked live, without leaving the page"
 
-# --- (C) server-message toasts (receive path) ---
-echo "[ab2] step 5: server message received (toast path)"
+# --- (C) server messages (receive path) ---
+echo "[ab2] step 5: server message received (message box path)"
 mark
 srv "/send $SLOT Terp"
-wait_since "AP MESSAGE:" 20; verdict $? "server message received for toast"
+wait_since "AP MESSAGE:" 20; verdict $? "server message received for the message box"
 
-# --- (D) build-limit item: a retired item, now applied by nothing --------------
-# The mod no longer has a build-limit applier, so a received Build Limit item
-# changes no limit at all - unlimited or capped, the limit must not move.
+# --- (D) build-limit item: never generated, applied by nothing ----------------
+# The mod has no build-limit applier, so a received Build Limit item changes no
+# limit at all - unlimited or capped, the limit must not move.
 echo "[ab2] step 6: build-limit item"
 mark
 # Boot a mission this run has definitely unlocked - step 3 sent The Compound's
 # unlock - rather than one the seed may or may not have opened.
 send "boot:$LOCKED_A"
-if ! wait_since "New GameSpace" 45; then echo "[ab2] FATAL: $LOCKED_A load failed"; fi
+if ! wait_since "New GameSpace" 45; then echo "[ab2] ERROR: $LOCKED_A did not load - the run continues, so the build-limit results below are not meaningful"; fi
 sleep 4
 send "ada:close"; sleep 1
-# cannon is unlimited (base -1); a +1 must NOT turn it into a cap of 0.
+# cannon is unlimited (base -1); a retired item must not move it.
 mark
 send "limit:cannon"; sleep 2
 CB=$(since | grep -oE "DEBUG LIMIT: cannon=-?[0-9]+" | tail -1 | grep -oE "\-?[0-9]+$")
@@ -160,7 +137,7 @@ mark
 send "limit:cannon"; sleep 2
 CN=$(since | grep -oE "DEBUG LIMIT: cannon=-?[0-9]+" | tail -1 | grep -oE "\-?[0-9]+$")
 echo "[ab2]   cannon limit $CB -> $CN (unlimited must be unchanged)"
-[ "${CN:-0}" -eq "${CB:--1}" ]; verdict $? "unlimited unit unchanged by +1 (no cap-to-zero bug)"
+[ "${CN:-0}" -eq "${CB:--1}" ]; verdict $? "unlimited cannon unchanged by a retired item ($CB -> $CN)"
 # tower: the same, whatever its base.
 mark
 send "limit:tower"; sleep 2
@@ -174,13 +151,14 @@ TN=$(since | grep -oE "DEBUG LIMIT: tower=-?[0-9]+" | tail -1 | grep -oE "\-?[0-
 echo "[ab2]   tower limit $TB -> $TN"
 # The names still have ids, so /send still delivers the item; the mod applies
 # no retired item, so the limit must not move whether or not the tower has a
-# real cap. (This used to assert +1 on a capped tower, from when the item was
-# applied.)
+# real cap.
 [ "${TN:-0}" -eq "${TB:--1}" ]
 verdict $? "tower limit unchanged by a retired item ($TB -> $TN)"
 
-# --- (E) ERN item drives the granter (spawn-beside-rift-lab proven live;
-#         the automated boot has no rift lab placed, so it correctly waits) ---
+# --- (E) ERN item drives the granter. The automated boot has no rift lab
+#         placed, so it correctly waits; the spawn itself is
+#         proven: ern-spawned-beside-rift-lab-is-dockable
+#         (docs/proven-requirements.json) ---
 echo "[ab2] step 7: progressive ERN item"
 mark
 srv "/send $SLOT Progressive ERN"
@@ -190,27 +168,25 @@ since | grep -qE "ERN: target [1-9] this mission"; verdict $? "ERN item register
 
 # --- (F) goal: beat the finale ---
 echo "[ab2] step 8: goal on finale"
-# Founders is the finale, not Ever After - and the goal is ALSO gated on a count
-# of missions beaten (missions_for_finale, default 12), so unlocking the mission
-# is not enough. This battery used to boot story20 and assert the goal, which
-# could never fire: story20 is an ordinary mission.
+# Founders (story19) is the finale, and the goal is also gated on missions
+# beaten (missions_for_finale), so lift that gate with finale:need 0.
 srv "/send $SLOT Mission Unlock: Founders"
 sleep 2
 mark
 send "finale:need 0"
 send "boot:story19"
-if ! wait_since "New GameSpace" 45; then echo "[ab2] FATAL: story19 load failed"; fi
+if ! wait_since "New GameSpace" 45; then echo "[ab2] ERROR: story19 did not load - the run continues, so the goal results below are not meaningful"; fi
 sleep 4
 send "win"; sleep 3
 since | grep -q "AP GOAL ACHIEVED sent"; verdict $? "goal sent on finale completion"
 sleep 3
 grep -qiE "completed (their|its) goal|has completed|goal" "$SRV_LOG"; verdict $? "server recorded goal"
 
-# --- (G) reconnect-on-menu path fires (composite of menu-entry autoconnect +
-#         flush-on-reconnect; the flush half is proven in apbattery.sh) ---
+# --- (G) the menu-entry auto-connect path fires. Flush-on-reconnect is
+#         asserted by tools/offline-test.sh step 3b ---
 echo "[ab2] step 9: menu-entry auto-connect path"
-# The startup connection went through the Galaxy-scene auto-connect, which now
-# fires on EVERY menu entry (not just the first). Confirm that path logged.
+# Auto-connect fires on every Galaxy (menu) entry; confirm the startup
+# connection went through it.
 grep -q "AUTOCONNECT: attempting (menu entry)" "$GAME_LOG"; verdict $? "menu-entry auto-connect path fires"
 
 echo "[ab2] DONE: $PASS passed, $FAIL failed"

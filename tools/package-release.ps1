@@ -17,11 +17,8 @@ $proj = Join-Path $repo "src\CW4Archipelago\CW4Archipelago.csproj"
 [xml]$csproj = Get-Content $proj
 $version = ($csproj.Project.PropertyGroup.Version | Where-Object { $_ }) | Select-Object -First 1
 
-# The version is written in three files, and after v0.1.1 shipped they drifted:
-# main kept calling itself 0.1.1 through twelve commits, one of which renamed
-# every progressive item. A player then had a mod and a seed that both said
-# "0.1.1" and disagreed about what the items were called, and nothing in the
-# build objected. Refuse to package unless all three agree.
+# Refuse to package unless the three version strings agree (check_release.py
+# checks this again at the end, with the artifacts).
 $pluginCs = Get-Content (Join-Path $repo "src\CW4Archipelago\Plugin.cs") -Raw
 if ($pluginCs -notmatch 'public const string Version = "([^"]+)"') {
     throw "could not read Plugin.Version from Plugin.cs"
@@ -35,64 +32,38 @@ if ($version -ne $pluginVersion -or $version -ne $worldVersion) {
 }
 Write-Output "version $version (csproj, Plugin.cs and archipelago.json agree)"
 
-# THE WORKFLOW THIS IMPLIES: bump the version in the COMMIT AFTER a release.
-# tools/bump-version.ps1 does it - run it with -Commit -Push straight after
-# publishing. It refuses to bump from an inconsistent state or
-# onto a version that has already shipped.
-# CI enforces the same rule (the `version` job), so main sitting past a tag at a
-# shipped version is a red build rather than something noticed weeks later. The
-# invariant being protected is that a version identifies exactly one code state.
+# A version must identify exactly one code state. After a release is published,
+# .github/workflows/post-release-bump.yml moves main to the next version
+# automatically; tools/bump-version.ps1 is the manual path, not a step to run as
+# well. CI's `version` job fails any push where main sits past a shipped tag
+# still claiming its version.
 #
-# AND IT HAS TO BE A NEW VERSION. The check above only proves the three files
-# agree with each OTHER; it says nothing about whether that version has already
-# shipped. On 2026-09-03 main sat four commits past v0.1.2 still calling itself
-# 0.1.2 - the same drift this script exists to prevent, one level up. If the tag
-# already exists, the version has shipped and packaging again would produce a
-# second, different "v$version".
-# Tags are created by `gh release create` on the REMOTE, and a clone that has
-# never fetched them sees nothing locally - which is exactly how this check
-# silently passed the first time it ran. Ask the remote.
-#
-# THE OFFLINE FALLBACK USED TO RE-OPEN THE HOLE THIS COMMENT DESCRIBES. It was
-# `if (-not $tagged) { $tagged = & git tag --list "v$version" }`, and local tags
-# are exactly what cannot be trusted: measured in the working clone on
-# 2026-09-17, `git tag --list v0.1.10` was EMPTY while origin had v0.1.10 at
-# 0fe2bef - a version whose zip was sitting in dist/. So the fallback would have
-# cheerfully re-packaged a shipped release.
-#
-# Worse, it could not tell a failure from an answer. $ErrorActionPreference does
-# not apply to a native executable's exit code, so an ls-remote that failed on a
-# dropped network returned empty and read as "not shipped".
-#
-# Fetch instead of guessing, and refuse to proceed if the remote cannot be
-# reached - this check is the only thing standing between a re-used version
-# number and a second, different "v$version" in the wild.
+# So refuse a version that has already shipped. Ask origin - `gh release create`
+# tags the remote, and a clone's local tags can be missing one - and fail if
+# origin cannot answer: a failed ls-remote prints nothing, which would read as
+# "not shipped" ($ErrorActionPreference does not cover native exit codes).
 $tagged = & git ls-remote --tags origin "refs/tags/v$version" 2>$null
 if ($LASTEXITCODE -ne 0) {
-    throw ("cannot reach origin to check whether v$version has shipped. Local " +
-           "tags are not a safe substitute - this clone is missing v0.1.10 " +
-           "right now. Connect, or run 'git fetch --tags' and re-run.")
+    throw ("cannot reach origin to check whether v$version has shipped. Connect " +
+           "and re-run - a clone's local tags can be missing a shipped one, so they " +
+           "are no substitute.")
 }
 if ($tagged) {
-    throw ("v$version is already tagged, so that version has shipped. Bump " +
-           "the csproj Version, Plugin.Version and archipelago.json " +
-           "world_version before packaging.")
+    throw ("v$version is already tagged, so that version has shipped. Pull main - " +
+           "post-release-bump.yml bumps it after each release. If it is still at " +
+           "v$version, run tools/bump-version.ps1 -Commit -Push, then write the new " +
+           "version's CHANGELOG section before packaging.")
 }
 
 # CLEAN FIRST. bin\Release is gitignored, so it survives branch switches, and
 # `dotnet build` never removes a file it has stopped producing. The zip is then
 # assembled from a `*.dll` glob (below), so a dependency dropped from the csproj,
-# or an assembly that was renamed, would keep shipping forever. Measured across
-# all ten historical zips in dist/ the DLL set is identical, so this has not
-# bitten yet - which is the point at which to fix it.
+# or an assembly that was renamed, would otherwise keep shipping.
 dotnet clean -c Release -v q $proj | Out-Null
 
 # -p:SkipDeploy=true, because PACKAGING MUST NOT TOUCH THE PLAYER'S INSTALL.
 # The csproj's DeployToGame target fires AfterTargets="Build" and copies into
-# $(GameDir)\BepInEx\plugins\CW4Archipelago. The escape hatch is documented three
-# lines above that target and this script - the one place it matters most - did
-# not use it, so cutting a release silently overwrote the maintainer's live mod
-# with a Release build mid-session.
+# $(GameDir)\BepInEx\plugins\CW4Archipelago.
 dotnet build -c Release -v q -p:SkipDeploy=true $proj
 if ($LASTEXITCODE -ne 0) { throw "build failed" }
 
@@ -104,7 +75,8 @@ New-Item -ItemType Directory -Force $plugdir | Out-Null
 Copy-Item (Join-Path $out "*.dll") $plugdir
 
 # Copy-Item with a wildcard that matches NOTHING is a silent no-op, even under
-# $ErrorActionPreference = "Stop" - verified directly. So if the output path ever
+# $ErrorActionPreference = "Stop" (proven: copy-item-empty-wildcard-is-silent,
+# docs/proven-requirements.json). So if the output path ever
 # moves (drop AppendTargetFrameworkToOutputPath and it becomes bin\Release\net6.0)
 # this stages an empty folder, the debug blocklist below passes trivially, and an
 # empty mod ships with a success message. Assert we actually staged something.
@@ -118,12 +90,9 @@ if (Test-Path $zip) { Remove-Item -Force $zip }
 Compress-Archive -Path (Join-Path $stage "BepInEx") -DestinationPath $zip
 Remove-Item -Recurse -Force $stage
 
-# The debug and measurement channel is a separate plugin
-# (src\CW4Archipelago.Debug) and must never reach a player. Today it cannot: it
-# builds to its own bin\Release and this script copies only the mod's. That is a
-# property of the directory layout, which is exactly the kind of thing a later
-# csproj change breaks silently - so assert on the artifact itself rather than
-# on the layout that produced it.
+# The debug plugin (src\CW4Archipelago.Debug) must never reach a player. A cheap
+# early guard on the artifact itself; tools/check_release.py's allowlist at the
+# end is the full check.
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $archive = [System.IO.Compression.ZipFile]::OpenRead($zip)
 try {
@@ -146,29 +115,24 @@ if (-not (Test-Path $ap)) { throw "Archipelago clone not found at $ap" }
 # one. Archipelago's builder does not abort when a world fails to register - it
 # does `logging.error(...)` then `continue` and exits 0 - so an import error or a
 # world the pinned AP cannot load leaves build\apworlds untouched, $LASTEXITCODE
-# zero, and the copy below picks up the LAST run's artifact. The absent case
-# already failed loudly; the stale case was silent, and it is the dangerous one.
+# zero, and the copy below picks up the LAST run's artifact. An absent build
+# fails loudly below; a stale one would not, which is why it is deleted first.
 $built = Join-Path $ap "build\apworlds\cw4.apworld"
 if (Test-Path $built) { Remove-Item -Force $built }
 
 Push-Location $ap
 try {
     $env:SKIP_REQUIREMENTS_UPDATE = "1"
-    # No --skip_open_folder: that flag does not exist in 0.6.7, which is the
-    # version this repo's clone is pinned to and the minimum the world declares.
-    # It arrived after that release, so passing it made argparse reject the whole
-    # invocation ("unrecognized arguments") and the packager threw. Nothing
-    # caught it because the clone was moved from main to 0.6.7 and no release has
-    # been cut since.
-    #
-    # 0.6.7's builder (worlds/LauncherComponents.py, _build_apworlds) ends with
-    # an unconditional open_folder() that pops build\apworlds open in Explorer
+    # 0.6.7 (the pinned clone and the declared minimum) has no
+    # --skip_open_folder; argparse rejects it. Its builder
+    # (worlds/LauncherComponents.py, _build_apworlds) ends with an
+    # unconditional open_folder() that pops build\apworlds open in Explorer
     # on every release. So this runs the SAME component - Archipelago's own
     # builder, its own apignore handling and manifest - with Launcher.open_folder
     # replaced by a no-op first. The builder imports open_folder from Launcher
     # inside its own body, so the replacement is what it finds. Importing
-    # Launcher as a module, rather than running it, skips only its pip update
-    # and logging setup, which SKIP_REQUIREMENTS_UPDATE already turned off.
+    # Launcher as a module, rather than running it, skips its pip update (which
+    # SKIP_REQUIREMENTS_UPDATE turns off anyway) and its init_logging call.
     python -c "import Launcher; Launcher.open_folder = lambda *a, **k: print('not opening', *a); from worlds.LauncherComponents import components; Launcher.run_component(next(c for c in components if c.display_name == 'Build APWorlds'), 'Creeper World 4')"
     if ($LASTEXITCODE -ne 0) { throw "Build APWorlds failed" }
 } finally { Pop-Location }
@@ -186,14 +150,9 @@ Write-Output "wrote $apworldOut"
 # installing Archipelago and generating a template themselves. R.E.P.O.'s
 # Archipelago mod ships its yaml the same way.
 #
-# HAND-WRITTEN SINCE v0.2.1: apworld/cw4/player.yaml, copied as it is. It used to
-# be the template Archipelago generates from the option docstrings, built in a
-# worktree of the minimum supported Archipelago - 635 lines, most of them
-# Archipelago's own boilerplate and maintainer notes no player needed (droha:
-# "there's way too much info in the comments"). The same arrangement as
-# alttl-archipelago. TestPlayerYaml holds the file to the options in both
-# directions, to their defaults, and to the option groups' order, so it cannot
-# drift the way a hand-written file otherwise would.
+# Hand-written (apworld/cw4/player.yaml) and copied as it is. TestPlayerYaml
+# holds it to the options in both directions, to their defaults, and to the
+# option groups' order.
 $meta = Get-Content (Join-Path $repo "apworld\cw4\archipelago.json") -Raw | ConvertFrom-Json
 $minAp = $meta.minimum_ap_version
 if (-not $minAp) { throw "minimum_ap_version missing from archipelago.json" }
@@ -214,13 +173,10 @@ Write-Output "wrote $yaml (requires Archipelago $minAp)"
 # --- the three assets are from THIS run, and say what they should ---
 #
 # dist/ is never cleaned, and only the zip carries the version in its name - the
-# apworld and the yaml do not. So a throw anywhere between writing the zip and
-# here used to leave a NEW zip sitting beside the PREVIOUS run's apworld and
-# yaml, indistinguishable by inspection, for a human to hand-pick three files
-# out of. (Right now dist/ holds ten zips and a cw4.apworld declaring 0.1.10.)
-#
+# apworld and the yaml do not, so a stale one is indistinguishable by inspection.
 # Assert on the artifacts, not on the steps that produced them: the .apworld must
-# carry this version and no test/, and the zip must actually contain the mod.
+# carry this version and exactly its allowed files, and the zip must actually
+# contain the mod.
 & python (Join-Path $PSScriptRoot "check_release.py") --apworld $apworldOut --zip $zip
 if ($LASTEXITCODE -ne 0) { throw "the built assets did not pass tools/check_release.py" }
 

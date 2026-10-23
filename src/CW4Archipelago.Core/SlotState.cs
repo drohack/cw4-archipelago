@@ -6,8 +6,8 @@ namespace CW4Archipelago.Core;
 
 /// <summary>
 /// The per-slot truth: what the server has sent us, what we have checked,
-/// what still needs sending. Fed by the network layer (and the debug channel)
-/// and observed by the in-game appliers. Pure C#: no Unity, no network.
+/// what still needs sending. Fed by the network layer and observed by the
+/// in-game appliers. Pure C#: no Unity, no network.
 /// </summary>
 public sealed class SlotState
 {
@@ -28,11 +28,10 @@ public sealed class SlotState
 
     public bool GoalPending { get; set; }
 
-    /// <summary>How many received items have already had their trap effect
-    /// applied. Traps must fire ONCE, and reconnecting re-delivers the whole
-    /// received list, so firing on receipt alone would replay every trap in the
-    /// game the moment a player reconnects. Persisted with the rest of the slot
-    /// so it survives a restart too.</summary>
+    /// <summary>Index into ReceivedItems up to which TrapApplier has fired trap
+    /// and boon effects. Persisted and carried across a connect
+    /// (SessionReconcile), because a connect re-delivers the whole received list
+    /// and each effect must fire once.</summary>
     public int TrapsApplied { get; set; }
 
     public event Action? ItemsChanged;

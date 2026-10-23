@@ -12,8 +12,8 @@ namespace CW4Archipelago.Core;
 /// This exists because caches are the one counted objective whose instances
 /// cannot be identified from live state. A nullified structure keeps standing
 /// wearing IsSuppressed() and a finished totem keeps totemComplete, so both can
-/// be named at any time. A collected cache is DESTROYED - measured on Farsite,
-/// mustCollect 2 to 1 and the InfoCache objects in the scene 2 to 1 - and
+/// be named at any time. A collected cache is DESTROYED (proven:
+/// cache-pickup-is-destroyunit (docs/proven-requirements.json)) and
 /// UnitManager carries no id of its own, so there is nothing left to ask.
 ///
 /// The cell IS a stable identity, though, and cache positions are MAP data:

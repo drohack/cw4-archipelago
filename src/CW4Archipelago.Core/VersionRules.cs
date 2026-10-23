@@ -2,24 +2,10 @@ namespace CW4Archipelago.Core;
 
 /// <summary>Does the mod match the apworld that built this seed?
 ///
-/// WHY THIS EXISTS. Three documents promise that the plugin and the apworld are
-/// a matched pair - CHANGELOG.md's header, and docs/developing.md twice, which
-/// goes as far as instructing the release notes to carry a compatibility
-/// statement. Nothing enforced it anywhere but the build. No version travelled
-/// in slot data, the mod read none, and the world never set
-/// required_client_version, so it sat at AutoWorld's (0, 1, 6) default, which
-/// passes for any client ever built.
-///
-/// The failure that allows is the exact one the version discipline was created
-/// for, quoted in post-release-bump.yml: "a player could hold a mod and an
-/// apworld agreeing on a version number and disagreeing about what the items
-/// were called". A mismatched pair connected cleanly and desynchronised in
-/// silence.
-///
-/// IT WARNS, IT DOES NOT REFUSE. A version difference is not proof of
-/// incompatibility - most releases change nothing a seed depends on - and
-/// refusing to connect would strand a player mid-run over a patch bump. Saying
-/// so plainly, once, at the moment of connection, is what was missing.
+/// They ship as a matched pair (CHANGELOG.md), and slot_data carries
+/// world_version (CW4World.fill_slot_data) so a mismatch can be named once, at
+/// connection. IT WARNS, IT DOES NOT REFUSE: most version differences change
+/// nothing a seed depends on, and refusing would strand a player mid-run.
 /// </summary>
 public static class VersionRules
 {
@@ -44,8 +30,4 @@ public static class VersionRules
              + "They are released as a matched pair - if checks or items look "
              + "wrong, install the matching versions from the same release.";
     }
-
-    // A bool Mismatched(mod, seed) also lived here. Nothing but its own test ever
-    // called it - the mod wants the MESSAGE, and Describe returning null answers
-    // the same question - so it went on 2026-09-16 rather than being kept warm.
 }

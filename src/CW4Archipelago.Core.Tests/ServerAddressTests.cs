@@ -26,7 +26,6 @@ public class ServerAddressTests
     [InlineData(null)]
     public void EmptyFallsBackToTheDefaults(string? text)
     {
-        // THE BUG: this used to give an empty host, which then got saved.
         Assert.Equal("archipelago.gg", ServerAddress.Host(text));
         Assert.Equal(38281, ServerAddress.Port(text));
     }

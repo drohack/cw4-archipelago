@@ -2,62 +2,49 @@
 
     py -3.13 tools/check_docs.py
 
-WHY THIS EXISTS. An audit on 2026-09-17 found that this repo has exactly ONE
-document that cannot lie - docs/randomizer-logic.md, because
-tools/audit/logictable.py regenerates it from rules.py. Everything else is prose
-that passes CI, passes compliance and passes the release gate no matter what it
-claims. What that allowed, all of it live at the time:
+Comments and docs are prose that CI, compliance and the release gate otherwise
+pass whatever they claim. This holds the checkable parts of them to the repo.
 
-  - docs/installation.md published three WRONG option defaults, and the
-    arithmetic derived from them. It is the page a player reads before
-    generating a seed.
-  - Five separate comments and docs cited a test BY NAME as their proof. Not one
-    of those five tests existed, and three of them propped up a claim the real
-    test contradicts.
-  - The comment on OWN_FILL_SOLO_ONLY described the opposite of the constant
-    beneath it, and had since the commit that introduced it.
-
-WHAT IT CHECKS, and why each rule earned its place rather than being a tidy idea:
+WHAT IT CHECKS:
 
 1. Every relative markdown link resolves. Two forms that look broken on disk are
    allowed because both are correct where they are actually rendered: GitHub's
    `../../releases` from the repo-root README, and the Archipelago webhost's
    `../player-options` from a world's docs folder.
 
-2. EVERY TEST NAME CITED IN A COMMENT OR A DOC RESOLVES. This is the rule the
-   audit most wanted: five dead citations, and a reader trusting any of them
-   believes a guardrail exists that does not. Only names in citing form are
-   matched - a snake_case word carrying the test prefix, or a CamelCase one -
-   and each is checked against every def/class in the two test suites. (Spelling
-   those two forms out as examples here would cite two tests that do not exist,
-   and this rule would rightly fail its own file.)
+2. Every test name cited in a comment or doc resolves. Only names in citing
+   form are matched - a snake_case word carrying the test prefix, or a
+   CamelCase one - against every test def/class in a file under a `/test` path
+   or named `*Tests.cs`. Test files themselves are not scanned. (Spelling those
+   two forms out as examples here would cite two tests that do not exist, and
+   this rule would rightly fail its own file.)
 
-3. No `file.ext:NNN` line citation in a source comment. BANNED rather than
-   re-resolved: a checker that merely verifies the numbers goes green the moment
-   someone corrects them, and they rot again on the next edit. Name the symbol
-   or the heading instead - those move with the thing they name. (Citations into
-   the vendored Archipelago/ tree are the worst case, since it is gitignored and
-   unpinned, so nothing here could verify them even in principle.)
+3. No `file.ext:NNN` line citation in a .py or .cs comment or docstring.
+   BANNED rather than re-resolved: a checker that merely verifies the numbers
+   goes green the moment someone corrects them, and they rot again on the next
+   edit. Name the symbol or the heading instead - those move with the thing
+   they name. (Citations into the vendored Archipelago/ tree are the worst
+   case: it is gitignored and unpinned, so nothing here could verify them.)
 
 4. No C# member carries two <summary> elements. It is invalid doc XML - only the
    first binds - and it happens mechanically when a member is inserted and the
    doc comment above it is left on whatever is now underneath.
 
-5. Every generated file declares its generator in its header. Three of the four
-   generated docs did; docs/design/span-requirements-worksheet.md did not, and
-   it is the one players are told to fill in, so the next generator run would
-   silently destroy their work.
+5. Every file listed in GENERATORS names its generator in its first 12 lines,
+   so a hand-edit is not silently lost on the next run.
 
-6. Option defaults quoted in prose match options.py. This is the one that
-   reaches players.
+6. Numeric option defaults in docs/installation.md's option tables match
+   options.py. This is the one that reaches players.
 
 7. Every repo path named in backticks in a .md resolves (fenced code blocks and
    CHANGELOG.md excepted).
 
-8. Every repo path named in a source comment or docstring resolves.
+8. Every tools/, docs/, src/ or apworld/ path ending in .py, .sh, .ps1, .cs,
+   .md, .yml, .json or .csproj, named on a whole-line comment (or, in a .py, a
+   docstring) of a .py, .cs, .sh or .ps1 file, resolves.
 
-Exit 0 when everything agrees. Every failure names the file, the line, what was
-found and what was expected.
+Exit 0 when everything agrees. Every failure names the file and what is wrong;
+the line-level rules also name the line.
 """
 import ast
 import io
@@ -153,11 +140,8 @@ def known_test_names():
 def docstring_lines(text):
     """Line numbers covered by a DOCSTRING, or by any bare string statement.
 
-    Found the hard way: the first version of this checker scanned only lines
-    beginning with `#`, and two deliberate breaks planted in module docstrings
-    went through it green. This repo puts most of its prose in docstrings -
-    rules.py and items.py open with several hundred words each - so a rule that
-    cannot see them is a rule that cannot see where the rot actually lives.
+    Most of this repo's prose is in docstrings, so a rule that read only `#`
+    lines would miss it.
 
     ast rather than a quote-counting scan: it distinguishes a docstring from a
     string that is DATA, and only the first is prose to be held to account.
@@ -267,12 +251,8 @@ def check_double_summary():
 
 
 # ---------------------------------------------------------------- rule 5
-# Every generated artifact, not only the docs. The rule started on the generated
-# DOCS because that is where a hand-edit gets silently destroyed, but generated
-# CODE and DATA files have exactly the same contract and had no gate at all:
-# MapCells.cs is compiled and span_data.py ships. They already declared their
-# generator correctly, so the gate was free to add - and it is what would catch
-# a rename campaign that missed one of them.
+# Every generated artifact - code and data as well as docs: MapCells.cs is
+# compiled and span_data.py ships.
 GENERATORS = {
     "docs/randomizer-logic.md": "tools/audit/logictable.py",
     "docs/design/span-requirements.md": "tools/gen_spanreqs.py",
@@ -342,7 +322,7 @@ def check_option_defaults():
         real = defaults[name].strip('"').strip("'")
         stated = stated.strip()
         checked += 1
-        # Ranges and Toggles render as words; compare only where both are numeric.
+        # Toggles and Choices render as words; compare only where both are numeric.
         if stated.isdigit() and real.isdigit() and stated != real:
             fail("option defaults",
                  "installation.md says %s defaults to %s, options.py says %s"
@@ -353,15 +333,13 @@ def check_option_defaults():
 
 
 # ---------------------------------------------------------------- rules 7, 8
-# A PATH NAMED IN PROSE IS A CLAIM, and nothing checked one. Rule 1 validates
-# markdown LINKS, of which there are 37; there are 236 backticked slash-bearing
-# tokens across 21 documents, and a rename campaign rots every one of them
-# silently. Four were already wrong when this rule was written.
+# A PATH NAMED IN PROSE IS A CLAIM. Rule 1 covers only markdown links; rules 7
+# and 8 cover backticked and bare paths.
 #
 # ONLY THESE PREFIXES ARE CLAIMS ABOUT THIS REPO. That single decision disposes
 # of three whole classes of false positive with no allow-list at all: game paths
 # (BepInEx/..., saves/...), upstream Archipelago paths (worlds/, Players/,
-# custom_worlds/), and the eight third-party GitHub repos named in the feature
+# custom_worlds/), and the third-party GitHub repos named in the feature
 # comparison.
 REPO_PREFIXES = ("tools/", "docs/", "src/", "apworld/", ".github/")
 
@@ -372,25 +350,17 @@ UPSTREAM_PATHS = {
     "docs/apworld_dev_faq.md", "docs/tests.md", "docs/world api.md",
 }
 
-# DELIBERATELY ABSENT FROM A CLONE. src/GameDir.props is per-machine and
-# gitignored; three documents name it precisely because you have to create it.
-#
-# Found the way it should be: the first version of this rule passed on the
-# working tree, where the file exists, and failed on a `git archive` export of
-# the same commit - which is what CI checks out. Verifying a path rule against
-# a tree that carries gitignored files proves nothing about a clone, so the
-# export is now part of running it.
+# DELIBERATELY ABSENT FROM A CLONE. Per-machine, gitignored files the docs name
+# because you have to create them. A clone (and CI's checkout) does not have
+# them, so test a change to this rule on a clean checkout, not a working tree.
 GITIGNORED_PATHS = {
     "src/GameDir.props",
 }
 
-# A CONVENTION, not an escape hatch: A LIVE THING IS NAMED BY REPO-RELATIVE
-# PATH, A RETIRED THING BY BASENAME. docs/ern-upgrade-measurements.md already
-# writes its eleven deleted harnesses as bare names and says why - they are
-# "the record of HOW each number was taken, not paths to open". So the prefix
-# rule exempts every obituary for free, and the rule stays enforceable because a
-# writer has something to follow. If a genuine case ever needs a prefixed dead
-# path it goes here, with a reason. It starts empty.
+# A CONVENTION, not an escape hatch: a live thing is named by repo-relative
+# path, a retired thing by basename (as docs/ern-upgrade-measurements.md does
+# for its deleted harnesses), so obituaries pass the prefix rule. A prefixed
+# dead path that must stay goes here, with a reason.
 HISTORICAL_PATHS = set()
 
 # Placeholders, not paths: anything carrying a substitution, a bracket or a space.

@@ -9,13 +9,8 @@ namespace CW4ApDebug;
 /// <summary>
 /// The file-command channel and the in-loop measurement probes, as a plugin of
 /// their own. Test scaffolding only - the release zip never contains this DLL,
-/// so a player installation simply has no debug channel.
-///
-/// Installing it IS enabling it. There used to be a `DebugCommands` config flag
-/// as well, which meant the shipped mod carried 2,657 lines of scaffolding that
-/// a config edit could switch on. Presence of the DLL is now the whole switch;
-/// the harnesses in tools/ that still write `DebugCommands = true` into the
-/// .cfg are harmless, because BepInEx ignores an unknown key.
+/// so a player installation simply has no debug channel. Installing it IS
+/// enabling it (docs/developing.md).
 ///
 /// BepInDependency makes BepInEx load this after the mod, so ModCore is
 /// initialised before the first tick. If the mod is absent this plugin does not
@@ -25,15 +20,13 @@ namespace CW4ApDebug;
 [BepInDependency("com.droha.cw4archipelago", BepInDependency.DependencyFlags.HardDependency)]
 public class Plugin : BasePlugin
 {
-    /// <summary>The one place this plugin's version is written in C#.
+    /// <summary>The one place this plugin's version is written in C#; the
+    /// [BepInPlugin] attribute reads it rather than repeating the literal.
     ///
-    /// The attribute below reads it rather than repeating the literal - the same
-    /// fix the shipping plugin got, for the same reason. The csproj states it
-    /// too, and tools/check_release.py holds the two equal; before that, these
-    /// were two independent strings with nothing holding them together.
-    ///
-    /// Deliberately NOT part of the mod's three-file version lock: this plugin
-    /// ships in no release and has its own lifecycle.</summary>
+    /// The csproj's &lt;Version&gt; states it too, and the two must be kept
+    /// equal by hand: tools/check_release.py accepts the attribute's reference
+    /// without comparing this constant to the csproj. Not part of the mod's
+    /// three-file version lock - see the csproj.</summary>
     public const string Version = "0.1.0";
     public override void Load()
     {
@@ -57,9 +50,9 @@ public class Plugin : BasePlugin
 }
 
 /// <summary>
-/// Injected MonoBehaviour, kept as a thin shim with no statics - statics on
-/// injected IL2CPP types have correlated with stack-overflow crashes during
-/// mission load. All work lives in DebugTick.
+/// Injected MonoBehaviour, a thin shim with no statics, for the same reason as
+/// ModBehaviour (proven: injected-monobehaviours-are-thin-shims
+/// (docs/proven-requirements.json)). All work lives in DebugTick.
 /// </summary>
 public class DebugBehaviour : MonoBehaviour
 {
@@ -68,8 +61,7 @@ public class DebugBehaviour : MonoBehaviour
     private void Update() => DebugTick.SafeTick();
 }
 
-/// <summary>Drives this plugin's per-frame work. None of it hangs off the
-/// mod's tick any more.</summary>
+/// <summary>Drives this plugin's per-frame work.</summary>
 public static class DebugTick
 {
     private static BepInEx.Logging.ManualLogSource _log = null!;
@@ -80,12 +72,12 @@ public static class DebugTick
     public static void SafeTick()
     {
         // Independent try blocks: a throw in any one of these must not stop the
-        // others. Same shape as ModCore.SafeTick.
+        // others. Same shape as ModCore.SafeLateTick.
         try { CW4Archipelago.Appliers.MeasureProbe.Tick(); }
         catch (Exception e) { _log.LogError($"measure tick failed: {e.Message}"); }
 
-        // The flash watch samples here, in Update - before the mod's LateUpdate
-        // can correct anything - and the emitter burst restores on time.
+        // The flash watch must run in Update (see ModHooks.Tick); the emitter
+        // burst restores on time.
         try { CW4Archipelago.Appliers.ModHooks.Tick(); }
         catch (Exception e) { _log.LogError($"debug hooks tick failed: {e.Message}"); }
         try { CW4Archipelago.Appliers.DebugTraps.Tick(); }

@@ -15,9 +15,8 @@ import zipfile
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__)))  # overridden below
 AP = os.getcwd()
 REPO = os.path.abspath(os.path.join(AP, ".."))
-# Artifacts go somewhere gitignored, NOT next to the script - these used to land
-# in the scratchpad, and dropping them into tools/audit/ would put generated json
-# into the repo where it could be staged by accident.
+# Artifacts go to gitignored .aptest/audit, NOT next to the script, so generated
+# json cannot be staged by accident.
 OUT = os.path.join(REPO, ".aptest", "audit")
 os.makedirs(OUT, exist_ok=True)
 
@@ -28,12 +27,10 @@ WARN = []
 def fresh_dirs(tag):
     """A clean, UNIQUE player/output pair for one generation.
 
-    Reusing one output directory bit hard: rmtree(ignore_errors=True) leaves the
-    folder behind whenever a file is locked, glob()[0] then returned the PREVIOUS
-    run's archive, and every config in the matrix silently reported the first
-    config's numbers - "no traps" and "all traps" both claimed 95 traps. A unique
-    directory per generation cannot do that, and the caller asserts it finds
-    exactly one archive.
+    rmtree(ignore_errors=True) leaves a folder behind whenever a file is locked,
+    so a reused directory can serve the previous run's archive. A unique
+    directory per generation cannot, and the caller asserts it finds exactly one
+    archive.
     """
     pd = os.path.join(AP, f"_audit_p_{tag}")
     od = os.path.join(AP, f"_audit_o_{tag}")
@@ -237,14 +234,9 @@ diff = {n: (cs_obj.get(n), ap_obj[n]) for n in range(1, 21) if cs_obj.get(n) != 
 check(not diff, "the mod's per-mission objective slots equal the apworld's location set", str(diff))
 
 print(f"[2/6] step 4/4: trap names agree", flush=True)
-# Read the const declarations rather than matching name PREFIXES. The prefix
-# alternation this used to carry (Spore|Creeper|Energy|...) silently stopped
-# seeing a trap the moment one was renamed to something outside the list:
-# "Creeper Surge" -> "Rift Breach Trap" made the C# side look EMPTY of that
-# trap, which is the failure this check exists to catch - but it would have
-# reported the same failure had the mod genuinely not been renamed, so it could
-# not tell a real break from its own blind spot. Every const string in
-# TrapRules.cs is a trap name, so bind to the declaration instead.
+# Read the const declarations rather than matching name PREFIXES: every const
+# string in TrapRules.cs is a trap name, so a rename on either side shows up
+# instead of hiding outside a prefix list.
 #
 # Against POOL_TRAP_ITEMS, the traps a seed can contain, not TRAP_ITEMS. A retired
 # trap (Emitter Overdrive) keeps its NAME in the apworld because item ids are
@@ -256,9 +248,8 @@ check(len(cs_traps) == len(I.POOL_TRAP_ITEMS),
       "cs=%d apworld=%d" % (len(cs_traps), len(I.POOL_TRAP_ITEMS)))
 missing = set(I.POOL_TRAP_ITEMS) - cs_traps
 check(not missing, "every generated trap name exists in the mod's TrapRules", str(sorted(missing)))
-# And the other direction. A rename applied to the C# side only would leave the
-# apworld sending a name the mod no longer answers to; without this the check
-# was one-way and a half-done rename passed.
+# And the other direction: a rename applied to the C# side only would leave the
+# apworld sending a name the mod no longer answers to.
 extra = cs_traps - set(I.POOL_TRAP_ITEMS)
 check(not extra, "the mod declares no trap the apworld never sends", str(sorted(extra)))
 print(f"      apworld traps: {len(I.TRAP_ITEMS)} names, {len(I.POOL_TRAP_ITEMS)} generated", flush=True)
@@ -377,9 +368,8 @@ MATRIX = [
     ("one ern upgrade copy", {"ern_upgrade_copies": 1}),
     ("no energy upgrades", {"energy_storage_copies": 0, "base_generation_copies": 0}),
     ("max energy upgrades", {"energy_storage_copies": 36, "base_generation_copies": 36}),
-    # starter_missions 1 stopped being selectable on 2026-09-03 (see the option's
-    # own docstring): one starter is a one-location opening and about one seed in
-    # 400 failed to generate. 2 is the floor, so that is what the narrow case is.
+    # starter_missions' floor is 2 (see StarterMissions), so that is the narrow
+    # case.
     ("minimum starters", {"starter_missions": 2}),
     ("five starters", {"starter_missions": 5}),
     ("finale open", {"missions_for_finale": 0}),
@@ -423,8 +413,7 @@ for idx, (label, opts) in enumerate(MATRIX, 1):
                 continue
             # Split on the FIRST colon: the LOCATION is on the left and the item
             # on the right, and the item can itself contain a colon
-            # ("Mission Unlock: Home"). rsplit here silently turned every mission
-            # unlock into a bare mission title and reported zero unlocks.
+            # ("Mission Unlock: Home").
             loc, _, item = l.partition(":")
             loc, item = loc.strip(), item.strip()
             if not item:
@@ -517,9 +506,11 @@ if base:
 # ---------------------------------------------------------------- PART 6
 # How early do the weapons land? Cannon and Mortar are interchangeable in most
 # logic groups (["Cannon", "Mortar"]), so which one a seed hands you first is the
-# filler's choice, not the logic's - which is exactly what this measures.
-# Only PROGRESSION items appear in a playthrough, and all three weapons are
-# progression, so the sphere they appear in is their real logical depth.
+# filler's choice, not the logic's.
+# This reads the spoiler's Playthrough, which lists only items needed to win,
+# so it misses the redundant half of a Cannon/Mortar pair and skews the
+# first-weapon split; depth.py measures true placement depth. See
+# docs/randomizer-audit.md "Measurement traps".
 print("-- PART 6/6: weapon timing across seeds --", flush=True)
 WEAPONS = ["Cannon", "Mortar", "Sprayer", "Nullifier", "Miner", "Terp", "Sniper"]
 SEEDS = 20
@@ -577,7 +568,7 @@ print(f"      seeds measured: {len(max_sphere)}, mean total spheres "
 for w in WEAPONS:
     v = spheres[w]
     if not v:
-        print(f"      {w:<12} never in a playthrough (not required by logic)", flush=True)
+        print(f"      {w:<12} never in a playthrough (not needed to win in any measured seed)", flush=True)
         continue
     v = sorted(v)
     print(f"      {w:<12} sphere min {v[0]}  median {v[len(v) // 2]}  max {v[-1]}  "

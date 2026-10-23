@@ -33,8 +33,11 @@
   opening`. `items.py` carried ten function-local imports to break cycles and
   now carries one, which is documented where it sits.
 - `tools/` - flat on purpose, and grouped by name prefix instead of by
-  directory, because 29 files compute their own path to the repo root from
-  their own depth and a subdirectory would silently break every one of them:
+  directory, because its scripts find the repo root from their own depth -
+  `tools/lib.sh` on behalf of every harness, ten Python tools and three of the
+  PowerShell scripts directly, and instance-dump.sh, retry-interval.sh and
+  span-swap-test.sh for paths of their own as well - and a subdirectory would
+  break every one of them:
   - `check_*.py` - the release and documentation gates, also run by CI.
     (`check_slotdata.py` is the exception: a harness helper that prints one
     slot_data key from a multidata, and CI does not run it.)
@@ -66,7 +69,7 @@ player yaml. Everything else is for us.
 |---|---|
 | `src/CW4Archipelago` - player features only | `src/CW4Archipelago.Debug` - every debug command, counter, readback, override and probe |
 | `src/CW4Archipelago.Core` - the pure rules the mod uses | `src/CW4DevTools` - cheats and surveys |
-| `apworld/cw4/*.py` and `docs/` - what generation needs | `src/CW4Archipelago.Core.Tests`, `apworld/cw4/test/` |
+| `apworld/cw4/*.py` and `apworld/cw4/docs/` - the world and its web pages | `src/CW4Archipelago.Core.Tests`, `apworld/cw4/test/` |
 | `apworld/cw4/player.yaml`, as its own asset | `tools/` - harnesses, audits, generators |
 
 **The rule: nothing in a shipped assembly or module exists for the debug
@@ -77,8 +80,8 @@ so a command can tune it. A player never uses any of it and never should.
 How each side gets what it needs instead:
 
 - **The debug plugin attaches from outside.** Its counters and watches are its
-  own Harmony patches - on the same game methods the mod hooks, or on the mod's
-  own methods - and it reads the mod's private state with `AccessTools`
+  own Harmony patches - on game methods (mostly the ones the mod hooks), or on
+  the mod's own methods - and it reads the mod's private state with `AccessTools`
   (`src/CW4Archipelago.Debug/ModHooks.cs`). It patches at Load, straight after
   the mod and before any patched method first runs. Its tuning commands pass
   values as arguments rather than writing the mod's constants
@@ -98,9 +101,16 @@ followed that pattern. They were moved out on 2026-10-20. `tools/check_release.p
 now holds both artifacts to exact file lists and reads the shipped DLLs'
 metadata for the names that were removed, so those cannot quietly return.
 
+### Comments
+
+Comments and docstrings follow the standard in `CLAUDE.md` "Comments". Facts
+established by hand or in-game testing live once in
+`docs/proven-requirements.json`, and comments cite them as `proven: <id>`.
+
 ## Build setup (C# mod)
 
-1. Install the .NET SDK (net6.0 target; any SDK >= 6 works).
+1. Install the .NET SDK, 10 or later. The plugins and Core target net6.0, but
+   the Core tests and `tools/reflect` target net10.0 (CI uses 10.0.x).
 2. Install BepInEx 6.0.0-pre.2 (IL2CPP win-x64) into your Creeper World 4
    folder and launch the game once - this generates
    `BepInEx/interop/*.dll`, which the projects reference. These assemblies
@@ -184,11 +194,11 @@ Four tiers, in ascending cost:
    spares `_bizhawk` and `_sc2common` that some worlds import.
 
    Pruning gets its own CI job so the deletion happens in a throwaway checkout
-   and cannot leak into generation or the fill sweep, which need the real world
-   list. Pruning in place next to those steps would be a footgun. The script
-   detects a pruned tree and stops attributing failures by game name, so a
-   NAMELESS failure counts as ours - which is the whole point, since an unpruned
-   run has to discard those.
+   and cannot leak into the apworld job's tests and seed generation, which need
+   the real world list. Pruning in place next to those steps would be a
+   footgun. The script detects a pruned tree and stops attributing failures by
+   game name, so a NAMELESS failure counts as ours - which is the whole point,
+   since an unpruned run has to discard those.
 
    **Do not swap it for `unittest -k "Creeper World 4"`.** It looks identical,
    runs in three seconds, and is a trap: only the manifest tests generate a
@@ -221,8 +231,9 @@ Four tiers, in ascending cost:
    - `tools/apbattery.sh` - connect / live items / unit gate / location checks
      / tracker colors / mission gating / offline queue-and-flush.
    - `tools/apbattery2.sh` - goal on the finale, save-load gate decision, live
-     tracker update while the page is open, build-limit items, ERN items, plus
-     save archiving, the message-box receive path, and the menu-entry
+     tracker update while the page is open, retired build-limit items left
+     unapplied, the Progressive ERN item, plus save archiving (saves isolated to
+     the slot), the server-message receive path, and the menu-entry
      auto-connect. Both write their own hermetic BepInEx config and start a
      local server from the clone.
    - `tools/span-e2e-test.sh` - the SPAN Experiments end to end, with the
@@ -244,8 +255,12 @@ Four tiers, in ascending cost:
      change that shifted every placement by one would satisfy the first and
      still hand the player a different game. `tools/parity_check.py` does the
      comparison and carries a documented allow-list of rows that changed on
-     purpose. Run its negative control before trusting a clean result: two
-     DIFFERENT seeds must report differences, and they do - 230 of 236.
+     purpose. Placements have no allow-list: against the default base,
+     `0fe2bef`, later rule changes (Sequence's Mission Complete, the Founders
+     finale gate) can move them, so check placements against the commit that
+     made those changes with `tools/refactor-parity.sh`. Run the negative
+     control before trusting a clean result: two DIFFERENT seeds must report
+     differences, and they do - 230 of 236.
    - `tools/span-data-check.sh` - boots all 26 SPAN maps and re-derives the
      frozen table in `apworld/cw4/span_data.py` from the live game: totems,
      nullify targets, caches and which objective slots each map enables. Needs
@@ -257,18 +272,26 @@ Four tiers, in ascending cost:
      the comparison and can also be pointed at the original survey dump, which
      answers the weaker question of whether the GENERATOR garbled anything.
    - `tools/msgbox.sh` - the message box on its own: it builds on a
-     screen-space canvas, ingests server item-receive/send lines and connection lines
-     with AP colours, and its history survives a second mission boot.
+     screen-space canvas, ingests server item-receive/send lines and connection
+     status lines, keeps its history across a second mission boot with one box
+     per mission entry, and a full box opens at the bottom.
+   - `tools/msgfilter.sh` - the Me/All filter and chat, on a 2-player seed
+     (`.aptest/server2`): your own item is relevant, another player's Join
+     (`tools/ap_player2.py`) is hidden until `showall:on`, and `say:` reaches the
+     server.
    - `tools/offline-test.sh` - disconnects and offline play: an unreachable
-     server is retried rather than given up on, a refusal is not, a deliberate
-     disconnect STAYS disconnected, a reconnect does not replay traps, a goal
-     reached offline is sent on reconnect, and the game comes up playable on
-     the cached slot with no server. Four bugs in this area were invisible to
-     every other test because they only show on the SECOND connection. It picks
+     server is retried rather than given up on and is not mistaken for a
+     refusal, a deliberate disconnect STAYS disconnected, a reconnect does not
+     replay traps, a check made offline is queued and flushed, a goal reached
+     offline is sent on reconnect, and the game comes up playable on the cached
+     slot with no server. Four bugs in this area were invisible to every other
+     test, three of them because they only show on a SECOND connection. It picks
      its own free ports (38401-38500) rather than using 38281, and keeps a copy
      of the log per phase under `.aptest/offline-logs/` - BepInEx truncates the
      log on each of its three launches, and without those copies a late failure
-     cannot be diagnosed afterwards. See
+     cannot be diagnosed afterwards. It reads its seed from `.aptest/server`:
+     generate one with Archipelago's `Generate.py` and copy its `.archipelago`
+     into `.aptest/server` first. See
      [design/2026-09-04-offline-and-disconnects.md](design/2026-09-04-offline-and-disconnects.md).
 
 ## CW4 Dev Tools (separate plugin)
@@ -279,16 +302,17 @@ shares no code with the randomizer in either direction, has its own GUID,
 config and plugin folder, and ships in no release. Run either, both, or
 neither.
 
-Cheats, all hot-toggleable and all scoped to the PLAYER's units - enemies,
-creeper, terrain and objectives are never touched, so a mission still requires
-whatever it required:
+Cheats, all hot-toggleable. The unit cheats (InstantBuild, InfiniteResources,
+Indestructible) touch only the PLAYER's units, never map content or enemies.
+FreezeCreeper, GameSpeed and AllBuildings are global, and the two one-shots
+write the fog and the objectives:
 
 | Setting | Key | Effect |
 |---|---|---|
 | `InstantBuild` | F5 | Buildings finish on placement, free |
 | `AllBuildings` | F6 | Every building placeable; restores the mission's own set when switched off |
-| `InfiniteResources` | F7 | Energy production lifted and deficit cleared; ammo and ALL ware slots filled |
-| `Indestructible` | F8 | `impervious` set, `DESTROY_ON_UNEVEN_TERRAIN` lifted, health held at MAX_HEALTH; all three restored on release |
+| `InfiniteResources` | F7 | Rift lab's `MAX_AMMO` raised to 100,000 and its ammo (the energy store) held there; each unit's `AMMO_WARES` slots filled to what they ask for, and ammo to `MAX_AMMO` |
+| `Indestructible` | F8 | `impervious` set, `DESTROY_ON_UNEVEN_TERRAIN` lifted, health held at MAX_HEALTH; the two flags restored on release, health left as granted |
 | `FreezeCreeper` | F9 | `SetCreeperTransferMultiplier(0)` - nothing flows |
 | `GameSpeed` | F10 | Forces `GameSpace.GAME_SPEED`; cycles off/2/4/8/16. The in-game buttons cap at 4x, this does not |
 | reveal fog | F11 | One-shot defog of the whole map |
@@ -306,7 +330,8 @@ overlap but was unreadable - no per-key mapping, no way to see the other
 options, and off was indistinguishable from absent. Legibility and staying clear
 of the HUD are both requirements, not a trade-off. Geometry is measured against
 the 1920-wide HUD: the creeper readout ends near x=670 and the minimap starts
-near x=1480, so the panel is 780 wide centred at x=1060.
+near x=1480. The panel is anchored at the bottom centre, offset by `OverlayX`
+(default 0, so centred at x=960).
 
 The background is sized to the text (`FitPanel`), not fixed. It used to be a
 constant 780x78 measured against the longest row, so every shorter row trailed a
@@ -315,14 +340,16 @@ rather than the `preferredWidth`/`preferredHeight` properties: those measure
 against the CURRENT rect, so on the first pass they report against the
 provisional size and the last row renders outside the box.
 
-Its position is `OverlayX` / `OverlayY` in the config rather than a constant,
-and is re-applied whenever the config changes (via `ConfigFile.SettingChanged`,
-see the event-driven section below), so it can still be nudged while the game
-runs - it is simply not re-read every frame any more. That is
-not gold-plating: "the bottom centre is free" is only true of the PERMANENT
-HUD, and tool-specific panels appear there too. The terraform bar was the one
-that caught it - measured at 74 reference units tall, which is where the default
-`OverlayY = 80` comes from.
+Its position is `OverlayX` / `OverlayY` in the config rather than a constant.
+That is not gold-plating: "the bottom centre is free" is only true of the
+PERMANENT HUD, and tool-specific panels appear there too. The terraform bar was
+the one that caught it - measured at 74 reference units tall, which is where the
+default `OverlayY = 80` comes from.
+
+Edit them with the game closed: nothing reloads the .cfg while the game runs,
+and no hotkey or `set:` command writes either value. The overlay re-applies the
+position on every `ConfigFile.SettingChanged` (see the event-driven section
+below), which only hotkeys and `set:` commands raise.
 
 ### Checking the overlay against a HUD mode
 
@@ -374,8 +401,9 @@ not mean visible: that is how story20 was found parked off the map (see
 docs/research-findings.md). `span:goto <guid>` then pans the level-select camera
 to centre a planet, which is how "is it reachable?" gets answered separately
 from "does it have a position?" - it moves `Camera.main`, because the Farsite
-view is panned by `Span`, and `SpanMissionNetwork` (the one class that does carry
-drag clamps) belongs to a different screen and is absent here.
+view is panned by `Span`. `SpanMissionNetwork` carries drag clamps, which
+`planets:dump` reports (`DEVSPANNET`); whether they bound this screen is not
+settled.
 
 The SPAN family answers the questions that came before any of that. `span:open`
 presses the SPAN Experiments button (the randomizer hides it by default via
@@ -415,15 +443,15 @@ single bool test and the per-frame WORK is zero.
 
 | Work | Why |
 |---|---|
-| Adding energy to the rift lab | "Energy per second" has to be delivered per tick |
-| The storage ceiling | One float compare; the sim resets the value, so it must be re-asserted |
+| Adding energy to the rift lab | "Energy per second" is added to the rift lab's ammo every frame, scaled by frame time - EnergyGranter |
+| The storage ceiling | One float compare per frame; it writes only when base + bonus has changed (an item arrived, or the bonus went away and the mission's own ceiling is restored) - EnergyGranter |
 | Instant build / indestructible unit pass | The player expects both to act immediately |
 
 **Fixed, and what each one became:**
 
 - **The mission map was a full scene scan per frame.** `TrackerView.ApplyTints`
   ran `FindObjectsOfType<SpanNetworkPlanet>()` in LateUpdate - a whole-scene
-  search about sixty times a second for twenty-one objects that never change
+  search every frame for twenty-one objects that never change
   while the map is open - and then a `GetComponentsInChildren` per planet and a
   material write per marker.
   It polled for two reasons, and both turned out to have hooks. The planets
@@ -444,11 +472,12 @@ single bool test and the per-frame WORK is zero.
   watcher dirty. (The cache hook was `InfoCache.Retrieved` first. It was applied,
   it was on a real method with a plausible name, and a real pickup proved it never
   fired once - collecting a cache destroys the unit and never calls Retrieved.
-  See [research-findings.md](research-findings.md).) **A once-a-second poll of all three stays, deliberately.** A
-  Harmony patch on a private method or a property setter can silently fail to
-  apply under IL2CPP, and checks that stop firing entirely would be far worse
-  than checks that arrive a second late. The patches give the response; the poll
-  guarantees the correctness. Nullification has no hook at all - nothing on
+  See [research-findings.md](research-findings.md).) **A once-a-second poll of
+  all three stays, deliberately.** A Harmony patch can apply cleanly and still
+  never fire (the Retrieved hook above did: the pickup path never calls it), and
+  checks that stop firing entirely would be far worse than checks that arrive a
+  second late. The patches give the response; the poll guarantees the
+  correctness. Nullification has no hook at all - nothing on
   `UnitManager` or `GameSpace` is named for it, and `Nullifier.FireAtUnit` is
   private and fires repeatedly while the beam is up rather than once on success -
   so it rides the poll.
@@ -487,9 +516,10 @@ nothing and lifts instantly.
 
 Worth recording, because the static audit got one of its own claims wrong.
 
-`TrackerView` logs a line whenever it searches the scene for planets, and the
-debug channel's `perf` command reports how many recolour passes have run. That
-turned "the caching should help" into a number:
+`TrackerView` now logs `TRACKER: scanned the map` whenever a scene search
+FINDS planets (an empty search is not logged), and the debug channel's `perf`
+command reports how many recolour passes have run. That turned "the caching
+should help" into a number:
 
 | | Scene scans | Recolour passes |
 |---|---|---|
@@ -507,10 +537,12 @@ frame there was a whole-scene search about a hundred times a second while the
 player read the menu. That is pre-existing behaviour the code review missed and
 only the measurement found.
 
-With `Span.Start` driving it instead, the menu does no scans at all and opening
-the map does exactly one. The recolour counts prove the cache does not go stale:
-they advance when Archipelago state changes and not otherwise, and the finale's
-glyph still flips red to green when the gate opens.
+With `Span.Start` driving it instead, the menu never searches per frame - only
+when something invalidates the tracker (entering the scene, an Archipelago state
+change, a level-select retarget), and those empty searches are not logged - and
+opening the map produces exactly one logged scan. The recolour counts prove the
+cache does not go stale: they advance when Archipelago state changes and not
+otherwise, and the finale's glyph still flips red to green when the gate opens.
 
 **The refactor's own bug, and why it was nearly invisible.** Making the tracker
 repaint on `ApClient.StateChanged` broke the colouring, because `StateChanged`
@@ -521,7 +553,8 @@ by rebuilding a signature that happened to include `CheckedLocations.Count`.
 
 Two things came out of that. `ApClient.State` became a property that forwards the
 state's own `ItemsChanged` and `LocationsChanged` to `StateChanged`, so every
-mutation propagates rather than the two that were remembered. And the colouring
+received item and every checked location, including checks the server reports,
+propagates rather than the two that were remembered. And the colouring
 became ASSERTABLE: `glyphs:dump` reads the colour back off each glyph's material
 and names it, because the only previous way to check it was a screenshot and a
 human eye. The colouring had by then broken silently twice - once when locations
@@ -533,15 +566,16 @@ it with a per-frame write - patch the thing that recomputes it. Two cases in the
 finale lock make the point: `MissionObjectiveData.customName` accepted a write
 that never reached the screen because `ObjectiveRow` rebuilds its label every
 frame, and `CAN_NULLIFY` accepted a write the sim undid within a tick. Both
-became one-line Harmony postfixes on the game's own update.
+became Harmony postfixes on the game's own code: `ObjectiveRow.LateUpdate`, and
+the nullifier's target query `Nullifier.GetNullifierTargets`.
 
 **And the corollary the refactor added, which then caught a real bug.** A patch
 being APPLIED is not the same as a patch FIRING. A postfix can attach to a method
 IL2CPP never calls, or to a method that is simply not on the path you think it is,
 and a safety poll will then cover for it silently forever. So `perf` reports
-`totemPokes` and `cachePokes`, and the battery asserts both are non-zero. The
-counters are the debug plugin's own postfixes on the same two game methods
-(`ModHooks.cs`), so a player's install carries none of them.
+`totemPokes` and `cachePokes`, and `tools/eventdriven-test.sh` asserts both are
+non-zero. The counters are the debug plugin's own postfixes on the same two game
+methods (`ModHooks.cs`), so a player's install carries none of them.
 
 That is not hypothetical: `cachePokes` was **0 after a human collected a cache**.
 The cache hook was on `InfoCache.Retrieved`, which is never called on the pickup
@@ -571,9 +605,10 @@ Refresh was never called. A per-instance repaint could not see it, and it stayed
 wrong until some unrelated state change happened to trigger a full repaint.
 
 Fix: a Refresh postfix repaints the whole map, not just `__instance`. It
-terminates because the sweep only calls Refresh again when a planet's
-forceUnlocked actually changes, and the recursion guard stops a nested Refresh
-scheduling a further sweep. Measured: 41 wrong frames before, 2 single
+terminates because Paint calls Refresh only when a planet's forceUnlocked
+actually changes: the recursion guard swallows a Refresh made inside the
+postfix, and a Refresh made by the sweep schedules at most one more sweep,
+which finds nothing left to change. Measured: 41 wrong frames before, 2 single
 non-consecutive frames after, 0 on a still map.
 
 The general lesson, and it is a correction to the section above: "hook the thing
@@ -597,11 +632,9 @@ The location table is not the problem: `counts:dump` on story1, story3 and story
 matched `INSTANCE_COUNTS` exactly (2/0/0, 1/4/2, 1/3/4 caches/totems/nullify).
 Vanilla's marker set is simply not the mission's objective set.
 
-An unmatched marker now takes the MISSION's overall status, so every visible icon
-is one of the four colours and none of them lies about reachability. The icon's
-SHAPE stays vanilla's mistake; fixing that means building the marker set
-ourselves rather than colouring the game's, which is a bigger change and is not
-done.
+An unmatched marker takes the MISSION's overall status, so every visible icon is
+one of the four colours and none of them lies about reachability. The icon set
+itself is now rebuilt from the checks - next section.
 
 ### The icon set, not just its colour
 
@@ -616,7 +649,10 @@ data rather than a regression.
 `TrackerView.ReconcileGlyphs` now makes the set follow the LOCATIONS, via
 `MissionRules.ExpectedObjectiveIndices`. Generic rather than a special case for
 mission 1: a no-op wherever the game already agrees, and self-correcting if a
-game update changes the map data.
+game update changes the map data. One cosmetic exception: Farsite's Custom check
+is drawn with the Totems icon on purpose (`ObjectiveIcons.IconAlias`, the
+designer's call), because what that objective asks is to light two totems after
+taking the second cache; the colouring pass maps it back to `Farsite - Custom`.
 
 **It does not require a connection, and the first version wrongly did.** Driving
 the icons purely from the AP location list meant that opening the game
@@ -658,11 +694,13 @@ Both were learned the hard way and both are covered by the battery:
 
 1. **Toggling a cheat off undoes it.** Anything that CHANGES a game parameter
    snapshots the original on first apply and restores it on release -
-   AllBuildings, GameSpeed, FreezeCreeper, and the energy store. Snapshots are
-   dropped on mission change so one mission's values are never restored into
-   another.
+   AllBuildings, GameSpeed, Indestructible's two unit flags, and the rift lab's
+   energy ceiling (`MAX_AMMO`). FreezeCreeper cannot snapshot - `World` has a
+   setter for the creeper transfer multiplier and no getter - so release writes
+   1.0, assumed to be the game's default. Snapshots are dropped on mission
+   change so one mission's values are never restored into another.
    Cheats that GRANT something are one-way and are NOT undone: a finished
-   building, a healed unit, a filled magazine. You cannot un-build a tower, and
+   building, a healed unit, a filled magazine, stored energy. You cannot un-build a tower, and
    reverting a player's ammo mid-fight would read as a bug. That is acceptable
    only because what they grant is VALID - which it was not once, when ware slots
    were filled with an invented 1000 instead of the unit's own capacity, leaving
@@ -694,11 +732,13 @@ Four bugs worth remembering, all found by playtest rather than by reading code:
   cheat not working. The general lesson: when the game already models the thing
   a cheat wants, drive its model instead of simulating the symptom.
 
-- **Energy has two limits.** `energyStore` is clamped by the network's storage
-  CAPACITY, so writing a huge number still displayed `STORE 100` - full, just a
-  small buffer. Production is the separate limit: `GEN 1 / USE 2` runs a deficit
-  no matter how full the store is. Fix pins `energyProduction`,
-  `energyProductionUnClamped` and clears `energyDeficit` as well.
+- **The energy fields are not the energy.** InfiniteResources wrote
+  `energyStore` and `energyProduction`, which showed millions of GEN and
+  delivered no energy: both are summaries the sim recomputes, and the store IS
+  the rift lab's ammo, capped by its `MAX_AMMO`. The cheat now raises the rift
+  lab's `MAX_AMMO` and keeps its ammo there, restoring the ceiling on release.
+  See [research-findings.md](research-findings.md), "Energy: the store is the
+  rift lab's ammo".
 - **A forced flag must be un-forced.** `AllBuildings` wrote all 26 availability
   flags true; switching it off merely stopped writing, leaving every building in
   the sidebar. It now snapshots the mission's values on the first force, restores
@@ -736,7 +776,8 @@ a false FAIL trains you to ignore the battery, and a silent deletion hides a gap
 The ware/ammo interaction took four attempts and is worth reading in
 `TopUpUnit`: every rule that fixed factories broke weapons or vice versa, because
 weapon ammo is ware-backed AND a factory's storage is registered in its
-`AMMO_WARES`. The working version fills every slot and then sets `u.ammo` LAST,
+`AMMO_WARES`. The working version fills each slot its `AMMO_WARES` asks for and
+then sets `u.ammo` LAST,
 so it needs no rule distinguishing the two at all.
 
 Deliberately NOT included: "place anywhere" (`UnitBuildGhost.alwaysLegal`).
@@ -765,6 +806,8 @@ loads the DLL anyway. `BepInEx/plugins-disabled/` is outside the scanned tree.
 (Renaming a loose `.dll` to `.dll.disabled` does work, since only `.dll` is
 scanned.)
 
+## The debug plugin's command channel
+
 The file-command channel lives in a separate plugin,
 `src/CW4Archipelago.Debug`, which deploys to `BepInEx/plugins/CW4ApDebug` on
 build and is in no release. Its PRESENCE is the switch - build it and the
@@ -779,14 +822,15 @@ alone deliberately - unedited harnesses are the regression test for the split.)
 Write commands to `<game>/BepInEx/cw4ap-commands.txt`, read results from
 `LogOutput.log`. Commands: connect, disconnect, dump, units, item:<name>,
 check:<location>, boot:<storyN>, objective:<n>, win, ada:close, tracker:dump,
-story:open, clickplanet:<storyN>, limit:<unit>, ern:status, gatecheck:<storyN>,
+story:open, clickplanet:<storyN>, limit:<unit>, ern:status, ware:ids, gatecheck:<storyN>,
 say:<text>, showall:on|off, shot:<path>, msgbox:dump, canvas:dump,
 hud:dump, minimap:dump, menu:dump, toast:<text>, finale:need <n>, finale:beat
 <n>, loc:add <location>, perf, glyphs:dump [planet title], fake:dump [planet
 title], totem:complete,
 cache:destroy, counts:dump, totems:dump, pane:dump, resources:dump,
 resources:zonetest, diag:span, diag:watch [seconds], diag:refresh <planet title>,
-grant:<unit key>, items:clear, loadsave:<storyN|index>, obj:dump, null:dump,
+grant:<unit key>, items:clear, loadsave:[storyN] (with no argument, or a
+number, it loads the first load row), obj:dump, null:dump,
 inst:dump, ui:input, ui:keys [off], msgbox:fill [n], spawnat:<key> <x> <y>,
 measure:ware|move|build|energy, ada:clear, ui:text [filter], ui:hide <text>,
 upgrade:units [filter], the `ern:` family (dump, erns, stats, ui, resources,
@@ -825,7 +869,7 @@ Test scaffolding and the traps spike (see
 battery can run the sim without a human pressing play (`sim:hold on|off` keeps
 clearing them every frame, `sim:pause` pauses again); `spawn:<unitKey> [n]`
 places units beside the rift lab (or at map centre before it exists) so
-unit-targeting effects have targets (the mod's own `spawn:` lowercases its
+unit-targeting effects have targets (the debug channel's `spawn:` lowercases its
 argument and passes it straight through, so it takes the lowercased unit name -
 `spawn:commandbase`, `spawn:erninterface` - and a build-pane key like `riftlab`
 places nothing; `spawnat:` alone maps the four aliases. See
@@ -843,8 +887,9 @@ fires. Everything but the six player effects lives in
 
 **These are no longer dormant.** All seven have real AP item names in
 `TRAP_ITEMS` (`apworld/cw4/items.py`) and SIX of them are generated:
-`POOL_TRAP_ITEMS` holds Emitter Overdrive out, because it is dead on a third
-of the campaign. The mod does not apply it either; `trap:emit` in the debug
+`POOL_TRAP_ITEMS` holds Emitter Overdrive out, because it does nothing on a
+mission with no emitters - roughly a quarter to a third of the campaign (see the
+traps spike). The mod does not apply it either; `trap:emit` in the debug
 plugin is the only way to fire that effect. The six are drawn from the filler pool at `trap_percentage`
 (default **50**), fired on receipt by `Appliers/TrapApplier.cs` off a persisted high-water
 mark, with the item-name table in `Core/TrapRules.cs` and per-trap frequency
@@ -854,11 +899,10 @@ a server.
 Two oracles that LOOK authoritative and are not - both cost time before being
 caught, so they are worth knowing about before reaching for them:
 
-- **The build-ghost dump** (`DEVTOOLS build ghosts`) claims ghost -> prefab ->
-  `GetDataName()` is "the decisive mapping with no guessing". Every one of the ~60
-  ghosts actually reports `(no UnitManager)`. The ghost NAMES are still useful -
-  they are registry names, and the absence of a `PorterBuildGhost` was itself the
-  clue that "porter" is not a unit name.
+- **The build-ghost dump** (`DEVTOOLS build ghosts`) reads ghost -> prefab ->
+  `GetDataName()`, but every one of the ~60 ghosts reports `(no UnitManager)`.
+  The ghost NAMES are still useful - they are registry names, and the absence
+  of a `PorterBuildGhost` was itself the clue that "porter" is not a unit name.
 - **`pane:dump`'s `=ON`/`=off`** reads `activeInHierarchy`, which on the struct tab
   reflects PAGING, not availability: all six buttons read `=ON` with zero items
   granted. `DEBUG UNITS: structButtons=N` is the count that actually tracks the
@@ -868,7 +912,7 @@ caught, so they are worth knowing about before reaching for them:
 `resources:zonetest` is the pattern to copy for any "the count reads zero"
 question: two independent readers, a bounds check, and a POSITIVE CONTROL that
 writes a known value and reads it back. It closed the power-zone question that a
-year of zeros could not, and the reason it was needed is in
+uniform zero on all 20 missions could not, and the reason it was needed is in
 [research-findings.md](research-findings.md) - the fog scan once reported "no fog
 cells" on a mission with 7845 of them.
 
@@ -890,9 +934,13 @@ nothing else, which is how a "is this mission possible without X" question gets
 asked faithfully - `UnitGate` enforces the list, so the tester cannot cheat by
 accident.
 
+## The harness library (`tools/lib.sh`)
+
 Scripts read the game location from `CW4_DIR` (defaults to the maintainer's
-path) and write outputs under the gitignored `.aptest/` in the repo
-(`names-probe.sh` writes under `$TEMP`).
+path) and write outputs under the gitignored `.aptest/` in the repo, except
+that `names-probe.sh` and the server logs of `apbattery.sh`, `apbattery2.sh`,
+`instance-identity.sh`, `msgbox.sh` and `msgfilter.sh` go under `$TEMP`, and
+`map-visual-check.sh` writes its screenshot into the game folder.
 
 **`tools/lib.sh` holds that resolution, and every harness sources it.** It sets
 `GAME_DIR` from `CW4_DIR`, `GAME_LOG`, the two command-file paths and the two
@@ -912,17 +960,18 @@ CMD="$AP_CMD"        # or "$DEV_CMD" - say which channel you mean
 Three things are deliberately NOT in the library, and the reasons are worth
 knowing before adding a fourth:
 
-- **`CMD` and `CFG`.** `CMD` meant `cw4ap-commands.txt` in seventeen harnesses
-  and `cw4dev-commands.txt` in seven, and three use BOTH channels in one run. A
+- **`CMD` and `CFG`.** Seventeen harnesses post to `cw4ap-commands.txt` and
+  twelve to `cw4dev-commands.txt`, and five use BOTH channels in one run. A
   shared `CMD` would post commands to the file the wrong plugin reads and the
   harness would wait for a reply that never comes. Each harness says which it
   means. `CFG` has the same split.
-- **`send`.** Twenty-one definitions with at least six behaviours; the sleep is
-  2, 3 or an argument, and `cmod-traptest.sh` waits for a log acknowledgement
-  instead of sleeping because an earlier version slept 2s per command and lost
-  five of six - the debug channel polls every 30 FRAMES. Unifying it would
-  silently retime every harness.
-- **`verdict`.** Eleven definitions, five label prefixes, all of it output a
+- **`send`.** Twenty-three definitions with four behaviours: a fixed 2s sleep,
+  an optional argument defaulting to 2 or to 3, and `cmod-traptest.sh`, which
+  waits for a log acknowledgement when given one to look for (and otherwise
+  sleeps 3s) because an earlier version slept 2s per command and lost five of
+  six - the debug channel polls every 30 FRAMES. Unifying it would silently
+  retime every harness.
+- **`verdict`.** Fourteen definitions, six label prefixes, all of it output a
   human reads to judge a game run.
 
 `CW4_DIR` itself is unchanged - it is the override you set. `GAME_DIR` is what
@@ -971,8 +1020,9 @@ assets:
 
   **Hand-written since v0.2.1: `apworld/cw4/player.yaml`, copied as it is.**
   It used to be the template Archipelago generates from the option docstrings
-  (built in a worktree of `minimum_ap_version`, because the dev clone tracks
-  main and once shipped a core option's text from an unreleased version). That
+  (built in a worktree of `minimum_ap_version`, because the dev clone then
+  tracked main and once shipped a core option's text from an unreleased
+  version). That
   template ran to 635 lines, most of them Archipelago's own boilerplate and
   maintainer notes in the docstrings. The hand-written file is about 120: each
   option at its default, a short comment ending with the values it accepts, in
@@ -995,11 +1045,7 @@ assets:
   rule as `<Game> - <Preset>.yaml`.
 
 Versions are semantic and the plugin and world share one number: a release is a
-matched pair. Tag as `vX.Y.Z`. Public numbering starts at v0.1.0. (This used to
-add that "the 0.4.0 and 0.2.0 that predate it were internal counters that never
-left the build machine" - true when written, and misleading the moment public
-numbering reached 0.2.0 for real. Those internal counters are not reachable from
-anything and the note only invited confusion about which 0.2.0 was meant.)
+matched pair. Tag as `vX.Y.Z`. Public numbering starts at v0.1.0.
 
 Every release needs notes saying what changed. `CHANGELOG.md` is the source; the
 release notes are its section for that version, plus three things the surveyed
@@ -1025,13 +1071,12 @@ assemblies BepInEx generates from Creeper World 4's own IL2CPP code. They are
 derived from the game, so a public runner cannot legitimately have them and they
 must never be committed here. `.github/workflows/ci.yml` therefore cannot build
 the shipping plugin at all. What it does cover is six jobs: `version` (the three
-version files agree, and main is not sitting past a shipped tag), `core`,
+version files agree, and main is not sitting past a shipped tag still claiming
+its version), `core`,
 `apworld`, `compliance` (Archipelago's own world suite on a pruned tree),
 `ascii` and `docs` (`tools/check_docs.py`, plus every harness parsing and
 sourcing `tools/lib.sh`, and `MOD_ERROR_RE` matching real-format error lines
-and being the only copy). Worth stating precisely, because this sentence used to stop at "the
-Core layer, the apworld and the ASCII rule" - omitting the two jobs that enforce
-the release guarantees the rest of this section describes.
+and being the only copy).
 
 So: run `tools/package-release.ps1` on a machine with the game, then attach the
 three files from `dist/` with `gh release create`. The only route to a fully
@@ -1064,14 +1109,12 @@ automated plugin build is a self-hosted runner on a machine that owns the game.
 7. **Do not bump here.** The version is bumped in the commit AFTER a release,
    not before it - `tools/package-release.ps1` refuses to package a version that
    has already shipped, so bumping first would package the next number and burn
-   this one. This step used to say the opposite, and to name "the third argument
-   of `[BepInPlugin]`", which has not been an editable literal since it was
-   changed to read `Plugin.Version`; the real line is
-   `public const string Version` in `src/CW4Archipelago/Plugin.cs`. Following it
-   literally found nothing to edit and double-bumped anyone who persevered.
+   this one. The mod's version line is `public const string Version` in
+   `src/CW4Archipelago/Plugin.cs`; `[BepInPlugin]` reads `Plugin.Version`
+   rather than holding a literal.
 8. Write the version's section in `CHANGELOG.md`. The post-release bump opened
    it as `## vX.Y.Z - Unreleased`; give it the release's title and its notes.
-   The release notes ARE that section, so it has to be written before step 12 -
+   The release notes ARE that section, so it has to be written before step 9 -
    `package-release.ps1` refuses the placeholder title and an empty section.
 9. `tools/package-release.ps1` - writes all three assets into `dist/`:
    `CW4Archipelago-vX.Y.Z.zip`, `cw4.apworld` and `Creeper World 4.yaml`.
@@ -1080,8 +1123,7 @@ automated plugin build is a self-hosted runner on a machine that owns the game.
    rather than assuming.
 11. Test-install the zip into a clean game folder; check
    `BepInEx/LogOutput.log` for the mod + MultiClient.Net load lines.
-12. Create the GitHub release with **all three** assets from `dist/`. (This said
-   "both artifacts", from before the yaml existed.)
+12. Create the GitHub release with **all three** assets from `dist/`.
 13. **Check the version bumped.** `.github/workflows/post-release-bump.yml`
    rewrites all three files and opens the next CHANGELOG section on
    `release: published`, and pushes to main - for a

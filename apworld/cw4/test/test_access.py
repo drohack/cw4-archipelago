@@ -1,3 +1,6 @@
+from BaseClasses import CollectionState
+
+from ..locations import BEATEN_ITEM, VICTORY_EVENT
 from .bases import CW4TestBase
 
 
@@ -79,8 +82,8 @@ class TestAccess(CW4TestBase):
             self.assertIn(f"Mission Unlock: {MISSION_TITLES[n]}", ITEM_NAME_TO_ID)
 
     def test_missions_need_their_unlock(self) -> None:
-        # Pick a mission this seed did NOT start with - starters are random now,
-        # so naming one would fail whenever it happened to be a starter.
+        # Pick a mission this seed did NOT start with - starters are random, so
+        # naming one would fail whenever it happened to be a starter.
         from ..items import MISSION_TITLES
         from ..roster import STARTER_ELIGIBLE
         n = next(m for m in STARTER_ELIGIBLE if m not in self.world.starter_missions)
@@ -117,26 +120,12 @@ class TestAccess(CW4TestBase):
         self.assertTrue(self.can_reach_location("Home - Cache 1"))
         self.assertFalse(self.can_reach_location("Home - Mission Complete"))
 
-    # ARCHON'S TWO CACHES ARE NOT ALIKE, and the old rule said they were.
-    #
-    # It required Terp AND Pylon for both, which the worksheet never said - and
-    # because Collect is a required objective there, that made a Pylon
-    # mandatory for Archon's Mission Complete and so for the finale count.
-    #
-    # Caught by the terrain analysis (tools/reachability.py) disagreeing with
-    # this entry and no other: Archon is 100 percent land in a single connected
-    # component, so a Pylon cannot be needed to REACH anything there. The
-    # measurement was right and the table was wrong.
-    #
-    # Corrected spec (designer, 2026-09-16): "the cache nearest the center of
-    # the map you can get with just a terp. the 2nd cache you need weapon + terp
-    # + pylon (yellow), weapon + terp + shield + factory (green)".
-    #
-    # WHICH CACHE IS WHICH, measured rather than assumed: the cells are (144,53)
-    # and (95,74) on a 200x120 map, so the centre is near (100,60). Ranked by
-    # (cellY, cellX) ascending, instance 1 is the FAR cache and instance 2 is
-    # the near-centre one - the reverse of the order they were described in,
-    # which is exactly why it is pinned here.
+    # Archon's two caches differ. Instance 2 (near centre) needs only a Terp;
+    # instance 1 (far, in the rain) needs a weapon, plus Shield and Factory in
+    # logic, or a Pylon or Shield physically. No Pylon is needed for reach
+    # (proven: archon-single-land-component). Which cell is which instance, and
+    # the spec: rules.OBJECTIVE_INSTANCE_EXTRA[(12, "Collect")]; proven:
+    # archon-cache-requirements (docs/proven-requirements.json).
 
     def test_archon_near_cache_needs_only_a_terp(self) -> None:
         self.collect_all_but(["Cannon", "Mortar", "Pylon", "Shield", "Factory"])
@@ -145,9 +134,6 @@ class TestAccess(CW4TestBase):
             "the near-centre cache should need nothing but a Terp")
 
     def test_archon_far_cache_needs_a_weapon(self) -> None:
-        # Supersedes "no weapons needed", which the designer withdrew. The old
-        # test asserted the opposite of this and passed, which is what a stale
-        # source note buys you.
         self.collect_all_but(["Cannon", "Mortar"])
         self.assertFalse(
             self.can_reach_location("Archon - Cache 1"),
@@ -198,21 +184,17 @@ class TestAccess(CW4TestBase):
         self.assertFalse(self.can_reach_location("The Compound - Mission Complete"))
 
     def test_founders_cache_needs_terp_and_beacon_but_not_a_platform(self) -> None:
-        # It used to demand a Platform as well, for "behind enemy lines". That
-        # crossing is Platform OR Terp since 2026-09-14 (the enemy builds a land
-        # bridge; a Terp flattens it), and this objective already requires a Terp
-        # to dig the item up - so the crossing is covered by an item the rule has
-        # already asked for, and the Platform clause can never fail. Asserting it
-        # here would be asserting a requirement that does not exist.
+        # The crossing is Platform OR Terp and this objective already needs a
+        # Terp to dig the item up, so no Platform is required
+        # (rules.OBJECTIVE_OWN[(19, "Collect")]).
         self.assertAccessDependency(
             ["Founders - Cache 1"],
-            [["Terp", "Chronat"]],               # one combination, both needed
+            [["Terp", "Chronat"]],               # held together
             only_check_listed=True,
         )
-        # assertAccessDependency proves the listed items ARE needed; it says
-        # nothing about anything else also being needed, so on its own it passes
-        # just as happily with the old Platform requirement still in place.
-        # Measured: it did. This is the half that actually discriminates.
+        # assertAccessDependency proves only that the cache is closed without
+        # the listed items and open with them; this half proves the Platform is
+        # not needed.
         self.collect_all_but(["Platform"])
         self.assertTrue(
             self.can_reach_location("Founders - Cache 1"),
@@ -221,18 +203,17 @@ class TestAccess(CW4TestBase):
         )
 
     def test_ever_after_is_an_ordinary_mission(self) -> None:
-        # It is no longer the finale, so it has a Mission Complete check and
-        # Founders does not.
+        # Founders is the finale (its completion is the Victory event), so Ever
+        # After has a Mission Complete check and Founders does not.
         names = [loc.name for loc in self.multiworld.get_locations(self.player)]
         self.assertIn("Ever After - Mission Complete", names)
         self.assertNotIn("Founders - Mission Complete", names)
         self.assertIn("Founders - Victory", names)
 
     def test_prerequisites_are_expanded(self) -> None:
-        # A Platform needs the greenar chain to build, so a rule asking for one
-        # asks for the chain too. Since 2026-09-03 that chain is a single item:
-        # the Factory unlocks the refinery as well, so the expansion is one
-        # entry rather than two.
+        # A Chronat needs the greenar chain to build (rules.PREREQUISITES), so
+        # Founders' Collect, which asks for one, asks for the Factory too - one
+        # item, since the Factory also unlocks the refinery.
         from ..rules import requirements_for_kind
         groups = requirements_for_kind(19, "Collect")  # Founders
         self.assertIn(["Factory"], groups)
@@ -271,14 +252,16 @@ class TestAccess(CW4TestBase):
             self.assertNotIn(retired, names)
 
     def test_alternatives_do_not_inherit_prerequisites(self) -> None:
-        # "Porter or Platform" must not demand the platform's greenar chain.
+        # The group survives as "Porter or Platform", and the retired Greenar
+        # Refinery name never appears. (The Factory arrives only as the clause
+        # ["Porter", "Factory"] - see test_platforms_and_beacons_run_on_liftic.)
         from ..rules import requirements_for_kind
         groups = requirements_for_kind(11, "Nullify")  # Shattered
         self.assertIn(["Porter", "Platform"], groups)
         self.assertNotIn(["Greenar Refinery"], groups)
 
     def test_not_my_mars_colours_match_the_spec(self) -> None:
-        """The designer's table, asserted row by row (2026-09-13).
+        """The designer's table, asserted row by row.
 
         weapon only                   RED     no Miner, no power on the far island
         weapon + Miner                YELLOW  crossable by hovering the rift lab
@@ -286,10 +269,8 @@ class TestAccess(CW4TestBase):
         weapon + Miner + Pylon        GREEN
         weapon + Miner + Porter       GREEN
 
-        Every row matters. Drop the Miner to soft and row 1 goes yellow; put
-        Platform in the logic group and row 3 goes green; make the movers hard
-        and rows 2 and 3 go red - which is the v0.1.8 bug that turned the whole
-        planet red the moment it unlocked.
+        Every row matters: a soft Miner turns row 1 yellow, Platform in the
+        logic group turns row 3 green, and hard movers turn rows 2 and 3 red.
         """
         from ..rules import location_requirements
 
@@ -308,7 +289,7 @@ class TestAccess(CW4TestBase):
         self.assertEqual("GREEN", colour({"Cannon", "Miner", "Porter"}))
 
     def test_not_my_mars_cache_stays_free(self) -> None:
-        # The mission got harder; its cache must not. Not My Mars waives the
+        # Not My Mars's mission needs a Miner; its cache must not. It waives the
         # mission's requirements for its cache, which is what lets it open a
         # seed - and a starter-eligible mission whose cache silently acquired a
         # Miner requirement would break generation's opening.
@@ -335,13 +316,8 @@ class TestAccess(CW4TestBase):
         # "platforms require liftic, so they need the factory and refinery item
         # before they can be used. flows into logic." Same for beacons.
         #
-        # Asserted through the CLAUSE, not by holding a platform and hoping: for
-        # prerequisite P needed by a subset S of group G, the expansion is
-        # G AND ((G - S) OR P), so the group survives and a second clause makes
-        # you pay for P only if you are relying on S. Holding a Platform with no
-        # factory used to read as satisfied, because the old code added the
-        # prerequisite only when EVERY option shared it - which meant it added
-        # it to nobody.
+        # Asserted through the clause rules._expand emits, not by holding a
+        # platform and hoping.
         from ..rules import requirements_for_kind
         groups = requirements_for_kind(11, "Nullify")  # Shattered
         self.assertIn(["Porter", "Platform"], groups)
@@ -352,25 +328,19 @@ class TestAccess(CW4TestBase):
 
     # ---------------------------------------------------------------- per instance
     #
-    # An instance is a SPECIFIC structure now, ordered by map cell
-    # ((cellY, cellX) ascending, matching InstanceIndex.Assign in the mod), not
-    # "the Nth one you completed". Every index asserted below came from
-    # tools/instance-dump.sh; see the worksheet for cell-to-structure mapping.
+    # An instance is a specific structure, ordered by map cell ((cellY, cellX)
+    # ascending, as InstanceIndex.Assign in the mod). Every index asserted below
+    # came from tools/instance-dump.sh (proven: campaign-instance-cells,
+    # docs/proven-requirements.json).
     #
-    # Each of these asserts BOTH halves. A flat per-objective rule would satisfy
-    # the negative assertions and be wrong about the rest, and a missing rule
-    # would satisfy the positives and be wrong about the hard instances - so
-    # only a test that pins both can tell the three apart.
+    # Each of these asserts BOTH halves: a flat per-objective rule satisfies the
+    # negative assertions and a missing rule the positives, so only a test that
+    # pins both can tell them apart.
 
     def test_sequence_nullify_is_keyed_to_specific_targets(self) -> None:
         # Instances 6 and 11 are the two top-left creep emitters, cells (17,76)
         # and (35,124): "you can nullify the 2 creep emitters in the top left
         # side of the map without anything special (need weapon)".
-        #
-        # This is THE case that killed the old cumulative tier table: the two
-        # easy targets sort to 6 and 11, right through the middle. A table
-        # reading "instances up to 2 are easy" would have made the cheap pair
-        # instances 1 and 2, which are two of the bottom-right cluster.
         self.collect_all_but(["Chronat"])
         for easy in (6, 11):
             self.assertTrue(self.can_reach_location(f"Sequence - Nullify {easy}"))
@@ -387,9 +357,8 @@ class TestAccess(CW4TestBase):
     def test_sequence_top_right_targets_accept_a_mover_instead_of_the_beacon(self) -> None:
         # "The top right 3 (blob, 2 emitters) either need to go through the dark
         # tower (beacon) with normal towers, or pylon/porter/platform can get
-        # you up there." With neither, they are unreachable - and the five that
-        # are genuinely IN the darkness stay unreachable too, while the
-        # bottom-right four and the easy pair do not care.
+        # you up there." With neither, the top-right three are unreachable,
+        # while the bottom-right four do not care.
         self.collect_all_but(["Chronat", "Pylon", "Porter", "Platform"])
         for either in (12, 13, 14):
             self.assertFalse(self.can_reach_location(f"Sequence - Nullify {either}"))
@@ -400,8 +369,7 @@ class TestAccess(CW4TestBase):
         # Cell (239,89) sorts to instance 1 - "The 2nd item in the right side is
         # burried below ground (needs terp)". Cell (89,125) sorts to instance 2
         # - "the item on the top left middle" needs only a weapon. An
-        # objective-wide Terp, which is what this used to be, claimed BOTH were
-        # buried.
+        # objective-wide Terp would claim both were buried.
         self.collect_all_but(["Terp"])
         self.assertFalse(self.can_reach_location("Sequence - Cache 1"))
         self.assertTrue(self.can_reach_location("Sequence - Cache 2"))
@@ -422,21 +390,17 @@ class TestAccess(CW4TestBase):
         self.assertIn(["Terp"], physical)
 
     def test_farsite_free_cache_is_the_one_nearest_the_rift_lab(self) -> None:
-        # Cells (66,51) and (150,63) sort to instances 1 and 2. "The one nearest
-        # to the rift lab is the only free one. since you can't move the rift
-        # lab you need a weapon to get to the 2nd item (right side)" - and
-        # (150,63) is the right-hand one, so the waiver belongs to instance 1.
-        #
-        # This is what lets Farsite open a seed at all, so the positive half
-        # matters as much as the negative.
+        # The waiver belongs to instance 1, the cache nearest the rift lab
+        # (derivation on rules.WAIVES_INSTANCE). This is what lets Farsite open
+        # a seed, so the positive half matters as much as the negative.
         self.collect_all_but(["Cannon", "Mortar"])
         self.assertTrue(self.can_reach_location("Farsite - Cache 1"))
         self.assertFalse(self.can_reach_location("Farsite - Cache 2"))
 
     def test_wallis_needs_a_cannon_specifically(self) -> None:
-        # "You Need Snipers to do anything in this level... I think Mortars and
-        # Snipers only is not possible (red)." OFFENSE's "Cannon or Mortar" is
-        # not enough, so a mortar-only seed must not treat Wallis as openable.
+        # OFFENSE's "Cannon or Mortar" is not enough here, so a mortar-only seed
+        # must not treat Wallis as openable (proven: wallis-needs-cannon-and-sniper,
+        # docs/proven-requirements.json).
         from ..rules import mission_requirements
         self.assertIn(["Cannon"], mission_requirements(18))
         self.assertIn(["Cannon"], mission_requirements(18, physical=True))
@@ -458,11 +422,8 @@ class TestAccess(CW4TestBase):
                       location_requirements("Wallis - Totem 1", 18, physical=True))
 
     def test_wallis_nullify_is_flat_across_its_nine_targets(self) -> None:
-        # The old tier said "the first 2, maybe even 4" could be done with less,
-        # which is an ORDER claim and cannot survive per-structure identity. The
-        # designer withdrew it ("Ignore my 'first 2/4 enemies' line"), so all
-        # nine carry the same rule now - asserted, because a leftover tier would
-        # otherwise sit there quietly applying to arbitrary structures.
+        # Per-structure instances cannot carry an order claim, so all nine share
+        # one rule - asserted so no tier can apply to arbitrary structures.
         from ..rules import location_requirements
         first = location_requirements("Wallis - Nullify 1", 18)
         for i in range(2, 10):
@@ -481,11 +442,9 @@ class TestAccess(CW4TestBase):
         self.assertNotIn("Home - Cache 1", data["location_requirements"])
 
     def test_slot_data_carries_nothing_the_mod_does_not_read(self) -> None:
-        # Removed 2026-10-20. The mod deserialised these and never read them:
-        # titles come from its own generated table, a mission's requirements
-        # reach the tracker as its locations' requirements, and the ERN count
-        # was always multiplied by 1. A key nobody reads is a promise nobody
-        # keeps, so they stay out.
+        # The mod reads none of these: titles come from its own generated table
+        # and a mission's requirements reach the tracker as its locations'
+        # requirements. A key nobody reads is a promise nobody keeps.
         data = self.world.fill_slot_data()
         for key in ("mission_requirements", "mission_titles", "span_missions",
                     "ern_per_item"):
@@ -499,8 +458,9 @@ class TestAccess(CW4TestBase):
         self.assertEqual(len(real), 236)
 
     def test_every_instance_of_a_type_shares_its_rule(self) -> None:
-        # Logic cannot tell one totem from another, so all of a mission's totems
-        # carry the same requirement.
+        # Instances share their type's rule unless rules.OBJECTIVE_INSTANCE_EXTRA,
+        # _SOFT or WAIVES_INSTANCE names them. We Know Nothing has no instance
+        # entry, so its four totems must match.
         data = self.world.fill_slot_data()
         reqs = data["location_requirements"]
         for i in range(1, 5):
@@ -522,7 +482,7 @@ class TestAccess(CW4TestBase):
 
     def test_instance_counts_match_the_survey(self) -> None:
         names = [loc.name for loc in self.multiworld.get_locations(self.player)]
-        # War and Peace has 8 totems, the most of any mission.
+        # War and Peace has 8 totems, the most of any campaign mission.
         self.assertIn("War and Peace - Totem 8", names)
         self.assertNotIn("War and Peace - Totem 9", names)
         # Founders has 17 nullify targets.
@@ -534,8 +494,10 @@ class TestAccess(CW4TestBase):
         self.assertFalse([n for n in names if n.endswith(" - Hold")])
 
     def test_archon_needs_nullifier_and_shield(self) -> None:
-        # Both from hedged worksheet notes, both treated as required: an enemy
-        # that shuts off energy production, and constant creeper rain.
+        # Both from hedged worksheet notes, both treated as required
+        # (rules.MISSION_EXTRA[12]). Asserts only that the totem is unreachable
+        # without both and reachable with both; it does not show each is needed
+        # on its own.
         for missing in ("Nullifier", "Shield"):
             with self.subTest(missing=missing):
                 self.assertAccessDependency(
@@ -545,17 +507,18 @@ class TestAccess(CW4TestBase):
                 )
 
     def test_snipers_gate_only_where_stated(self) -> None:
-        # Snipers are nice-to-have almost everywhere, and a hard requirement on
-        # exactly two missions, each for a stated reason:
+        # Snipers are nice-to-have almost everywhere, and a MISSION-WIDE
+        # requirement on exactly two missions, each for a stated reason:
         #
         #   16 The Compound - saw blades "can only be killed with snipers. You
         #      need snipers to get past them. no way to do any objectives
         #      without."
         #   18 Wallis - "You need snipers to actually do this level as a hard
-        #      requirement. (regardless of energy/weapons)" (2026-09-03).
+        #      requirement. (regardless of energy/weapons)"
         #
-        # Wallis was added after the map review; before that this test asserted
-        # "only 16" and it is the reason that change could not slip in quietly.
+        # Sequence (17) needs them per objective (its nullifies, Reclaim and
+        # buried cache, and so its Mission Complete), which this mission-wide
+        # check does not cover.
         from ..rules import mission_requirements
         MISSION_WIDE = {16, 18}
         for n in range(1, 21):
@@ -576,19 +539,15 @@ class TestAccess(CW4TestBase):
                     self.assertNotIn("Missile Launcher", group)
 
     def test_miner_appears_only_where_verified(self) -> None:
-        # Economy is NOT outside logic any more, and the exceptions are all
-        # traceable to a specific play or map review.
-        #
-        # The anchor still holds: Tower of Darkness was played on 2026-08-31
-        # with exactly its logic requirements and no Miner - "Yes very doable
-        # with no miners on Tower of Darkness. not a requirement." A later map
-        # review suggested miners were needed there after all, and the designer
-        # ruled that the controlled play wins (2026-09-03), so m15 stays clear.
+        # Miner gates only these missions, each traceable to a specific play or
+        # map review. Tower of Darkness stays clear: proven:
+        # tower-of-darkness-beatable-without-miner (docs/proven-requirements.json);
+        # a controlled play outranks a later map review.
         #
         # Where Miner IS in logic, and why:
         #
-        #   3  Not My Mars       HARD, mission-wide since 2026-09-13 - islands,
-        #                        towers cannot carry the energy
+        #   3  Not My Mars       HARD, mission-wide - islands, towers cannot
+        #                        carry the energy
         #   4  Ruins Repurposed  SOFT - same energy problem, one notch easier
         #   8  Serious           one of three OR alternatives past its wall
         #   17 Sequence          HARD on the Reclaim, SOFT on the twelve
@@ -634,14 +593,15 @@ class TestAccess(CW4TestBase):
         # red. If a Miner requirement leaks into the physical layer there, the
         # tracker starts calling a reachable check unreachable.
         #
-        # Ever After and Sequence's Reclaim are different: the designer stated
-        # those as hard requirements, so a Miner there is physical on purpose.
+        # Ever After and Sequence's Reclaim are different. Ever After's Miner is
+        # the designer's stated hard requirement; Sequence's Reclaim needs every
+        # target, so the Miner that is soft per instance is hard there
+        # (rules.OBJECTIVE_OWN[(17, "Reclaim")]). A Miner in either is physical
+        # on purpose.
         # Wallis is in PHYSICAL_OK but its Miner is soft (MISSION_SOFT), which
         # test_wallis_miner_is_yellow_not_red pins.
-        # Mission 3 moved OUT of the soft set on 2026-09-13: "weapon only is
-        # red" makes the Miner physical on Not My Mars. Ruins Repurposed keeps
-        # the soft treatment - that one is still "doable, but it's hard
-        # mode/out of logic".
+        # Not My Mars's Miner is physical ("weapon only is red"); Ruins
+        # Repurposed's stays soft ("doable, but it's hard mode/out of logic").
         PHYSICAL_OK = {3, 17, 18, 20}
         SOFT_ONLY = {4}
         from ..rules import requirement_groups
@@ -674,10 +634,8 @@ class TestAccess(CW4TestBase):
 
     def test_reclaim_always_needs_a_nullifier(self) -> None:
         # Reclaim is "clear the map", and nothing clears while a source is still
-        # producing. Encoded per-mission it covered only We Were Never Alone,
-        # leaving nine of eleven Reclaim checks asking for a weapon alone -
-        # found when Hints' Reclaim was the last check logic thought a lone
-        # Mortar could take (designer, 2026-09-03).
+        # producing - see rules.requirements_for_kind; proven:
+        # hints-reclaim-needs-nullifier (docs/proven-requirements.json).
         #
         # Required in BOTH layers: this is physics, not a logic preference, so a
         # Reclaim check with no Nullifier is red rather than yellow.
@@ -700,9 +658,9 @@ class TestAccess(CW4TestBase):
         self.assertEqual(11, seen, "expected 11 Reclaim checks")
 
     def test_reclaim_does_not_hard_require_anti_air(self) -> None:
-        # The designer's call, 2026-09-03: Nullifier type-wide, but anti-air
-        # stays in the casual tier rather than becoming a hard requirement on
-        # spore missions. Pinned so it cannot drift in quietly.
+        # Anti-air stays in the casual tier rather than becoming a hard Reclaim
+        # requirement (rules.requirements_for_kind). Pinned so it cannot drift
+        # in quietly.
         from ..rules import location_requirements, DEFENSIVE
         from ..locations import LOCATIONS_PER_MISSION
         for m in range(1, 21):
@@ -715,14 +673,10 @@ class TestAccess(CW4TestBase):
                                         f"{name} hard-requires anti-air")
 
     def test_sniper_on_tower_of_darkness_is_casual_only(self) -> None:
-        # The other half of the same verdict. First pass: snipers are "a little
-        # more important" on story15. Then, explicitly: "snipers are not needed,
-        # but nice to haves. you can beat the level without them."
-        #
-        # So this is NOT a hedge to be promoted later. Compare The Compound, where
-        # the note is absolute ("no way to do any objectives without") and the
-        # sniper IS in logic. story15 must therefore ask for a sniper under casual
-        # and NOT under standard - which is what this asserts in both directions.
+        # story15 is beatable without snipers (proven:
+        # tower-of-darkness-beatable-without-snipers, docs/proven-requirements.json),
+        # so the sniper belongs to casual only - not a hedge to promote later
+        # (reasoning on rules.CASUAL_DEFENSE_FROM). Asserted in both directions.
         from ..rules import mission_requirements
         self.assertNotIn(["Sniper", "Missile Launcher"], mission_requirements(15, casual=False))
         self.assertIn(["Sniper", "Missile Launcher"], mission_requirements(15, casual=True))
@@ -737,33 +691,193 @@ class TestAccess(CW4TestBase):
             self.assertTrue(classification(name) & ItemClassification.progression)
 
 
+class TestMissionCompleteRequirements(CW4TestBase):
+    """A Mission Complete check, and the Beaten event that counts toward the
+    finale, need everything every check of each REQUIRED objective needs:
+    per-instance rules and the type-wide Nullifier included
+    (rules.mission_complete_requirements)."""
+
+    # Every campaign Mission Complete outside Sequence and Archon's strict
+    # layer, keyed (mission, casual, physical). On these no per-instance rule
+    # of a required objective adds anything, so a change here is a change to
+    # the objective-wide rules and should be deliberate.
+    UNCHANGED = {
+        (1, False, False): [["Cannon", "Mortar"]],
+        (1, False, True): [["Cannon", "Mortar"]],
+        (1, True, False): [["Cannon", "Mortar"]],
+        (1, True, True): [["Cannon", "Mortar"]],
+        (2, False, False): [["Cannon", "Mortar"], ["Nullifier"]],
+        (2, False, True): [["Cannon", "Mortar"], ["Nullifier"]],
+        (2, True, False): [["Cannon", "Mortar"], ["Nullifier"]],
+        (2, True, True): [["Cannon", "Mortar"], ["Nullifier"]],
+        (3, False, False): [["Cannon", "Mortar"], ["Miner"],
+                            ["Pylon", "Porter"]],
+        (3, False, True): [["Cannon", "Mortar"], ["Miner"]],
+        (3, True, False): [["Cannon", "Mortar"], ["Miner"],
+                           ["Pylon", "Porter"]],
+        (3, True, True): [["Cannon", "Mortar"], ["Miner"]],
+        (4, False, False): [["Cannon", "Mortar"], ["Miner"]],
+        (4, False, True): [["Cannon", "Mortar"]],
+        (4, True, False): [["Cannon", "Mortar"], ["Miner"]],
+        (4, True, True): [["Cannon", "Mortar"]],
+        (5, False, False): [["Cannon", "Mortar"], ["Factory"]],
+        (5, False, True): [["Cannon", "Mortar"], ["Factory"]],
+        (5, True, False): [["Cannon", "Mortar"], ["Factory"]],
+        (5, True, True): [["Cannon", "Mortar"], ["Factory"]],
+        (6, False, False): [["Cannon", "Mortar"], ["Nullifier"]],
+        (6, False, True): [["Cannon", "Mortar"], ["Nullifier"]],
+        (6, True, False): [["Cannon", "Mortar"],
+                           ["Sniper", "Missile Launcher"], ["Nullifier"]],
+        (6, True, True): [["Cannon", "Mortar"], ["Nullifier"]],
+        (7, False, False): [["Cannon", "Mortar"], ["Factory"]],
+        (7, False, True): [["Cannon", "Mortar"], ["Factory"]],
+        (7, True, False): [["Cannon", "Mortar"],
+                           ["Sniper", "Missile Launcher"], ["Factory"]],
+        (7, True, True): [["Cannon", "Mortar"], ["Factory"]],
+        (8, False, False): [["Cannon", "Mortar"], ["Factory"]],
+        (8, False, True): [["Cannon", "Mortar"], ["Factory"]],
+        (8, True, False): [["Cannon", "Mortar"],
+                           ["Sniper", "Missile Launcher"], ["Factory"]],
+        (8, True, True): [["Cannon", "Mortar"], ["Factory"]],
+        (9, False, False): [["Cannon", "Mortar"], ["Factory"]],
+        (9, False, True): [["Cannon", "Mortar"], ["Factory"]],
+        (9, True, False): [["Cannon", "Mortar"],
+                           ["Sniper", "Missile Launcher"], ["Factory"]],
+        (9, True, True): [["Cannon", "Mortar"], ["Factory"]],
+        (10, False, False): [["Cannon", "Mortar"], ["Factory"]],
+        (10, False, True): [["Cannon", "Mortar"], ["Factory"]],
+        (10, True, False): [["Cannon", "Mortar"],
+                            ["Sniper", "Missile Launcher"], ["Factory"]],
+        (10, True, True): [["Cannon", "Mortar"], ["Factory"]],
+        (11, False, False): [["Cannon", "Mortar"], ["Nullifier"],
+                             ["Porter", "Platform"], ["Porter", "Factory"]],
+        (11, False, True): [["Cannon", "Mortar"], ["Nullifier"],
+                            ["Porter", "Platform"], ["Porter", "Factory"]],
+        (11, True, False): [["Cannon", "Mortar"],
+                            ["Sniper", "Missile Launcher"], ["Nullifier"],
+                            ["Porter", "Platform"], ["Porter", "Factory"]],
+        (11, True, True): [["Cannon", "Mortar"], ["Nullifier"],
+                           ["Porter", "Platform"], ["Porter", "Factory"]],
+        (12, False, False): [["Cannon", "Mortar"], ["Nullifier"], ["Shield"],
+                             ["Factory"], ["Terp"]],
+        (12, True, False): [["Cannon", "Mortar"], ["Nullifier"], ["Shield"],
+                            ["Sniper", "Missile Launcher"], ["Factory"],
+                            ["Terp"]],
+        (13, False, False): [["Cannon", "Mortar"], ["Factory"]],
+        (13, False, True): [["Cannon", "Mortar"], ["Factory"]],
+        (13, True, False): [["Cannon", "Mortar"],
+                            ["Sniper", "Missile Launcher"], ["Factory"]],
+        (13, True, True): [["Cannon", "Mortar"], ["Factory"]],
+        (14, False, False): [["Cannon", "Mortar"], ["Factory"]],
+        (14, False, True): [["Cannon", "Mortar"], ["Factory"]],
+        (14, True, False): [["Cannon", "Mortar"],
+                            ["Sniper", "Missile Launcher"], ["Factory"]],
+        (14, True, True): [["Cannon", "Mortar"], ["Factory"]],
+        (15, False, False): [["Cannon", "Mortar"], ["Nullifier"], ["Chronat"],
+                             ["Factory"]],
+        (15, False, True): [["Cannon", "Mortar"], ["Nullifier"], ["Chronat"],
+                            ["Factory"]],
+        (15, True, False): [["Cannon", "Mortar"],
+                            ["Sniper", "Missile Launcher"], ["Nullifier"],
+                            ["Chronat"], ["Factory"]],
+        (15, True, True): [["Cannon", "Mortar"], ["Nullifier"], ["Chronat"],
+                           ["Factory"]],
+        (16, False, False): [["Cannon", "Mortar"], ["Sniper"], ["Factory"],
+                             ["Terp"]],
+        (16, False, True): [["Cannon", "Mortar"], ["Sniper"], ["Factory"],
+                            ["Terp"]],
+        (16, True, False): [["Cannon", "Mortar"], ["Sniper"], ["Factory"],
+                            ["Terp"]],
+        (16, True, True): [["Cannon", "Mortar"], ["Sniper"], ["Factory"],
+                           ["Terp"]],
+        (18, False, False): [["Sniper"], ["Cannon"], ["Miner"], ["Terp"]],
+        (18, False, True): [["Sniper"], ["Cannon"], ["Terp"]],
+        (18, True, False): [["Sniper"], ["Cannon"], ["Miner"], ["Terp"]],
+        (18, True, True): [["Sniper"], ["Cannon"], ["Terp"]],
+        (19, False, False): [["Cannon", "Mortar"], ["Terp"], ["Chronat"],
+                             ["Factory"], ["Nullifier"], ["Platform", "Terp"],
+                             ["Terp", "Factory"]],
+        (19, False, True): [["Cannon", "Mortar"], ["Terp"], ["Chronat"],
+                            ["Factory"], ["Nullifier"], ["Platform", "Terp"],
+                            ["Terp", "Factory"]],
+        (19, True, False): [["Cannon", "Mortar"],
+                            ["Sniper", "Missile Launcher"], ["Terp"],
+                            ["Chronat"], ["Factory"], ["Nullifier"],
+                            ["Platform", "Terp"], ["Terp", "Factory"]],
+        (19, True, True): [["Cannon", "Mortar"], ["Terp"], ["Chronat"],
+                           ["Factory"], ["Nullifier"], ["Platform", "Terp"],
+                           ["Terp", "Factory"]],
+        (20, False, False): [["Miner"], ["Cannon"], ["Mortar"], ["Nullifier"],
+                             ["Factory"]],
+        (20, False, True): [["Miner"], ["Cannon"], ["Mortar"], ["Nullifier"],
+                            ["Factory"]],
+        (20, True, False): [["Miner"], ["Cannon"], ["Mortar"],
+                            ["Sniper", "Missile Launcher"], ["Nullifier"],
+                            ["Factory"]],
+        (20, True, True): [["Miner"], ["Cannon"], ["Mortar"], ["Nullifier"],
+                           ["Factory"]],
+    }
+
+    def test_sequence_mission_complete_carries_the_buried_cache(self) -> None:
+        # Sequence's only required objective is Collect, and its Cache 1 is
+        # buried: a hard Terp, plus the Nullifier and Sniper that logic assumes
+        # for the approach (rules.OBJECTIVE_INSTANCE_EXTRA and _SOFT).
+        from ..rules import mission_complete_requirements
+        self.assertIn(["Terp"], mission_complete_requirements(17, physical=True))
+        logical = mission_complete_requirements(17)
+        for group in (["Terp"], ["Nullifier"], ["Sniper"]):
+            self.assertIn(group, logical)
+
+    def test_sequence_cannot_be_beaten_without_the_buried_cache(self) -> None:
+        names = ("Sequence - Mission Complete", "Sequence - Beaten")
+        self.collect_by_name(["Cannon", "Mission Unlock: Sequence"])
+        for name in names:
+            self.assertFalse(self.can_reach_location(name), name)
+        # The approach alone is not enough: the cache is still buried.
+        self.collect_by_name(["Nullifier", "Sniper"])
+        for name in names:
+            self.assertFalse(self.can_reach_location(name), name)
+        self.collect_by_name(["Terp"])
+        for name in names:
+            self.assertTrue(self.can_reach_location(name), name)
+
+    def test_archon_strict_mission_complete_carries_the_far_cache(self) -> None:
+        # The far cache's physical route, a Pylon or a Shield, reaches the
+        # strict layer. In logic the Shield is already required mission-wide.
+        from ..rules import location_requirements, mission_complete_requirements
+        self.assertIn(["Pylon", "Shield"],
+                      location_requirements("Archon - Cache 1", 12, physical=True))
+        self.assertIn(["Pylon", "Shield"],
+                      mission_complete_requirements(12, physical=True))
+
+    def test_every_other_mission_complete_is_unchanged(self) -> None:
+        from ..rules import mission_complete_requirements
+        for (n, casual, physical), want in self.UNCHANGED.items():
+            with self.subTest(mission=n, casual=casual, physical=physical):
+                self.assertEqual(want,
+                                 mission_complete_requirements(n, casual, physical))
+
+
 class TestMovementRequirements(CW4TestBase):
     """Objectives that cannot be reached without a way to move things around the
     map, and the OR-group form of that requirement.
 
-    Each test collects everything EXCEPT the movers, so the mover is the only
-    missing piece. Asserting from an empty inventory would pass for the wrong
-    reason - these missions also need a weapon and a Nullifier, either of which
-    would make the location unreachable on its own.
+    Each test collects everything except Porter and Platform, the movers
+    Shattered accepts, so the mover is the only missing piece. From an empty
+    inventory the missing weapon would make the location unreachable on its
+    own, and the test would pass for the wrong reason.
 
-    Not My Mars used to be the fixture here and no longer is: its mover
-    requirement was withdrawn on 2026-09-09 ("can get the totems and nullify
-    with just cannons"). Worth noting what that exposed - the negative test
-    failed, as it should, while the POSITIVE one kept passing, because "holding
-    a Platform, the totem is reachable" is equally true of a mission with no
-    requirement at all. A fixture where the right and wrong answers coincide is
-    not a fixture.
+    The fixture needs a mission whose mover requirement is hard. Not My Mars's
+    is logic-only: rules.MISSION_SOFT[3] asks for a Pylon or Porter, never a
+    Platform, and physically none is needed (proven: not-my-mars-mover-is-soft,
+    docs/proven-requirements.json).
     """
 
     MOVERS = ["Pylon", "Porter", "Platform"]
 
     def test_shattered_third_totem_needs_a_mover_but_the_first_two_do_not(self) -> None:
-        # "You can get 2 of the 3 totems with a refinery (greenar crystal), and
-        # factory. To get to the Enemy (nullify), and the 3rd totem you either
-        # need porter, or platform to cross space."
-        #
-        # The tier is the whole point. A flat per-objective rule would satisfy
-        # the third assertion while wrongly failing the first two.
+        # Same assertions as TestAccess.test_shattered_needs_movement_for_the_THIRD_totem_only,
+        # which carries the worksheet quote.
         self.collect_all_but(["Porter", "Platform"])
         self.assertTrue(self.can_reach_location("Shattered - Totem 1"))
         self.assertTrue(self.can_reach_location("Shattered - Totem 2"))
@@ -785,16 +899,11 @@ class TestMovementRequirements(CW4TestBase):
 
 
 class TestLifticPrerequisites(CW4TestBase):
-    """Platforms and beacons run on liftic, so neither can be built before the
-    refinery and factory exist (one item now - the Factory unlocks the refinery).
+    """Platforms and beacons run on liftic, so neither can be built without the
+    Factory (which also unlocks the refinery).
 
-    The interesting case is a MIXED or-group. `Pylon or Porter or Platform` used
-    to demand the chain from nobody, because expansion only fired when every
-    option shared the prerequisite - so a lone Platform read as satisfied with no
-    Factory. It is now expressed as two clauses:
-
-        Pylon or Porter or Platform
-        Pylon or Porter or Factory
+    The interesting case is a MIXED or-group: it pays for the chain only on the
+    route that needs it. The clause form is documented on rules._expand.
     """
 
     # Shattered's Nullify is the fixture: [["Nullifier"], ["Porter", "Platform"]]
@@ -826,6 +935,9 @@ class TestLifticPrerequisites(CW4TestBase):
         )
 
     def test_a_porter_routes_around_it_too(self) -> None:
+        # Asserts Not My Mars - Totem 1 is reachable holding a Porter with no
+        # Pylon, Platform or Factory. Its mover group is Pylon or Porter
+        # (rules.MISSION_SOFT), so no liftic clause is involved here.
         self.collect_all_but(["Pylon", "Platform", "Factory"])
         self.assertTrue(
             self.can_reach_location("Not My Mars - Totem 1"),
@@ -833,9 +945,7 @@ class TestLifticPrerequisites(CW4TestBase):
         )
 
     def test_shattered_nullify_platform_still_needs_the_factory(self) -> None:
-        # Written when this class's fixture was Not My Mars, and one where the
-        # totems require a Factory outright while the nullifies did not. LOC is
-        # Shattered - Nullify 1 now too, so this repeats
+        # Same location and inventory as
         # test_a_lone_platform_is_not_enough_without_the_factory.
         self.collect_all_but(["Porter", "Factory"])
         self.assertFalse(
@@ -848,11 +958,6 @@ class TestLifticPrerequisites(CW4TestBase):
         # ["Terp", "Factory"] alongside, meaning "pay for the platform, or route
         # around it". Remove BOTH the Terp and the Factory and neither half is
         # available: the Terp route is gone and the Platform route is unbuilt.
-        #
-        # This replaces a test that asserted the Factory was needed with only
-        # the Factory removed. That was right while Platform was the sole route
-        # and is wrong now - a lone Terp crosses without any greenar at all,
-        # which is the next test.
         self.collect_all_but(["Terp", "Factory"])
         self.assertFalse(
             self.can_reach_location("Founders - Nullify 1"),
@@ -860,10 +965,9 @@ class TestLifticPrerequisites(CW4TestBase):
         )
 
     def test_founders_crosses_by_either_platform_or_terp(self) -> None:
-        # The designer's correction, 2026-09-14: "the enemy actually builds a
-        # land bridge to the starting island, the problem is that it's too bumpy
-        # to put weapons on it normally." A Terp fixes the bumps, so it is a full
-        # route and not hard mode.
+        # A Terp flattens the enemy's land bridge, so it is a full route, not
+        # hard mode (proven: founders-land-bridge-terp-crossing,
+        # docs/proven-requirements.json).
         self.collect_all_but(["Platform"])
         self.assertTrue(
             self.can_reach_location("Founders - Nullify 1"),
@@ -888,7 +992,8 @@ class TestLifticPrerequisites(CW4TestBase):
 
     def test_founders_chasm_totems_take_the_terp_route_too(self) -> None:
         # Instances 2, 3 and 4 are across the chasm; 1 and 5 are the
-        # starting-island pair. The three far ones carried a bare Platform.
+        # starting-island pair (proven: founders-starting-island-totems-are-1-and-5,
+        # docs/proven-requirements.json).
         self.collect_all_but(["Platform"])
         self.assertTrue(
             self.can_reach_location("Founders - Totem 2"),
@@ -904,3 +1009,68 @@ class TestLifticPrerequisites(CW4TestBase):
             self.can_reach_location("Founders - Totem 1"),
             "the starting-island totems never needed a crossing",
         )
+
+
+def _held_without_beaten(test: CW4TestBase) -> CollectionState:
+    """Every item except the Mission Beaten tokens, with no sweep.
+
+    The test base's collect sweeps after each item, and a sweep grants every
+    Beaten event whose mission is completable, so the count could not be held
+    below the gate. Here the test adds them one at a time.
+    """
+    state = CollectionState(test.multiworld)
+    for item in test.multiworld.get_items():
+        if item.name != BEATEN_ITEM:
+            state.collect(item, prevent_sweep=True)
+    return state
+
+
+class TestFoundersFinaleLockedChecks(CW4TestBase):
+    """The two Founders checks FinaleLock blocks along with the win need the
+    same Mission Beaten count as the Victory event. See
+    rules.FINALE_LOCKED_LOCATIONS.
+    """
+    GATED = ("Founders - Custom", "Founders - Nullify 11")
+
+    def reach(self, state: CollectionState, name: str) -> bool:
+        return state.can_reach(name, "Location", self.player)
+
+    def test_they_wait_for_the_mission_count(self) -> None:
+        needed = self.world.options.missions_for_finale.value
+        self.assertEqual(needed, 12)
+        state = _held_without_beaten(self)
+        tokens = [loc.item for loc in self.multiworld.get_locations(self.player)
+                  if loc.item and loc.item.name == BEATEN_ITEM]
+        self.assertGreaterEqual(len(tokens), needed)
+
+        for item in tokens[:needed - 1]:
+            state.collect(item, prevent_sweep=True)
+        self.assertFalse(self.reach(state, VICTORY_EVENT))
+        for name in self.GATED:
+            self.assertFalse(self.reach(state, name),
+                             f"{name} is reachable one mission short of the gate")
+
+        state.collect(tokens[needed - 1], prevent_sweep=True)
+        self.assertTrue(self.reach(state, VICTORY_EVENT))
+        for name in self.GATED:
+            self.assertTrue(self.reach(state, name),
+                            f"{name} stays shut with the gate's count met")
+
+    def test_no_other_founders_nullify_is_gated(self) -> None:
+        state = _held_without_beaten(self)
+        for i in range(1, 18):
+            name = f"Founders - Nullify {i}"
+            if name in self.GATED:
+                continue
+            self.assertTrue(self.reach(state, name),
+                            f"{name} needs no beaten missions")
+
+
+class TestFoundersFinaleLockedChecksGateOff(CW4TestBase):
+    options = {"missions_for_finale": 0}
+
+    def test_no_extra_rule_without_the_gate(self) -> None:
+        state = _held_without_beaten(self)
+        for name in TestFoundersFinaleLockedChecks.GATED:
+            self.assertTrue(state.can_reach(name, "Location", self.player),
+                            f"{name} is gated with missions_for_finale 0")

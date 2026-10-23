@@ -4,14 +4,7 @@ using Xunit;
 namespace CW4Archipelago.Core.Tests;
 
 /// <summary>
-/// Nullify progress is the count of SUPPRESSED targets.
-///
-/// The two earlier models both asked what was LEFT in
-/// GameSpace.nullifiableUnits, and that set never shrinks - measured on a save
-/// with nine targets nullified, all nine still present and alive, with the game
-/// reporting the objective complete. No nullify check had ever been sent by the
-/// counter. IsSuppressed() is what separates them: true on every target of that
-/// save, false on every target of a fresh start of the same mission.
+/// Nullify progress is the count of SUPPRESSED targets - see NullifyRules.
 /// </summary>
 public class NullifyRulesTests
 {
@@ -31,8 +24,8 @@ public class NullifyRulesTests
     [Fact]
     public void AResumedSaveCountsWhatIsAlreadySuppressed()
     {
-        // The reported case: load a save with every target nullified and all
-        // nine checks are owed at once, with no need to have watched it happen.
+        // A loaded save with every target nullified owes all nine checks at
+        // once, with no need to have watched it happen.
         Assert.Equal(9, NullifyRules.Completed(suppressed: 9, Locations));
     }
 

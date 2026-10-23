@@ -1,8 +1,8 @@
 """Estimate the fill failure RATE for any of the world's test configurations.
 
-casualrate.py samples exactly one class (TestCasualLogic), because casual was
-the configuration CI had failed on. Tightening logic can starve any of them, so
-this takes the class as an argument and defaults to sweeping all of them.
+casualrate.py samples exactly one class (TestCasualLogic). Tightening logic can
+starve any of them, so this takes the class as an argument and defaults to
+sweeping all of them.
 
 Every sweep runs a POSITIVE CONTROL first: a harness that silently is not
 running the test prints the same reassuring "0 failed" as a genuinely clean one,

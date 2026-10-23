@@ -11,8 +11,10 @@ Tower of Darkness by playing it.
   stays out of logic; snipers stay difficulty-tier, and explicitly not a hedge.
   Pinned by `test_sniper_on_tower_of_darkness_is_casual_only`. NOTE, added
   2026-09-17: the economy half of this answer has since been overturned -
-  `test_miner_appears_only_where_verified` pins a Miner requirement on six
-  missions. The citation here was to a test name that never existed.
+  `test_miner_appears_only_where_verified` limits Miner requirements to six
+  missions, Tower of Darkness not among them. The citation here also named a
+  second test for the economy half; it existed when this was written and was
+  removed on 2026-09-03 when Miner entered logic.
 - **Porter is `DeliveryPad` + `DeliveryDrone`**, both already whitelisted, both
   reading `=MINE`, with `ReportSkippedBuild` silent about them. No coverage gap
   ever existed.

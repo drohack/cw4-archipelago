@@ -3,19 +3,15 @@
 #
 # The game asks SpanNetworkPlanet.FakeIsMissionObjectiveComplete(guid, obj)
 # when it draws a planet, and the mod's FakeCompletePatch answers it from AP
-# state. It looked the objective up by its type-shaped name ("Home - Nullify"),
-# which per-instance locations ("Home - Nullify 1") no longer have - so for
-# Nullify, Totems and Collect it let the game answer from the LOCAL SAVE, and
-# only Reclaim and Custom ever reflected the multiworld. Nothing in the log
-# showed it: glyph colouring is a different code path, and it was right.
+# state - for per-instance objectives too (Nullify, Totems, Collect), not just
+# the single-check ones. Glyph colouring is a different code path, so the log
+# alone does not show this.
 #
 # This puts the map into a known AP state, then reads the answer back with the
 # debug plugin's "fake:dump", which calls the patched method itself. It asserts
 # BOTH directions, because the local save is whatever is on this machine: where
 # it says a mission is done, the unchecked and half-done objectives below catch
-# the bug (measured 2026-10-21: the old patch read Home's Nullify and Totems as
-# True from a completed local save); where it says not done, the checked ones
-# do.
+# an answer from the save; where it says not done, the checked ones do.
 #
 # Usage: tools/objective-complete-test.sh      (game must be CLOSED; needs
 #        CW4ApDebug installed beside the mod)

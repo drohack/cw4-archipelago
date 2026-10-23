@@ -1,9 +1,6 @@
 """Estimate the casual-logic fill failure RATE, cheaply.
 
-CI hit one FillError in TestCasualLogic.test_fill. Twenty-five runs of that
-exact configuration - old apworld on Archipelago 0.6.7 - all passed, so the
-failure is rare rather than systematic, and a rare failure needs a RATE before
-anyone can say whether it matters.
+A rare fill failure needs a RATE before anyone can say whether it matters.
 
 Runs the real test class in-process so a sample of hundreds is affordable;
 spawning `python -m unittest` per seed costs about four seconds each and makes
@@ -68,8 +65,7 @@ for i in range(N):
     result = unittest.TestResult()
     case.run(result)
     if result.errors or result.failures:
-        # The seed is in the subtest description the base attaches, and failing
-        # that, in the multiworld it built.
+        # The seed of the multiworld the case built.
         seed = None
         try:
             seed = case.multiworld.seed
@@ -91,4 +87,4 @@ if fails:
     print(f"    python ../tools/audit/repro_casual.py {fails[0]}", flush=True)
     print("NOTE repro_casual forces casual AFTER generate_early, so its RNG", flush=True)
     print("stream differs from the test base and a seed may not reproduce", flush=True)
-    print("there. This script is the faithful one.", flush=True)
+    print("there. The failure count above, from the test itself, is the faithful measurement.", flush=True)

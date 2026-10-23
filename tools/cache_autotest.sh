@@ -1,42 +1,18 @@
 #!/usr/bin/env bash
-# Collects an info cache FOR REAL, without a human, on every campaign mission
-# that has one.
+# Collects an info cache FOR REAL, without a human - the game collecting it
+# because a network reached it, not cache:destroy faking the consequence - on
+# every campaign mission with a required Collect objective, one boot per cache.
 #
-# This is the test cache-handtest.sh could not be. The check itself was always
-# scriptable - cache:destroy calls DestroyUnit and the location follows - but
-# that fakes the consequence. What could not be scripted was the PICKUP: the
-# game collecting a cache because your network reached it, which is the thing
-# the randomizer's Collect locations actually depend on.
-#
-# It works now, and four separate wrong theories had to die first. Recorded here
-# because each one looks reasonable and each cost a run:
-#
-#   "the units are ghosts"        No. spawn:/spawnat: place units the SIMULATION
-#                                 NEVER ADOPTS - no land claimed, no network, at
-#                                 any distance, on clear ground, paused, with
-#                                 instant build on. build: drives the game's own
-#                                 UnitBuildGhost (SetPosition then Build), which
-#                                 is the two calls a mouse click makes, and the
-#                                 resulting units are real.
-#   "the cache is buried"         No. World.GetCreeper on Home's cache cell
-#                                 reads 0 at tick zero.
-#   "the sim is running"          It was not. A mission is paused by owner main,
-#                                 and ADA's opening messages then re-pause it as
-#                                 owner gamemessage. Six minutes of game time
-#                                 took two minutes of wall clock only once both
-#                                 were cleared REPEATEDLY.
-#   "eleven cells is the range"   Horizontally. Tower range is 3D and height
-#                                 counts, so nine-cell hops that measure fine on
-#                                 a flat map dump are over range wherever the
-#                                 ground steps. build:chain now hops six by
-#                                 default and halves a hop that does not close
-#                                 the gap (DevCommands.Chain).
-#
-# An earlier version froze the creeper and made units indestructible: Home's
-# cache sits in a basin that floods early, and an unfrozen run lost towers
-# faster than the poll loop ran - mine went 4, 2, 1, 0. Both cheats are now OFF
-# (see "THE CHEATS ARE THE WHOLE DIFFICULTY" below), so a cache in creep is
-# expected NOT to be collected.
+# What makes it work:
+#   - build: drives the game's own UnitBuildGhost (SetPosition then Build), so
+#     the units are real; spawn: units are not -
+#     proven: spawned-units-not-adopted (docs/proven-requirements.json).
+#   - A booted mission is paused twice over, so the loop clears both pauses
+#     repeatedly - proven: booted-mission-pause-owners
+#     (docs/proven-requirements.json).
+#   - Tower range is 3D, so build:chain hops six by default and halves a hop
+#     that does not close the gap (DevCommands.Chain) -
+#     proven: tower-range-is-3d (docs/proven-requirements.json).
 #
 # Usage: tools/cache_autotest.sh [--instant] [storyN ...]   (game must be CLOSED)
 #
@@ -64,31 +40,22 @@ require_game
 # constantly confused:
 #
 #   BURIED under terrain   The game refuses collection outright, unaided. A Terp
-#                          is genuinely required. obj:dump prints buried=True by
+#                          is genuinely required. obj:dump prints `buried True` by
 #                          comparing the cache's cellHeight against
 #                          World.GetTerrain at its own cell.
 #   COVERED in creep       A lab and a line of towers cannot take these, because
 #                          you cannot hold ground in creep without fighting it
 #                          back. obj:dump prints the creeper depth on the cell.
 #
-# THE CHEATS ARE THE WHOLE DIFFICULTY, which is why two of them are off. An
-# earlier version froze the creeper and made units indestructible, and collected
-# Tower of Darkness' cache - which sits in creep - with nothing but a rift lab
-# and towers. That is not possible in play, and a harness that reports it as a
-# pickup is worse than no harness. Instant build is off by default as well
-# (--instant turns it on): it skips the wait, not the reachability, but see
-# --instant above for the one-frame pickup it allows.
+# The cheats are OFF (instant build only with --instant): with the creeper
+# frozen and units indestructible, a cache sitting in creep reads as
+# collectable with nothing but a rift lab and towers, which play does not
+# allow.
 #
-# WHAT THE QUESTION ACTUALLY IS, once the cheats are off: "is this cache
-# trivially reachable at tick zero, with nothing but a rift lab and towers?"
-#
-# The chain lands the lab on the nearest cell the game will ACCEPT one, which is
-# a footprint test and not a safety one - build:scan finds legal cells spread
-# right across the map, so on a hostile map it will happily land next to the
-# cache and be eaten. That is the correct answer rather than a flaw: a player
-# lands somewhere safe and fights across, and a cache that needs that is a cache
-# whose logic requirements matter. A PASS here means the opposite - no items
-# needed, the cache is simply sitting there.
+# So the question is: "is this cache trivially reachable at tick zero, with
+# nothing but a rift lab and towers?" The lab lands on the nearest cell the game
+# ACCEPTS (a footprint test, not a safety one), so on a hostile map it may be
+# eaten - the correct answer: that cache's logic requirements matter.
 #
 # Sequence is the shape to keep in mind: one cache under creep, the other under
 # creep AND land, and no lab site near either. Both must fail.
@@ -106,12 +73,8 @@ SHOTS="$REPO/.aptest/cache-autotest"
 rm -rf "$SHOTS"; mkdir -p "$SHOTS"
 
 pass=0; fail=0
-# A FAIL gets a screenshot, because the log cannot show what the board looks
-# like and every wrong turn in building this was diagnosed from one: a ghost
-# still in hand reading as a second rift lab, ADA's dialogs holding the sim at
-# Time 0:05 while the harness happily polled for two minutes, and a tower line
-# that stopped beside the cache instead of on it. Needs a WINDOWS path - shot:
-# with an MSYS one logs a cheerful line and writes nothing.
+# A FAIL gets a screenshot - the log cannot show the board. shot: needs a
+# WINDOWS path (an MSYS one logs success and writes nothing).
 check() { if [ "$2" = "0" ]; then echo "  PASS  $1"; pass=$((pass+1));
           else echo "  FAIL  $1"; fail=$((fail+1))
                apsend "shot:$(cygpath -w "$SHOTS")\\$m.png" 6
@@ -120,12 +83,10 @@ apsend()  { printf '%s\n' "$1" > "$AP_CMD";  sleep "${2:-3}"; }
 devsend() { printf '%s\n' "$1" > "$DEV_CMD"; sleep "${2:-3}"; }
 collected() { grep -oE "mustCollect=[0-9]+/[0-9]+" "$GAME_LOG" | tail -1; }
 
-# ONE HARNESS AT A TIME, enforced rather than remembered. Two runs share one
-# game and one command file, and the result does not look like a crash - it
-# looks like wrong data: a run booted story2, another booted story18 over the
-# top of it, and the harness cheerfully reported Home's cache as buried at
-# (95,120), which is a different map's cache entirely. mkdir is the atomic test
-# in POSIX sh; the trap releases it however this exits.
+# One run at a time, enforced: two runs share one game and one command file
+# and produce wrong data, not a crash (docs/in-game-testing.md "Two ways a run
+# silently corrupts itself"). mkdir is the atomic test in POSIX sh; the trap
+# releases it however this exits.
 LOCK="$REPO/.aptest/cache-autotest.lock"
 mkdir -p "$REPO/.aptest"
 if ! mkdir "$LOCK" 2>/dev/null; then
@@ -140,7 +101,7 @@ rm -f "$AP_CMD" "$DEV_CMD"
 # ASSERT THE DEPLOYED PLUGIN IS CURRENT. dotnet cannot overwrite the DLL while
 # the game holds it, and the copy failure is a build error that scrolls past -
 # so a run can silently exercise the previous build and blame the change under
-# test. That happened, twice, and cost more than this check ever will.
+# test.
 built="$REPO/src/CW4DevTools/bin/Debug/CW4DevTools.dll"
 live="$GAME_DIR/BepInEx/plugins/CW4DevTools/CW4DevTools.dll"
 if [ -f "$built" ] && ! cmp -s "$built" "$live"; then
@@ -164,23 +125,17 @@ CFGEOF
 sleep 17
 
 # Set every cheat EXPLICITLY. set: writes the DevTools config, which persists
-# across runs, so an unset cheat is whatever the last session happened to leave
-# - that is how a previous probe "proved" infinite resources was off while the
-# store sat at 100000.
+# across runs, so an unset cheat is whatever the last session happened to
+# leave.
 devsend "set:instantbuild=$INSTANT" 2
 devsend "set:infiniteresources=off" 2
 devsend "set:indestructible=off" 2
 devsend "set:freezecreeper=off" 2
 
-# ONE RUN PER CACHE, not per mission. build:chain aims at whichever cache comes
-# first out of GameSpace.mustCollect, so on a two-cache map the other one was
-# never tested at all - and the two are routinely NOT alike. Sequence is the
-# case that forced this: its far-right cache is buried under land with no lab
-# site anywhere near it, and its top-left one sits under creep. A single
-# per-mission verdict cannot say that, and rules.py already keys its
-# requirements to the individual cache.
-#
-# Only one rift lab lands per mission, so each cache gets a fresh boot.
+# One run per cache, not per mission: two caches on one map routinely differ
+# (rules.py keys requirements per cache), and build:chain lands at most one rift
+# lab per mission, so each cache gets a fresh boot and a chain aimed at its own
+# cell.
 for m in $MISSIONS; do
   echo "== $m =="
   devsend "boot:$m" 22
@@ -227,11 +182,8 @@ for m in $MISSIONS; do
     mark
     devsend "build:chain $cxx $cyy" 8
     chain="$(since | grep -oE "DEVCMD build chain: lab .*" | tail -1)"
-    # HOW CLOSE THE CHAIN ACTUALLY GOT. Judging reachability from the cache's own
-    # cell is not enough and Far York Farm is the proof: its cache cell reads
-    # creeper 0, but the whole map around it is drowned, the tower line stalled
-    # 16 cells out, and the harness called that a failure to collect a "clear"
-    # cache. The route is part of the question, so measure it.
+    # Measure how close the chain got: a clear cache cell can sit behind
+    # drowned ground, so the route is part of the question.
     reach="$(printf '%s' "$chain" | grep -oE "[0-9]+ from" | grep -oE "[0-9]+")"
     [ -z "$reach" ] && reach=999
     if [ -z "$chain" ]; then

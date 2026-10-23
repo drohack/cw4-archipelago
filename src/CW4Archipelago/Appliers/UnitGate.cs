@@ -7,9 +7,10 @@ using UnityEngine.SceneManagement;
 namespace CW4Archipelago.Appliers;
 
 /// <summary>
-/// Enforces the allowed-unit whitelist on the live
-/// BuildUnitManager, with the proven no-flash hide + multi-frame reveal.
-/// Ported from the probe; driven by SlotState instead of a file whitelist.
+/// Enforces the allowed-unit whitelist (from SlotState) on the live
+/// BuildUnitManager: panes hidden at Game scene entry, then a multi-frame
+/// reveal. proven: build-panes-hidden-at-scene-entry-no-flash
+/// (docs/proven-requirements.json)
 /// </summary>
 public sealed class UnitGate
 {
@@ -43,14 +44,10 @@ public sealed class UnitGate
         ["sweeper"] = (b, v) => b.sweeperAvailable = v,
     };
 
-    /// <summary>Read side of <see cref="Setters"/>.
-    ///
-    /// Some missions GRANT a unit as part of their script - Farsite hands over
-    /// the Cannon. Writing the flag back to false every frame stops it being
-    /// built, but the game has already added its button to the build strip, and
-    /// nothing rebuilds the strip afterwards: the player sees a Cannon button
-    /// that does nothing, and switching panes does not clear it. Detecting the
-    /// grant is what lets us rebuild the strip once and drop the button.</summary>
+    /// <summary>Read side of <see cref="Setters"/>: lets Tick spot a locked
+    /// unit that is on - the mission's starting set on its first frame, or a
+    /// script grant that got past UnitGrantPatch - and rebuild the strip to drop
+    /// its button.</summary>
     private static readonly Dictionary<string, Func<BuildUnitManager, bool>> Getters = new()
     {
         ["riftlab"] = b => b.riftLabAvailable,
@@ -133,9 +130,10 @@ public sealed class UnitGate
         foreach (var kv in Setters)
         {
             bool want = allowed.Contains(kv.Key);
-            // A locked unit reading true means something else turned it on this
-            // frame - a mission script granting it. Note that BEFORE writing
-            // false, because after the write there is nothing left to see.
+            // A locked unit reading true was turned on since the last write:
+            // the mission's own starting set on its first frame, or a mission
+            // script granting it later. Note that BEFORE writing false, because
+            // after the write there is nothing left to see.
             if (!want && Getters.TryGetValue(kv.Key, out var read))
             {
                 bool live = false;
@@ -143,7 +141,7 @@ public sealed class UnitGate
                 if (live)
                 {
                     overrodeGrant = true;
-                    ModCore.Log.LogInfo($"UNITGATE: the mission granted '{kv.Key}', which is not unlocked - refusing it and rebuilding the strip");
+                    ModCore.Log.LogInfo($"UNITGATE: '{kv.Key}' is on in the mission but not unlocked - refusing it and rebuilding the strip");
                 }
             }
             kv.Value(bum, want);
@@ -250,8 +248,7 @@ public sealed class UnitGate
 /// every frame stops the unit being BUILT, but by then the game has already
 /// added its button to the build strip and nothing takes it away again: the
 /// player gets a button that does nothing, and switching panes does not clear
-/// it. UnitGate could rebuild the strip to remove it, which works but is a
-/// repair of a state that should never have existed.
+/// it. proven: missions-grant-units-by-script (docs/proven-requirements.json)
 ///
 /// BuildUnitManager.SetAvailable(string, bool) is the string-keyed entry point,
 /// which is what a mission script goes through. Refusing there means the flag
@@ -260,9 +257,9 @@ public sealed class UnitGate
 ///
 /// Only ever refuses a grant (value true) of a unit this slot has not unlocked;
 /// a mission turning something OFF is always honoured, and so is any grant of a
-/// unit the player legitimately has. If this patch fails to apply, Plugin
-/// TryPatch logs it and UnitGate's per-frame enforcement still blocks the
-/// build - the button comes back, but the unit stays unbuildable.
+/// unit the player legitimately has. If this patch fails to apply,
+/// Plugin.TryPatch logs it and UnitGate.Tick falls back to writing the flag
+/// back to false and rebuilding the strip when it sees the grant.
 /// </summary>
 [HarmonyPatch(typeof(BuildUnitManager), nameof(BuildUnitManager.SetAvailable))]
 public static class UnitGrantPatch

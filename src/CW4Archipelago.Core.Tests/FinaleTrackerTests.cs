@@ -38,8 +38,8 @@ public class FinaleTrackerTests
     [Fact]
     public void OtherMissions_AreUnaffectedByTheGate()
     {
-        // The gate must colour the finale only - greying anything else would
-        // misrepresent a mission the player can actually play.
+        // Only checks that a starter mission stays unlocked while the finale
+        // gate is unmet; it does not read TrackerRules.MissionStatus.
         var s = Beaten(0, 12);
         s.Hints.StarterMissions.Clear();
         s.Hints.StarterMissions.Add("story3");

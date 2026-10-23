@@ -10,6 +10,9 @@
 # the SPAN work, extracted from git, once from the working tree - and diffs the
 # real multidata: location ids, every placement, and slot_data.
 #
+# Against the default base, placements moved by later rule changes are expected:
+# see the PLACEMENTS note in tools/parity_check.py.
+#
 # Usage: tools/span-off-parity.sh [base-commit] [seed-count]
 set -u
 

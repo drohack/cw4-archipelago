@@ -6,23 +6,19 @@ using UnityEngine;
 namespace CW4DevTools;
 
 /// <summary>
-/// TOGGLING A CHEAT OFF MUST UNDO IT. Anything that CHANGES a game parameter
-/// snapshots the original on the first apply and restores it on release
-/// (AllBuildings, GameSpeed, FreezeCreeper); snapshots are dropped on mission
-/// change so one mission's values are never restored into another.
+/// The dev cheats, each toggled by config, hotkey or set:. The unit cheats
+/// (InstantBuild, InfiniteResources, Indestructible) touch only the player's
+/// units, never map content. FreezeCreeper, GameSpeed and AllBuildings are
+/// global, and the one-shots write fog and objectives.
 ///
-/// Cheats that GRANT something - a finished building, ammo, health, resources -
-/// are one-way by nature and are not undone; you cannot un-build a tower. That
-/// is fine as long as what they grant is VALID. It was not once: ware slots were
-/// filled with an invented 1000 rather than the unit's own capacity, which left
-/// sprayers believing they were full so they ignored porter deliveries - and
-/// switching the cheat off did not help, because the bad value was already
-/// written into the units. Grant real values, never plausible-looking ones.
+/// TOGGLING A CHEAT OFF MUST UNDO IT. Changed parameters are snapshotted on
+/// first apply and restored on release (AllBuildings, GameSpeed, Indestructible,
+/// the InfiniteResources energy ceiling); FreezeCreeper restores 1.0 (see
+/// CreeperMultiplierDefault). Snapshots are dropped on mission change so one
+/// mission's values are never restored into another.
 ///
-/// The cheats, each independently toggleable by config or hotkey. Every
-/// one is scoped to the PLAYER's units; enemies, creeper, terrain and mission
-/// objectives are never touched, so a mission still requires whatever it
-/// required - only the grind is removed.
+/// Grants (a finished build, ammo, health, energy) are not undone, so they
+/// must be valid values, never invented ones (see TopUpUnit).
 /// </summary>
 public static class DevTools
 {
@@ -63,9 +59,8 @@ public static class DevTools
         (b, v) => b.berthaAvailable = v,        (b, v) => b.sweeperAvailable = v,
     };
 
-    // Mirror of Setters for READING the flags, so AllBuildings can put back what
-    // the mission had. Without this, turning AllBuildings off left every building
-    // in the sidebar: the force stopped, but nothing restored the originals.
+    // Read side of Setters, in the same order, so AllBuildings can restore the
+    // mission's own flags.
     private static readonly List<Func<BuildUnitManager, bool>> Getters = new()
     {
         b => b.riftLabAvailable,
@@ -96,13 +91,12 @@ public static class DevTools
         b => b.sweeperAvailable
     };
 
-    /// <summary>Build keys for Getters, in the SAME ORDER. Paired here rather
-    /// than inline so the two cannot drift: a name list that silently slipped by
-    /// one would report every mission's availability wrongly and look fine.
+    /// <summary>Build-pane keys for Getters, in the SAME ORDER. DumpAvailability
+    /// checks the count, not the order, so an entry that slips by one reports
+    /// every mission wrongly and looks fine.
     ///
-    /// These are the lowercase build keys the game itself uses - the same
-    /// spelling BuildUnitManager.SetAvailable and the randomizer's UnitRules
-    /// expect.</summary>
+    /// The spelling matches BuildUnitManager.SetAvailable and the randomizer's
+    /// UnitRules.</summary>
     private static readonly string[] AvailabilityNames =
     {
         "riftlab", "tower", "pylon", "miner", "factory", "ernportal",
@@ -115,17 +109,16 @@ public static class DevTools
     /// <summary>What THIS mission makes available, as the mission set it.
     ///
     /// The point is the negative: a map that does not offer a Terp cannot
-    /// require one, so this prunes a map's possible requirements exactly rather
-    /// than by inference - which is the whole problem with 26 SPAN maps nobody
-    /// has played.
+    /// require one.
     ///
-    /// TWO LIMITS, both real:
+    /// TWO LIMITS:
     ///   - This is the set AT BOOT. Some missions grant units on player
     ///     progress, so a unit absent here may still arrive later.
     ///   - The randomizer's UnitGate rewrites all 26 flags every frame, so with
     ///     it installed this reports the AP-allowed set instead. Park it.
     /// Reports whether AllBuildings is forcing the flags, because that would
-    /// make every mission look identical and the reading worthless.</summary>
+    /// make every mission look identical and the reading worthless.
+    /// proven: buildings-dump-reports-real-availability (docs/proven-requirements.json)</summary>
     public static void DumpAvailability()
     {
         var gs = GameSpace.instance;
@@ -160,30 +153,21 @@ public static class DevTools
     private static bool _forcedAll;
 
 
-    // Which units count as "yours". This has to be a name list, and getting it
-    // right took three wrong turns worth recording:
+    // Data names (GetDataName, matched case-insensitively) that are the
+    // player's. A whitelist on purpose: missing a player building is an
+    // annoyance, but missing a HOSTILE type would make an emitter
+    // indestructible. Neither UnitManager.enemy nor UnitConstants.ENEMY tells
+    // player from enemy (proven: enemy-flags-do-not-identify-hostiles,
+    // docs/proven-requirements.json).
     //
-    //  1. UnitManager.enemy is not a player/enemy discriminator - hostile Pod,
-    //     Ultrac and SuperTower all report false, only Emitter reports true.
-    //  2. UnitConstants.ENEMY (the per-TYPE flag in UnitData) reads false for
-    //     all 88 unit types, so it is a default template, not per-map truth.
-    //  3. THE BUILD-PANE KEYS ARE NOT UNIT NAMES. The registry holds 88 names
-    //     and none of them are "pylon", "miner" or "porter" - so filtering on
-    //     those keys silently skipped exactly those buildings and every cheat
-    //     passed them over. Build ghosts gave the real names:
-    //         riftlab -> CommandBase      pylon      -> TowerBridge
-    //         miner   -> Collector        ernportal  -> ERNInterface
-    //     Both spellings are listed below and matched case-insensitively, so
-    //     either works.
-    //
-    // A whitelist is deliberate over a blacklist: missing one of the player's
-    // buildings is a visible annoyance, but missing one HOSTILE type would make
-    // an emitter indestructible. If a building is being skipped, DumpUnits
-    // (Home) prints its real name and this filter's verdict - add it here.
-    //
-    // The randomizer hit the identical bug in GameUtil.IsPlayerUnit; the shared
-    // write-up is docs/research-findings.md, "Unit naming". This plugin keeps its
-    // own copy because it must not depend on the randomizer.
+    // Only registry names match. GetDataName never returns a build-pane key,
+    // and CMOD units report a GUID, so these entries match nothing: riftlab,
+    // pylon, miner, ernportal, porter (pane keys) and Airship, Bertha, Sweeper
+    // (CMODs, caught by IsPlayerCmod); see also proven:
+    // unit-registry-lacks-pane-keys (docs/proven-requirements.json). If a
+    // building is skipped, DumpUnits (Home) prints its real name.
+    // See docs/research-findings.md "Unit naming: build-pane keys vs unit names".
+    // Own copy of GameUtil's list: this plugin must not depend on the randomizer.
     private static readonly HashSet<string> PlayerKeys = new(StringComparer.OrdinalIgnoreCase)
     {
         // Core base
@@ -212,12 +196,9 @@ public static class DevTools
             if (PlayerKeys.Contains(key)) return true;
 
             // CMOD units (airship, bertha, sweeper and any custom unit) report a
-            // GUID as their data name, never a name, so no name list can ever
-            // match them - which is why those three kept building normally while
-            // everything else was instant. Resolve the GUID through
-            // GameSpace.cmods: a CMod with a non-empty playerMenuUnitName is
-            // offered in the PLAYER's build menu, which is exactly the ownership
-            // test needed. Data-driven, so new custom units work for free.
+            // GUID as their data name, so no name list matches them. A CMod
+            // with a non-empty playerMenuUnitName is in the PLAYER's build
+            // menu, so it is the player's.
             return IsPlayerCmod(key);
         }
         catch { return false; }
@@ -346,17 +327,12 @@ public static class DevTools
         bool build = DevConfig.InstantBuild.Value;
         bool res = DevConfig.InfiniteResources.Value;
         bool tough = DevConfig.Indestructible.Value;
-        // Indestructible sets flags ON the unit, so releasing it needs one more
-        // pass to put them back - the same "turning it off must undo it" rule
-        // the other cheats follow. Without this term the early return below
-        // would skip that pass and leave the flags set for the rest of the
-        // mission, which is exactly the bug AllBuildings once had.
+        // Indestructible sets flags ON units, so turning it off needs one more
+        // pass to restore them; without this term the early return below would
+        // skip that pass.
         bool releaseTough = !tough && _toughApplied;
         if (!build && !res && !tough && !releaseTough) return;
 
-        // AllUnits covers gs.units AND gs.flyingUnits - flying units (the airship)
-        // are absent from gs.units, so iterating that alone left them untouched
-        // and the airship looked like it was merely "building slowly".
         try
         {
             foreach (var u in AllUnits(gs)) Apply(u, build, res, tough);
@@ -376,12 +352,10 @@ public static class DevTools
         if (u == null) return;
         try
         {
-            // Never touch map content. The name list cannot tell a player's
-            // SuperTower or Stash from one the MAP placed - both dumped as
-            // "MINE" - and an indestructible map object can make a mission
-            // unwinnable, which is the opposite of a survey aid. Anything present
-            // when the mission started is the map's; anything appearing later is
-            // the player's. Simple, and it closes the whole class.
+            // Never touch map content. PlayerKeys cannot tell a player's
+            // SuperTower or Stash from one the map placed, and an indestructible
+            // map object can make a mission unwinnable. Units present at
+            // mission start are the map's; later ones are the player's.
             if (IsPreExisting(u)) return;
 
             if (!IsPlayerUnit(u))
@@ -404,19 +378,12 @@ public static class DevTools
     private static readonly Dictionary<IntPtr, (bool Impervious, bool Uneven)> _savedTough = new();
     private static bool _toughApplied;
 
-    /// <summary>Keep one of the player's units alive.
-    ///
-    /// Holding health at maximum is NOT enough on its own, and platforms are the
-    /// case that proved it: CW4 has destruction paths that never reduce health.
-    /// UnitManager carries DESTROY_ON_UNEVEN_TERRAIN, which removes a unit
-    /// outright when the ground under it stops being flat, and Platform
-    /// overrides DestroyUnit. A health clamp cannot see either of those - the
-    /// unit simply disappears at full health.
-    ///
-    /// So drive the game's OWN switch, UnitManager.impervious, and lift the
-    /// terrain rule. The clamp stays as well, because impervious only stops NEW
-    /// damage: a unit already hurt when the cheat went on would otherwise stay
-    /// hurt and read as the cheat not working.</summary>
+    /// <summary>Keep one of the player's units alive: set impervious, clear
+    /// DESTROY_ON_UNEVEN_TERRAIN, and clamp health. Health alone misses the
+    /// destroy paths that never touch it (docs/research-findings.md "How a unit
+    /// dies: health is only one of the paths"). The clamp stays because
+    /// impervious only stops NEW damage.
+    /// proven: indestructible-needs-impervious-not-health (docs/proven-requirements.json)</summary>
     private static void MakeTough(UnitManager u)
     {
         try
@@ -452,10 +419,9 @@ public static class DevTools
     /// <summary>Finish a unit under construction. CompleteTheBuild(force) skips
     /// the remaining cost as well as the wait.
     ///
-    /// isBuilding is the correct and only signal here. A "does it have a build
-    /// bar" fallback was tried and removed: HasBuildBar/BuildBarCubes describe
-    /// the BAR (5 cubes on everything), not remaining progress, so it flagged
-    /// every finished building - including ones instant-built a frame earlier.
+    /// isBuilding is the only signal: HasBuildBar/BuildBarCubes describe the
+    /// bar, not progress, and are true on finished units too.
+    /// proven: hasbuildbar-true-on-finished-units (docs/proven-requirements.json)
     /// </summary>
     private static void FinishBuild(UnitManager u)
     {
@@ -463,14 +429,11 @@ public static class DevTools
         try { building = u.isBuilding; } catch { return; }
         if (!building) return;
 
-        // CompleteTheBuild(force: true) already skips the remaining cost. An
-        // ApplyBuildEnergy call here was belt-and-braces from a misdiagnosis and
-        // is one more write for no benefit.
         try { u.CompleteTheBuild(true); } catch { }
 
-        // One line per unit type: confirms which buildings InstantBuild reaches.
-        // This is how the pylon/miner miss was proven fixed - 'towerbridge' and
-        // 'collector' now appear; before the name fix they never did.
+        // One line per unit type, so the log shows which buildings InstantBuild
+        // reached. proven: instantbuild-reaches-pylon-and-miner
+        // (docs/proven-requirements.json)
         try
         {
             var key = u.GetDataName() ?? "?";
@@ -482,25 +445,16 @@ public static class DevTools
     private static readonly HashSet<string> _completed = new(StringComparer.OrdinalIgnoreCase);
     private static readonly HashSet<string> _skipped = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>A unit that is UNDER CONSTRUCTION but fails the player filter is
-    /// almost certainly one of the player's buildings whose real name is missing
-    /// from PlayerKeys. (The original justification here was "enemy structures do
-    /// not build", which is FALSE - Pod builds. The diagnostic is still worth
-    /// having, just for a weaker reason: a BUILDING unit that fails the filter is
-    /// usually, not always, one of the player's.) This is the diagnostic
-    /// that catches the next "pylon" without a false positive: it keys off
-    /// isBuilding, not off HasBuildBar (which is true on every finished unit).
+    /// <summary>A unit that is under construction but fails the player filter is
+    /// usually (Pod also builds, so not always) a player building missing from
+    /// PlayerKeys. Keyed on isBuilding, not HasBuildBar.
     ///
-    /// "porter" has no match in the game's 88-name registry, and the literal
-    /// "porter" in PlayerKeys can never match because GetDataName() only ever
-    /// returns a registry name - do not read its presence as coverage. Resolved
-    /// 2026-08-31: the PORTER button is DeliveryPadButton, and a hand-placed
-    /// porter dumps as DeliveryPad plus DeliveryDrone, both already below and both
-    /// reading =MINE. This warning stayed quiet about them, which is the proof.
+    /// A porter is DeliveryPad plus DeliveryDrone, both in PlayerKeys.
+    /// proven: porter-is-deliverypad-and-drone (docs/proven-requirements.json)
     ///
-    /// Strider, Workall, Transformer and Max are NOT the player's: all four
-    /// spawn successfully and read =other, i.e. they are map/editor units, and
-    /// they are what trips this warning when spawned deliberately.</summary>
+    /// Strider, Workall, Transformer and Max are map/editor units and trip this
+    /// when spawned.
+    /// proven: strider-workall-transformer-max-not-player (docs/proven-requirements.json)</summary>
     private static void ReportSkippedBuild(UnitManager u)
     {
         try
@@ -517,30 +471,16 @@ public static class DevTools
         catch { }
     }
 
-    /// <summary>Top up what this unit holds.
-    ///
-    /// Four versions; the failures are all the same shape - a rule that fixed one
-    /// unit type broke the other - so the fix is ORDER, not a smarter rule:
-    ///  1. Fill only non-empty slots -> an EMPTY factory never got anything.
-    ///  2. Fill all 16 slots on everything -> factories worked, but weapon ammo
-    ///     was clobbered, because weapon ammo is ware-backed.
-    ///  3. Split on MAX_AMMO > 0 -> factories report a MAX_AMMO too, so they were
-    ///     misread as weapons and skipped again.
-    ///  4. Skip slots listed in AMMO_WARES -> a factory's storage IS its
-    ///     AMMO_WARES, so that skipped the very slots meant to be filled.
-    ///
-    /// So: fill every slot, then set u.ammo LAST. Whatever the ware write does to
-    /// a weapon's ammo, the assignment afterwards puts it right, every frame.
-    /// Both cases hold without needing to tell the unit types apart at all.</summary>
+    /// <summary>Top up what this unit holds: fill each slot in AMMO_WARES to the
+    /// amount it asks for, then set u.ammo LAST. Weapon ammo is ware-backed, so
+    /// the final assignment corrects whatever the ware writes did. This covers
+    /// factories and weapons without telling them apart.</summary>
     private static void TopUpUnit(UnitManager u)
     {
-        // Fill each slot to the amount the unit ACTUALLY wants, from AMMO_WARES
-        // (ware type -> required amount). An arbitrary large value is not
-        // "generous", it is wrong: a unit holding more than its capacity believes
-        // it is full and stops requesting deliveries, so a sprayer stuffed with
-        // 1000 bluite silently refuses everything a porter brings it and never
-        // sprays. That state also survives switching the cheat back off, which
-        // makes it look unrelated to the tools.
+        // Never above AMMO_WARES (ware type -> required amount): a unit over
+        // capacity believes it is full, refuses deliveries, and stays that way
+        // after the cheat is off.
+        // proven: ware-overfill-blocks-deliveries (docs/proven-requirements.json)
         Il2CppSystem.Collections.Generic.Dictionary<int, int>? wants = null;
         try { wants = u.AMMO_WARES; } catch { }
 
@@ -578,45 +518,18 @@ public static class DevTools
 
     private const int WareSlots = 16;
 
-    /// <summary>Infinite energy, done through the value the game actually uses.
-    ///
-    /// This was WRONG for a long time and the fix is worth recording. It used to
-    /// write GameSpace.energyStore and energyProduction, which look like the
-    /// energy economy and are not: they are summaries the sim RECOMPUTES every
-    /// tick from the network. The HUD dutifully showed GEN in the millions while
-    /// the store filled at its normal ~2/sec - the cheat inflated a scoreboard
-    /// and delivered no energy at all.
-    ///
-    /// What is real: the energy store IS the rift lab's ammo, and its ceiling is
-    /// the rift lab's MAX_AMMO. Measured directly - store 63 against riftlab
-    /// ammo 62.999, and the store capped at exactly MAX_AMMO 100 until MAX_AMMO
-    /// was raised, after which it climbed straight past. Writes to those two
-    /// stick, because they are the source rather than the mirror.
-    ///
-    /// So: lift the ceiling, keep the tank full, and restore the ceiling on
-    /// release.</summary>
-    /// <remarks>Energy really infinite. The first version aimed at
-    /// max(100, production * 10), which tracked production rather than demand and
-    /// so still ran dry under heavy building. Writing a large value every frame is
-    /// simpler and cannot stall: if the sim clamps it to capacity, it is clamped
-    /// to FULL every frame, which is the same thing from the player's side.</remarks>
+    /// <summary>The rift lab's MAX_AMMO before InfiniteResources raised it; -1
+    /// when not raised.</summary>
     private static float _savedMaxAmmo = -1f;
 
-    /// <summary>Extra energy per second injected into the rift lab. Applied HERE
-    /// rather than in DevCommands because the GEN readout is recomputed by the
-    /// sim after the command tick - a display write made there is gone before the
-    /// HUD draws, which is why the store climbed while GEN still read 1.</summary>
+    /// <summary>Extra energy per second, set by energy:gen and added to the rift
+    /// lab's ammo by ApplyGenerationBonus.</summary>
     public static float GenerationBonus;
 
-    /// <summary>Adds the generation bonus to the rift lab, which is where CW4's
-    /// energy actually lives (docs/research-findings.md, "Energy: the store is
-    /// the rift lab's ammo").
-    ///
-    /// Genuinely per-frame: "energy per second" has to be delivered per tick.
-    /// The GEN readout is deliberately left alone - it is driven by
-    /// energyProduction, which the sim recomputes on its own cadence, so writing
-    /// it compounds and faking it is what made the old cheat look like it worked
-    /// while delivering nothing.</summary>
+    /// <summary>Adds GenerationBonus per second to the rift lab's ammo, where
+    /// CW4's energy lives (docs/research-findings.md "Energy: the store is the
+    /// rift lab's ammo"). The GEN readout is not written: the sim recomputes it.
+    /// proven: energy-store-is-riftlab-ammo (docs/proven-requirements.json)</summary>
     private static void ApplyGenerationBonus(GameSpace gs)
     {
         if (GenerationBonus <= 0f) return;
@@ -629,6 +542,12 @@ public static class DevTools
         catch { }
     }
 
+    /// <summary>Infinite energy: raise the rift lab's MAX_AMMO to EnergyFloor
+    /// and keep its ammo there. The store IS that ammo; energyStore and
+    /// energyProduction are mirrors the sim recomputes, so they are not written
+    /// (docs/research-findings.md "What is NOT the energy economy").
+    /// ReleaseEnergy restores the ceiling.
+    /// proven: energy-store-is-riftlab-ammo (docs/proven-requirements.json)</summary>
     private static void TopUpEnergy(GameSpace gs)
     {
         CommandBase? cb = null;
@@ -640,10 +559,6 @@ public static class DevTools
             if (_savedMaxAmmo < 0f) _savedMaxAmmo = cb.MAX_AMMO;
             if (cb.MAX_AMMO < EnergyFloor) cb.MAX_AMMO = EnergyFloor;
             if (cb.ammo < EnergyFloor) cb.ammo = EnergyFloor;
-
-            // energyProduction is NOT written. It is a display figure the sim
-            // owns, and inflating it is precisely the bug this cheat used to
-            // have - millions of GEN and no energy. The tank above is real.
         }
         catch { }
     }
@@ -726,13 +641,11 @@ public static class DevTools
         catch (Exception e) { _log.LogWarning($"DEVTOOLS: pane refresh failed: {e.Message}"); }
     }
 
-    // --- hotkeys ----------------------------------------------------------
-
     private static int _savedSpeed = -1;
 
     /// <summary>The in-game buttons cap at 4x; GAME_SPEED itself does not.
     /// Snapshots the game's own speed on the first force and puts it back on
-    /// release - see "Toggling a cheat off must undo it" at the top of the file.</summary>
+    /// release - see docs/developing.md "Two invariants the cheats must keep".</summary>
     private static void ApplyGameSpeed(GameSpace gs)
     {
         int want = DevConfig.GameSpeed.Value;
@@ -757,10 +670,9 @@ public static class DevTools
     // hammering it every frame would fight the game's own bookkeeping.
     private static bool _frozen;
 
-    // The game exposes SetCreeperTransferMultiplier but NO getter, so the
-    // pre-freeze value cannot be read back. 1.0 is the documented default and
-    // the only value available to restore; recorded here so the assumption is
-    // visible rather than buried.
+    // World has SetCreeperTransferMultiplier but NO getter, so the pre-freeze
+    // value cannot be read back. Release restores 1.0, assumed to be the
+    // game's default.
     private const float CreeperMultiplierDefault = 1f;
 
     /// <summary>Stops creeper and anti-creeper moving, so a map can be studied
@@ -823,6 +735,8 @@ public static class DevTools
         _log.LogWarning($"DEVTOOLS: marked {n} objective slot(s) complete");
     }
 
+    // --- hotkeys ----------------------------------------------------------
+
     private static void Hotkeys()
     {
         Toggle(DevConfig.KeyInstantBuild.Value, DevConfig.InstantBuild, "InstantBuild");
@@ -864,9 +778,10 @@ public static class DevTools
             var consts = ud?.unitConstants;
             if (consts != null)
             {
-                // UnitConstants.ENEMY is the game's own per-TYPE flag - far better
-                // than the per-instance UnitManager.enemy, which reports false for
-                // hostile Pod/Ultrac/SuperTower.
+                // Grouped by UnitConstants.ENEMY for reference only: it reads
+                // false for every type, so it does not tell player from enemy.
+                // proven: enemy-flags-do-not-identify-hostiles
+                // (docs/proven-requirements.json)
                 var friendly = new List<string>();
                 var hostile = new List<string>();
                 foreach (var kv in consts)
@@ -908,11 +823,11 @@ public static class DevTools
         }
         catch (Exception e) { _log.LogWarning($"DEVTOOLS: cmod dump failed: {e.Message}"); }
 
-        // The decisive mapping: every build button owns a UnitBuildGhost, and the
-        // ghost owns the PREFAB it places. Reading the prefab's data name gives
-        // build-pane key -> real unit name with no guessing. unitConstants alone
-        // cannot do this: it lists 88 names but none of them are "pylon",
-        // "miner" or "porter", so those build keys are not data names at all.
+        // Every build button owns a UnitBuildGhost. The ghost NAMES are registry
+        // names and worth logging; the prefab carries no UnitManager, so it gives
+        // no data name (docs/research-findings.md "Two oracles that do NOT work",
+        // under "Unit naming"). unitConstants lists 88 names, none of them pylon,
+        // miner or porter.
         try
         {
             var pairs = new List<string>();
@@ -956,8 +871,8 @@ public static class DevTools
             foreach (var kv in seen) parts.Add($"{kv.Key}x{kv.Value}");
             _log.LogWarning($"DEVTOOLS units on map: {string.Join(" ", parts)}");
 
-            // Machine-readable summary for the regression test: every cheat's
-            // observable effect in one line.
+            // DEVSTATE: every cheat's observable effect in one line; grepped by
+            // tools/devtools-test.sh and tools/span-survey.sh.
             int mine = 0, building = 0, withAmmo = 0, withWares = 0, fullHealth = 0;
             // Reported separately from fullHealth because they are different
             // protections: the clamp only covers damage, impervious covers the
@@ -990,9 +905,8 @@ public static class DevTools
         catch (Exception e) { _log.LogWarning($"DEVTOOLS: unit dump failed: {e.Message}"); }
     }
 
-    /// <summary>A dev hotkey fires only while the modifier is held. F5-F12 are
-    /// Creeper World hotkeys too, so bare keys made every toggle also trigger a
-    /// game action.</summary>
+    /// <summary>True on key-down while DevConfig.HotkeyModifier is held (see
+    /// its description for why a modifier is needed).</summary>
     private static bool Pressed(KeyCode key)
     {
         if (key == KeyCode.None) return false;

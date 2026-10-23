@@ -6,7 +6,7 @@ which is precisely the thing we need a number for. MultiWorld.get_spheres()
 computes the sphere of every FILLED location, redundant items included, so this
 generates in-process and asks Archipelago directly.
 
-Usage:  python depth.py <label> <seeds> ["opt: val, opt: val"]
+Usage:  python ../tools/audit/depth.py <label> <seeds> ["opt: val, opt: val"]
 Run from inside the Archipelago clone.
 """
 import io
@@ -45,7 +45,7 @@ for i in range(1, SEEDS + 1):
         f.write("name: D1\ngame: Creeper World 4\nCreeper World 4:\n" + BODY + "\n")
 
     # Let Generate build its own Namespace. Hand-rolling one means silently
-    # missing whichever field it grew last (allow_quantity was the first).
+    # missing whichever field it grew last.
     saved_argv = sys.argv
     sys.argv = ["Generate.py", "--player_files_path", pd, "--outputpath", od,
                 "--seed", str(9000 + i), "--spoiler", "1", "--log_level", "error"]

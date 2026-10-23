@@ -8,8 +8,7 @@ namespace CW4Archipelago.Appliers;
 
 /// <summary>
 /// Main-menu presentation: hides the non-randomizer buttons and builds the
-/// interactive Archipelago login panel. Ports the proven probe recipe
-/// (ProbePlugin BuildApPanel / menu:hide) and wires it to the real client.
+/// interactive Archipelago login panel, wired to ModCore.Client.
 /// </summary>
 public sealed class MenuUi
 {
@@ -41,8 +40,10 @@ public sealed class MenuUi
     /// our panel is pinned to the left edge; at low resolution / high UI scale
     /// they collide. We read the FARSITE button's live screen-x each frame and
     /// shrink the panel (about its left-center pivot, so the left edge stays put)
-    /// to keep its right edge a margin clear of the button. Adapts to any
-    /// resolution and UI Scale setting because it uses the button's real rect.
+    /// to keep its right edge a margin clear of the button. Below MinScale it
+    /// moves to the bottom-left corner instead of shrinking further. Adapts to
+    /// any resolution and UI Scale setting because it uses the button's real
+    /// rect.
     /// </summary>
     private void FitPanel()
     {
@@ -68,10 +69,9 @@ public sealed class MenuUi
             float avail = farsiteLeft - margin - panelLeft;
             float want = avail / naturalW;
 
-            // Never shrink below readable. The old floor was 0.2, which kept the
-            // panel clear of FARSITE at 1080p by making it unreadable - the wrong
-            // trade. If it cannot fit beside FARSITE at MinScale, MOVE it to the
-            // bottom-left instead, where nothing competes for the space.
+            // Never shrink below readable. If it cannot fit beside FARSITE at
+            // MinScale, MOVE it to the bottom-left instead, where nothing
+            // competes for the space.
             const float MinScale = 0.65f;
             float fit = Mathf.Clamp(want, MinScale, 1f);
             prt.localScale = new Vector3(fit, fit, 1f);
@@ -168,11 +168,8 @@ public sealed class MenuUi
         // did not cause - an auto-connect at startup, or a dropped socket.
         if (_connectLabel != null)
         {
-            // THREE states, not two. This was `Status != Disconnected`, so a
-            // failed or retrying connection read "DISCONNECT" - the button
-            // offered to end something that had never started, which is exactly
-            // what a player reported. While an attempt is running or retrying
-            // the honest word is CANCEL, and pressing it stops the retries.
+            // Three states: Connected -> DISCONNECT; Connecting or Failed ->
+            // CANCEL (pressing it stops any retries); otherwise CONNECT.
             var st = ModCore.Client.Status;
             bool connected = st == ConnectionStatus.Connected;
             bool busy = st == ConnectionStatus.Connecting || st == ConnectionStatus.Failed;
@@ -248,17 +245,12 @@ public sealed class MenuUi
 
     private void BuildPanel()
     {
-        // Pick the host canvas DETERMINISTICALLY.
-        //
-        // This used to take the first root canvas FindObjectsOfType returned,
-        // and that order is not specified. The menu has three - MainMenuCanvas
-        // (sortingOrder 0), "Modal And Notification Canvas" (50) and
-        // AchievementCanvas (99) - so the panel could land under a canvas that
-        // covers the screen, where it still RENDERS but never receives a click:
-        // every field looks dead and nothing can be typed into it. Take the
-        // topmost canvas that can actually be clicked instead, which is the one
-        // it has been landing on by luck, and say so in the log so a repeat
-        // report is diagnosable from LogOutput.log alone.
+        // Pick the host canvas DETERMINISTICALLY: the topmost root canvas with an
+        // enabled GraphicRaycaster. The menu has several overlapping root
+        // canvases (proven: main-menu-canvas-sort-orders
+        // (docs/proven-requirements.json)), and a panel under a covering one
+        // renders but never receives a click. Logged so a report is
+        // diagnosable from LogOutput.log.
         Canvas host = null!;
         int bestOrder = int.MinValue;
         foreach (var cv in UnityEngine.Object.FindObjectsOfType<Canvas>())
@@ -341,7 +333,7 @@ public sealed class MenuUi
         catch (Exception e) { ModCore.Log.LogWarning($"MENU: EventSystem check failed: {e.Message}"); }
     }
 
-    // Compact status line for the level-select screen (top-left).
+    /// <summary>Compact status line for the level-select screen (top-left).</summary>
     private void BuildCompact(Canvas host)
     {
         _compact = new GameObject("CW4ApStatus");
@@ -358,11 +350,8 @@ public sealed class MenuUi
         _compact.SetActive(false);
     }
 
-    /// <summary>CONNECT and DISCONNECT are the same button.
-    ///
-    /// There was no way to drop a connection from the UI at all: once connected
-    /// the only route to a different slot or server was editing the config file
-    /// or restarting the game.</summary>
+    /// <summary>CONNECT, CANCEL and DISCONNECT are the same button; its action
+    /// follows ModCore.Client.Status.</summary>
     private void OnConnectClicked()
     {
         var st = ModCore.Client.Status;
@@ -375,8 +364,7 @@ public sealed class MenuUi
         }
         if (st == ConnectionStatus.Connecting || st == ConnectionStatus.Failed)
         {
-            // Cancel: stop the attempt AND the backoff behind it. Without this
-            // the only way out of a retry loop was to quit the game.
+            // Cancel: stop the attempt AND the backoff behind it.
             ModCore.Log.LogInfo("MENU: connect attempt cancelled");
             ModCore.Client.Disconnect();
             OnStateChanged();
@@ -400,14 +388,12 @@ public sealed class MenuUi
         UpdateAutoLabel();
     }
 
-    // Parsing lives in Core (ServerAddress) so it can be tested. These two used
-    // to be here, and the host one returned EMPTY for empty input - which
-    // DoConnect then wrote into the config.
+    // Parsing lives in Core (ServerAddress) so it can be tested.
     private static string ParseHost(string s) => ServerAddress.Host(s);
 
     private static int ParsePort(string s) => ServerAddress.Port(s);
 
-    // ---- UI primitives (ported from the probe) ----
+    // ---- UI primitives ----
 
     private TextMeshProUGUI MakeText(Transform parent, string txt, float size, Color c)
     {

@@ -10,30 +10,18 @@ namespace CW4Archipelago;
 [BepInPlugin("com.droha.cw4archipelago", "CW4 Archipelago", Plugin.Version)]
 public class Plugin : BasePlugin
 {
-    /// <summary>The one place this plugin's version is written.
-    ///
-    /// It used to appear here twice as a literal AND in the csproj AND in
-    /// apworld/cw4/archipelago.json, and after v0.1.1 shipped, main kept
-    /// calling itself 0.1.1 through twelve commits - including an item rename.
-    /// A build and a seed could then both say "0.1.1" and disagree about what
-    /// items are called. package-release.ps1 now refuses to build unless this,
-    /// the csproj Version and world_version all match.</summary>
+    /// <summary>The one place in C# this plugin's version is written;
+    /// [BepInPlugin] reads it. Must equal the csproj Version and world_version in
+    /// apworld/cw4/archipelago.json; tools/package-release.ps1 and CI's version
+    /// job refuse a mismatch.</summary>
     public const string Version = "0.2.4";
 
     public override void Load()
     {
-        // Log the BUILD, not just the version. The .NET SDK stamps
-        // AssemblyInformationalVersion as "<version>+<commit sha>", so this one
-        // line distinguishes the released v0.1.3 from a local build that also
-        // calls itself 0.1.3 - which is the one version hole the release guard
-        // and the CI check cannot close, because `dotnet build` deploys straight
-        // into the game folder and nothing stamps it as unofficial.
-        //
-        // Every bug report and every log read during a playthrough now names the
-        // exact commit it came from.
-        // Just the short commit, not the whole "0.1.4+<40 hex>" the SDK stamps -
-        // that repeats the version and reads like noise. The version stays the
-        // version everywhere a player sees it; this is only in the log.
+        // Log the BUILD, not just the version: the SDK stamps
+        // AssemblyInformationalVersion as "<version>+<commit sha>", and a local
+        // `dotnet build` claims the same version as the release. Only the short
+        // commit is logged; players still see just the version.
         var info = typeof(Plugin).Assembly
             .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>()
             ?.InformationalVersion;
@@ -61,13 +49,13 @@ public class Plugin : BasePlugin
         TryPatch("nullifier targets", typeof(Appliers.NullifierTargetPatch));
         TryPatch("objective row", typeof(Appliers.ObjectiveRowPatch));
         TryPatch("ERN efficiency", typeof(Appliers.ErnEffPatch));
-        // The static one is what the SIM reads; the instance one above only
-        // feeds the port's UI. Registering just one of the pair is why the
-        // ceiling raised the displayed number and moved nothing in the game.
+        // Both ERN efficiency accessors: the static one is what the sim reads,
+        // the instance one above feeds the port's UI (see ErnEfficiencyPatch).
         TryPatch("ERN efficiency (static)", typeof(Appliers.ErnEfficiencyPatch));
-        // Replace polling with the game's own lifecycle events. A failure
-        // here is logged and the mod continues - but the map would then
-        // never colour, so the log is worth reading after a game update.
+        // Event hooks. If the map hooks fail, the map stops repainting when it
+        // opens or refreshes; if the totem/cache hooks fail, LocationWatcher's
+        // once-a-second poll still sends the checks. Worth reading the log after
+        // a game update.
         TryPatch("map opened", typeof(Appliers.SpanStartPatch));
         TryPatch("planet refresh", typeof(Appliers.PlanetRefreshPatch));
         TryPatch("totem complete", typeof(Appliers.TotemCompletePatch));
