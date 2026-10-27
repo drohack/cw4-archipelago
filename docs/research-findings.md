@@ -631,8 +631,8 @@ nullifying never shrinks `nullifiableUnits`.** Measured on We Were Never Alone
 Nullifying neither removes the unit from the set nor destroys it, so ANY rule
 that counts what is left reports zero forever. Count the SUPPRESSED units
 instead (`NullifyRules`), and keep
-`IsMissionObjectiveComplete` as a second source, since it is the only signal
-that survives a reload.
+`IsMissionObjectiveComplete` as a second source: when the game says the
+objective is done, every location for it is sent.
 
 Reproduce it with the debug plugin: `null:dump` prints per-unit state for every
 nullify target, and `loadsave:<storyN>` (after `clickplanet:<storyN>` opens the
@@ -1132,10 +1132,13 @@ Verified on-screen: red skull, yellow I, blue I, grey X with all else green.
 ## Save archiving: Steam Cloud PIVOT
 
 Archiving mcs.dat fails: Steam Cloud restores it on next launch (observed,
-fresh timestamp). Design pivot: the mod OWNS the mission-select display -
-AP state drives every marker colour, each planet's locked state, and the
-completion query (FakeIsMissionObjectiveComplete), regardless of mcs.dat
-contents; launch + save-load gates handle behavior.
+fresh timestamp). Design pivot: the mod OWNS the mission-select display without
+editing mcs.dat - AP state drives every marker colour, each planet's locked
+state, and the completion query (FakeIsMissionObjectiveComplete) for every
+objective that has a location in the slot. Any other query (nothing known yet,
+an objective the seed excludes, or a planet the mod does not map such as the
+tutorial) falls through to the game, which answers from the local save
+(FakeCompletePatch lets it through). Launch + save-load gates handle behavior.
 No file fights, no user data loss. (If a truly clean page is ever needed,
 in-game MCS deletion APIs exist - GetMCSEntries/DeleteMCSEntry - but
 display-ownership makes it unnecessary.)
@@ -1310,16 +1313,19 @@ of them. Walk the planets and use
 
 ### What this fixed
 
-Farsite's marker set is the one that disagrees with its mission (19 of 20 agree,
-tabulated 2026-08-31): the map draws a Totems icon, the mission has no totems,
-and its two caches and custom objective had no icon at all. The map now shows
-Collect then Custom, spaced like every other planet - verified from a screenshot,
-and with a forced four-icon case to exercise the add path.
+Farsite's marker set is the one that disagrees with its mission (19 of 20 agree;
+MissionObjectivesTests.OnlyFarsiteDisagreesWithTheMapsOwnIcons): the map file
+draws one Totems icon, while the mission's objectives are two caches (Collect)
+and a Custom objective. The map now draws one icon per objective the mission
+has, Collect then Custom, spaced like every other planet. The Custom icon uses
+the Totems glyph on purpose (`ObjectiveIcons.IconAlias`; see docs/developing.md
+"The icon set, not just its colour"), so Farsite shows Collect then a Totems
+glyph, and that glyph stands for "Farsite - Custom".
 
 **It must not need a connection.** The first version drove the icon set purely
 from the AP location list, and that list is empty until a server sends one - so
-opening the game unconnected still showed vanilla's totems icon on Farsite, which
-the map leaves unlocked because it is the default starter. Which objectives are
+opening the game unconnected showed only vanilla's single marker on Farsite,
+which the map leaves unlocked because it is the default starter. Which objectives are
 CHECKS is a per-seed question; which objectives a mission HAS is not.
 `MissionRules.MissionObjectives` holds the latter, measured, and
 `ExpectedObjectiveIndices` falls back to it when no locations are known. Locations

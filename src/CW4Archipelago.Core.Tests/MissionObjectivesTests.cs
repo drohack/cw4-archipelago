@@ -12,7 +12,9 @@ using Xunit;
 /// two caches and a Custom objective - and vanilla draws the same.
 /// proven: farsite-has-no-totems (docs/proven-requirements.json)
 ///
-/// A game update that changes either side fails here.
+/// Both sides are fixed data, so a game update does not fail this test on its
+/// own: re-run the methods of the two entries above (debug `glyphs:dump`,
+/// `counts:dump`) and update DrawnByTheGame or MissionRules.CampaignObjectives.
 /// </summary>
 public class MissionObjectivesTests
 {

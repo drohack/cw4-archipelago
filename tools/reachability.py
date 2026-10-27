@@ -72,9 +72,10 @@ MAPS = os.path.join(REPO, '.aptest', 'maps')
 # bridging a gap.
 #
 # EXPECT_SINGLE IS THE IMPORTANT HALF. Sixteen missions require no bridging at
-# all, so every objective on them must fall in ONE component. That is the test
-# an over-eager analysis fails: a map it wrongly splits shows up here, instead
-# of quietly hardening the logic months later.
+# all, so every totem and cache on them must fall in ONE component. That is the
+# test an over-eager analysis fails: a map it wrongly splits shows up here,
+# instead of quietly hardening the logic months later. Nullify targets are not
+# counted here, so m6 (no totems, no caches) cannot fail (docs/backlog.md).
 #
 # TERRAIN IS STATIC, WITH ONE EXCEPTION: Founders grows a land bridge as it
 # plays (proven: founders-land-bridge-terp-crossing
@@ -332,8 +333,8 @@ def objectives(units):
     """Totems and caches, in the (cellY, cellX) order the mod numbers by.
 
     Only these two kinds: they are unambiguously identifiable by name. Nullify
-    targets are identified by the dump's nullifiable flag instead, and are
-    checked separately by nullify_control().
+    targets are identified by the dump's nullifiable flag instead;
+    nullify_control() checks them on m11 and m19 only.
     """
     tot = sorted([u for u in units if u['name'] == 'Totem'],
                  key=lambda u: (u['y'], u['x']))

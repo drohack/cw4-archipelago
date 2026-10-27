@@ -117,9 +117,10 @@ public static class ModCore
 
     public static void SafeLateTick()
     {
-        // BEFORE the tracker, and before the finale is moved. Both resolve a
-        // planet by what it says it is, so the spiral has to already hold this
-        // seed's missions when they look.
+        // BEFORE the tracker: it resolves a planet by its title, so the spiral
+        // has to already hold this seed's missions when it looks (see
+        // SpiralRoster, ORDER MATTERS). FinalePlacement finds planets by slot
+        // (SpiralRoster.SlotOf), which works on either side of the retarget.
         try { _spiral.Apply(); }
         catch (Exception e) { Log.LogError($"spiral roster failed: {e.Message}"); }
         try { _tracker.ApplyTints(); }

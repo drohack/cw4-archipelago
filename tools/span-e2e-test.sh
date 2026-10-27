@@ -179,9 +179,7 @@ since | grep -E "AP: retargeted" | sed 's/^/        /'
 mark; send "glyphs:dump" 6
 since | grep -E "DEBUG GLYPH" > "$GENDIR/glyphs.txt" 2>/dev/null
 MISSING=""
-# cut, not `while IFS=$(printf '\t') read`: command substitution strips the tab
-# it was asked to produce, so IFS ends up empty and the split silently does not
-# happen.
+# cut -f2 takes the title column of roster.txt (specifier<TAB>title).
 cut -f2 "$GENDIR/roster.txt" | while read -r title; do
   [ -n "$title" ] || continue
   grep -qF "$title" "$GENDIR/glyphs.txt" || echo "$title"
@@ -342,7 +340,7 @@ if [ "$SAVED" = 0 ] 2>/dev/null; then
   mark; send "clickplanet:$SPAN_SPEC" 6
   send "loadsave:$SPAN_SPEC" 16
   since | grep -q "loadsave: invoking OnLoad for '$SPAN_SPEC'"
-  verdict $? "the save-load gate let the SPAN save through"
+  verdict $? "a load row for the SPAN save was found and OnLoad invoked"
   wait_since "LocationWatcher: mission" 25; RESUMED=$?
   verdict "$RESUMED" "the resumed map loaded"
   since | grep -E "DEBUG loadsave|LocationWatcher: mission" | head -3 | sed 's/^/        /'
@@ -355,15 +353,16 @@ if [ "$SAVED" = 0 ] 2>/dev/null; then
   else
     verdict 0 "the resumed map resolved to a real mission"
   fi
-  # MarkChecked drops an already-checked location before it is logged, so this
-  # catches a check for this map that was NOT sent before the save being sent on
-  # resume.
+  # Only a NEW check is visible: MarkChecked drops an already-checked location
+  # before it is logged. The window starts after the resumed map loaded, so it
+  # misses checks sent on LocationWatcher's first ticks (docs/backlog.md
+  # "Harness checks that cannot fail").
   mark; sleep 6
   if since | grep -q "LOCATION CHECK: $SPAN_TITLE"; then
-    verdict 1 "no already-sent check is re-sent on resume"
+    verdict 1 "no check for this map in the 6 s after the resumed map loaded"
     since | grep "LOCATION CHECK" | head -3 | sed 's/^/        /'
   else
-    verdict 0 "no already-sent check is re-sent on resume"
+    verdict 0 "no check for this map in the 6 s after the resumed map loaded"
   fi
 else
   echo "  SKIP  no autosave was produced, so there is nothing to load back"

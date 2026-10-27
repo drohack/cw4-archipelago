@@ -23,7 +23,7 @@ absent rather than guessed: a wrong mover requirement is a false green.
 | `knucracker7` | Parasite | 2 | 10 | 0 | Nullify, Totems, Reclaim | nothing | - |
 | `knucracker8` | Cheap Construction | 6 | 3 | 0 | Nullify, Totems, Reclaim | nothing | - |
 | `knucracker9` | Sector L | 5 | 3 | 0 | Nullify, Totems, Reclaim | nothing | - |
-| `knucracker10` | Gort | 4 | 2 | 0 | Nullify, Totems, Reclaim | nothing | 3 custom unit(s): Crazon[6e0eea34] INVERT[fa739834] MiniFat[c7714839] |
+| `knucracker10` | Gort | 4 | 2 | 0 | Nullify, Totems, Reclaim | nothing | 3 player-buildable custom unit(s): Crazon[6e0eea34] INVERT[fa739834] MiniFat[c7714839] |
 | `knucracker11` | Creepers Pieces | 5 | 3 | 0 | Nullify, Totems, Reclaim | nothing | - |
 | `knucracker12` | Special | 4 | 1 | 0 | Nullify, Totems, Reclaim | nothing | - |
 | `knucracker13` | Highway to helheim | 5 | 2 | 0 | Nullify, Totems, Reclaim | nothing | - |
@@ -33,7 +33,7 @@ absent rather than guessed: a wrong mover requirement is a false green.
 | `knucracker17` | The Dark Side | 13 | 2 | 0 | Nullify, Totems, Reclaim | nothing | - |
 | `knucracker18` | Far York Farm | 7 | 3 | 1 | Nullify, Totems, Reclaim | nothing | - |
 | `knucracker19` | Chanson | 10 | 4 | 0 | Nullify, Totems, Reclaim, Custom | nothing | - |
-| `knucracker20` | Invasion | 8 | 3 | 0 | Nullify, Totems, Reclaim | nothing | 1 custom unit(s): Bertha[cdf204b4] |
+| `knucracker20` | Invasion | 8 | 3 | 0 | Nullify, Totems, Reclaim | nothing | 1 player-buildable custom unit(s): Bertha[cdf204b4] |
 | `knucrackerbonus0` | Razor | 9 | 6 | 0 | Nullify, Totems, Reclaim, Hold | nothing | Hold/Survive objective - no Farsite mission uses slot 3; Hold slot enabled |
 | `knucrackerbonus1` | Holdem 2 | 8 | 2 | 0 | Nullify, Totems, Reclaim, Hold | nothing | Hold/Survive objective - no Farsite mission uses slot 3; Hold slot enabled |
 | `demobonus` | Mark V Sample | 6 | 4 | 0 | Nullify, Totems | nothing | - |
@@ -104,8 +104,8 @@ coming from Farsite missions however the mix is drawn.
 4 map(s) enable the Hold/Survive slot, which no Farsite mission uses
 and which `locations.py` has no location for: `knucracker4`, `knucrackerbonus0`, `knucrackerbonus1`, `demobonus4`.
 
-2 map(s) carry map-embedded CPACK units - these ship with the map,
-cannot be unlocked and cannot be items:
+2 map(s) carry map-embedded CPACK units the player can build (a player menu name) - these ship with the map,
+cannot be unlocked and cannot be items. Units with no player menu name are not counted here:
 
 - `knucracker10`: Crazon[6e0eea34] INVERT[fa739834] MiniFat[c7714839]
 - `knucracker20`: Bertha[cdf204b4]

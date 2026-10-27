@@ -4,9 +4,9 @@ using Xunit;
 namespace CW4Archipelago.Core.Tests;
 
 /// <summary>
-/// The panel writes what it parses into the config on connect, so a parse that
-/// yields nothing is a config that says nothing - and the field's placeholder
-/// keeps showing the default, which makes it look set.
+/// Covers ServerAddress's fallbacks: the panel writes what it parses straight
+/// into the config (MenuUi), so every empty or unusable part must fall back to
+/// the default (see the ServerAddress summary).
 /// </summary>
 public class ServerAddressTests
 {

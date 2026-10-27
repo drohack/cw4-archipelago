@@ -160,9 +160,9 @@ public sealed class SpiralRoster
 
             // ALWAYS WRITE, never "skip when the mission equals the slot". That
             // shortcut is right on a fresh map and wrong on a re-apply: a slot
-            // showing a SPAN map would keep showing it when the roster went back
-            // to the campaign under it, which is what a disconnect does. Writing
-            // a campaign slot its own values costs nothing and cannot be stale.
+            // showing a SPAN map would keep showing it when a connect to a
+            // campaign seed put the campaign back under it. Writing a campaign
+            // slot its own values costs nothing and cannot be stale.
             int mission = roster[slot - 1];
             string want = MissionRules.Specifier(mission);
             bool differs = GuidOf(planet) != want;

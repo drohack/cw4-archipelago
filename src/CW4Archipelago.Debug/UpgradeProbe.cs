@@ -82,7 +82,8 @@ public static class UpgradeProbe
     }
 
     /// <summary>Every primitive property of one player unit (filter by data
-    /// name) or of GameSpace ("gs"), one per line, so a before/after DIFF names
+    /// name; a cannon dumps as Cannon, any other unit as UnitManager) or of
+    /// GameSpace ("gs"), one per line, so a before/after DIFF names
     /// the field an upgrade moves instead of guessing - e.g. Fire Rate moves
     /// COOL_DOWN (proven: fire-rate-writes-cool-down
     /// (docs/proven-requirements.json)). Il2CppInterop generates ordinary
@@ -110,8 +111,9 @@ public static class UpgradeProbe
                 string name = u.GetDataName() ?? "?";
                 if (!string.IsNullOrEmpty(filter)
                     && name.IndexOf(filter, StringComparison.OrdinalIgnoreCase) < 0) continue;
-                // The concrete type, not UnitManager: the interesting properties
-                // (MYRANGE, COOL_DOWN) are declared on Cannon and friends.
+                // Cannon's wrapper when the unit is a cannon, so MYRANGE and
+                // COOL_DOWN show; any other unit dumps only its UnitManager
+                // properties (MYRANGE is declared per type: see EffectiveRange).
                 DumpPrimitives(name, u.TryCast<Cannon>() ?? (Il2CppSystem.Object)u);
                 return;                          // one unit is what a diff needs
             }

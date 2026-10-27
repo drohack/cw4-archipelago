@@ -15,8 +15,9 @@ is to separate what is measured from what is guessed:
                does not offer a Terp cannot require one.
                (proven: buildings-dump-reports-real-availability
                (docs/proven-requirements.json))
-  oddities     EXACT detection, judgement still needed. Map-embedded CPACK units
-               and unit types the Farsite model has no location for.
+  oddities     EXACT detection, judgement still needed. Player-buildable
+               map-embedded CPACK units (those with a player menu name) and
+               unit types the Farsite model has no location for.
   movers       Not in this table: nothing here reads terrain. Terrain
                reachability is in docs/design/span-requirements.md
                (tools/gen_spanreqs.py).
@@ -105,7 +106,7 @@ def parse(path):
 def oddities(b):
     out = []
     if b.get('cmods'):
-        out.append('%d custom unit(s): %s' % (b['cmods'], b.get('cmodnames', '')))
+        out.append('%d player-buildable custom unit(s): %s' % (b['cmods'], b.get('cmodnames', '')))
     for unit, why in ODD_UNITS.items():
         if unit in (b.get('onmap') or ''):
             out.append(why)
@@ -241,8 +242,8 @@ def main():
                % len(hold))
     out.append('and which `locations.py` has no location for: %s.' % (', '.join('`%s`' % g for g in hold) or 'none'))
     out.append('')
-    out.append('%d map(s) carry map-embedded CPACK units - these ship with the map,' % len(custom_units))
-    out.append('cannot be unlocked and cannot be items:')
+    out.append('%d map(s) carry map-embedded CPACK units the player can build (a player menu name) - these ship with the map,' % len(custom_units))
+    out.append('cannot be unlocked and cannot be items. Units with no player menu name are not counted here:')
     out.append('')
     for g, names in custom_units:
         out.append('- `%s`: %s' % (g, names))

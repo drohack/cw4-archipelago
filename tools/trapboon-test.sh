@@ -132,10 +132,10 @@ for spec in \
 done
 
 echo "[tb] step 4/7: each boon kind arrives and fires"
-# The second verdict matches the pattern after "|" and nothing more. Energy Cache
-# and Resource Cache match only their prefix, which their no-op lines carry as
-# well, so for those two it passes even when the boon did nothing (listed as a
-# test bug in docs/backlog.md).
+# The second verdict matches the pattern after "|" and nothing more. Ammo
+# Resupply, Energy Cache and Resource Cache pass even when the boon did nothing:
+# their no-op lines ("filled 0 weapon(s)", "no rift lab", "whiffed") match too
+# (listed as a test bug in docs/backlog.md).
 for spec in \
   "Ammo Resupply|BOON resupply: filled" \
   "Energy Cache|BOON energy cache:" \

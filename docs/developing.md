@@ -241,8 +241,10 @@ Four tiers, in ascending cost:
      seed, asserts the level-select spiral shows THAT seed's twenty missions by
      name, that a SPAN map in the seed is gated by its unlock while one outside
      the seed stays freely playable, that launching it resolves to a real
-     mission, that finishing an objective sends a location the server accepts,
-     and that its autosave lands under `saves/farsite`. Distinct from
+     mission, that finishing an objective is followed by a location check (step
+     5 does not confirm it is the objective's own check or that the server
+     accepted it: docs/backlog.md "Harness checks that cannot fail"), and that
+     its autosave lands under `saves/farsite`. Distinct from
      `tools/span-swap-test.sh`, which proves the swap is POSSIBLE by driving
      CW4DevTools with the randomizer DISABLED; this proves the shipped mod does
      it off a generated seed.
@@ -276,9 +278,12 @@ Four tiers, in ascending cost:
      status lines, keeps its history across a second mission boot with one box
      per mission entry, and a full box opens at the bottom.
    - `tools/msgfilter.sh` - the Me/All filter and chat, on a 2-player seed
-     (`.aptest/server2`): your own item is relevant, another player's Join
-     (`tools/ap_player2.py`) is hidden until `showall:on`, and `say:` reaches the
-     server.
+     (`.aptest/server2`): another player's Join (`tools/ap_player2.py`) is
+     hidden until `showall:on`, and `say:` reaches the server. Its step 3 sends
+     the item from the server console, an untyped broadcast that is shown to
+     everyone, so it does not test self-item classification (docs/backlog.md
+     "Harness checks that cannot fail"); only the Core relevance predicate is
+     unit-tested (MessageRelevanceTests).
    - `tools/offline-test.sh` - disconnects and offline play: an unreachable
      server is retried rather than given up on and is not mistaken for a
      refusal, a deliberate disconnect STAYS disconnected, a reconnect does not
@@ -457,9 +462,10 @@ single bool test and the per-frame WORK is zero.
   It polled for two reasons, and both turned out to have hooks. The planets
   appear when a PANEL opens, not on a scene change: `Span.Start` is that moment,
   so a postfix there says "the map is open" instead of searching to find out. And
-  the game's own `SpanNetworkPlanet.Refresh` overwrites our visuals, which the
-  mod used to win by re-asserting them every frame: a postfix on `Refresh`
-  re-applies that one planet instead. `ApplyTints` is now `if (!_dirty) return;`.
+  the game's own `SpanNetworkPlanet.Refresh` overwrites our visuals: a postfix
+  on `Refresh` re-applies them, to the whole map rather than only the refreshed
+  planet (see "The flashing planet: one hook was not enough" below).
+  `ApplyTints` is now `if (!_dirty) return;`.
 - **The finale lock allocated nineteen strings a frame.** It called
   `MissionsBeaten`, which builds a location name per mission to test it, and
   parsed the mission specifier, both every frame - for an answer that changes
@@ -575,7 +581,11 @@ IL2CPP never calls, or to a method that is simply not on the path you think it i
 and a safety poll will then cover for it silently forever. So `perf` reports
 `totemPokes` and `cachePokes`, and `tools/eventdriven-test.sh` asserts both are
 non-zero. The counters are the debug plugin's own postfixes on the same two game
-methods (`ModHooks.cs`), so a player's install carries none of them.
+methods (`ModHooks.cs`), so a player's install carries none of them. The totem
+count has a limit: the harness completes totems with `totem:complete`, which
+calls `Totem.set_totemComplete` itself, so it proves the hook fires on that
+setter, not that the game's own totem completion calls it (docs/backlog.md
+"Harness checks that cannot fail").
 
 That is not hypothetical: `cachePokes` was **0 after a human collected a cache**.
 The cache hook was on `InfoCache.Retrieved`, which is never called on the pickup

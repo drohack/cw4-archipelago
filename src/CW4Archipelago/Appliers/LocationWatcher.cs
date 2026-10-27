@@ -108,8 +108,9 @@ public sealed class LocationWatcher
             Poke = false;
             _countdown = SafetyInterval;
             // Each objective sends BY IDENTITY where it can and falls back to
-            // counting; the game's own completion query is layered on top
-            // because it is the only signal right on a resumed save. Nullify
+            // counting; the game's own completion query is layered on top as a
+            // backstop: when it says the objective is done, every location for
+            // it is sent. Nullify
             // progress is IsSuppressed(), not the set shrinking (proven:
             // nullified-units-stay-in-nullifiable-set
             // (docs/proven-requirements.json)). Identity matters because the
@@ -323,8 +324,8 @@ public sealed class LocationWatcher
     /// wrong in a way that mislabels a check, and the apworld hangs different
     /// requirements off different indices.
     ///
-    /// The game's own completion query is layered on top either way - it is the
-    /// one signal that is still right on a resumed save.</summary>
+    /// The game's own completion query is layered on top either way: when it
+    /// says the objective is done, every location for it is sent.</summary>
     private void SendByIdentity(int objectiveIndex,
                                 List<(int X, int Y)> cells,
                                 List<bool> done,
@@ -374,7 +375,8 @@ public sealed class LocationWatcher
 
     /// <summary>Every instance of an objective the GAME says is complete, or 0.
     ///
-    /// The completion query is the one signal that survives a reload. Gated on
+    /// When the game says the objective is done, all of this slot's locations for
+    /// it are owed. Gated on
     /// this slot actually having locations for the objective, so a mission that
     /// reports a disabled objective as done cannot invent checks - and
     /// deliberately NOT gated on MissionObjectiveData.enabled, which is
@@ -513,7 +515,7 @@ public sealed class LocationWatcher
     {
         var state = ModCore.Client.State;
         if (!MissionRules.IsLocation(state, location))
-            return;   // not a real location in this slot (e.g. non-required objective)
+            return;   // not a location in this slot (e.g. an objective slot this mission does not have, or a mission outside this seed)
         if (state.MarkChecked(location, ModCore.Client.Connected))
         {
             ModCore.Log.LogInfo($"LOCATION CHECK: {location}");

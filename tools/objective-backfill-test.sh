@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Winning a mission must send EVERY required objective's checks, including the
-# counted ones - nullify, totems, collect - which are one location per instance
-# (Home requires all three), by way of the completion backfill (step 3).
+# Winning a mission sends every required objective's checks by way of the
+# completion backfill (step 3). This run asserts only Home's nullify instance,
+# which `win` does not suppress, so the backfill is expected to send it (step 3
+# says why). The totem and cache checks are not asserted.
 #
 # This needs a REAL SERVER: the required-objective list arrives in slot data, so
 # an offline harness cannot exercise the path at all.
@@ -129,15 +130,17 @@ wait_since "New GameSpace" 45 || echo "  (story2 slow to load)"
 send "ada:close"
 sleep 4
 mark
-# `win` marks the objectives complete; it does not remove nullifiable units, so
-# the live per-instance counter cannot have sent the nullify check. Only the
-# completion backfill can. That is the whole point of this run.
+# `win` marks the objectives complete; it does not suppress nullifiable units, so
+# the per-instance (IsSuppressed) count never sends the nullify check. The
+# once-a-second scan's game-verdict layer (AllIfObjectiveDone) could, but the
+# backfill runs on the frame IsMissionComplete() first reads true and normally
+# gets there first, logging INFERRED. That is what step 4 asserts.
 send "win"; sleep 6
 wait_since "OBJDUMP: mission 2 complete" 30; verdict $? "the mission completed"
 echo "  --- objective dump ---"
 since | grep "OBJDUMP:" | sed 's/^.*OBJDUMP/  OBJDUMP/'
 
-echo "step 4/4: every required objective's instances were sent"
+echo "step 4/4: the backfill sent the nullify instance"
 sleep 4
 since | grep -q "INFERRED 'Home - Nullify 1'"; verdict $? "the nullify instance was inferred"
 since | grep -q "LOCATION CHECK: Home - Nullify 1"; verdict $? "and sent as a LOCATION CHECK"

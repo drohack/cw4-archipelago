@@ -151,8 +151,11 @@ cannot drift.
 | Porter | porter | | | |
 
 Always available: riftlab, tower. **CORRECTION 2026-08-31: pylon is NOT always
-available** - it is an unlockable AP item, and it is load-bearing progression for
-Archon's buried caches. "Build Limit +1 (X)" adds one to the
+available** - it is an unlockable AP item (UnitRules.ItemToUnit). Logic never
+requires it on Archon: for the far cache a Pylon is only a physical alternative
+to the Shield, which counts for the tracker's reachable colour but not for
+logic (proven: archon-cache-requirements, docs/proven-requirements.json).
+"Build Limit +1 (X)" adds one to the
 game's default limit for unit x. There are no limit-0 items.
 **CORRECTION (2026-10-21): Greenar Refinery and the Build Limit items are
 retired.** Factory unlocks `greenarrefinery` as well
@@ -270,11 +273,13 @@ but the rest of the mod (connection, items, checks) still loads.
 1. Core unit tests (`src/CW4Archipelago.Core.Tests`, xunit): pure C#, no game.
 2. apworld tests (`apworld/cw4/test`, AP WorldTestBase) run in the local
    Archipelago clone after `tools/ap-sync.ps1`.
-3. Game integration battery (`tools/apbattery.sh`): local AP server from the
-   clone (MultiServer.py with piped stdin for `/send` console commands), game
-   launched with AutoConnect + the debug plugin installed (the battery still
-   writes a DebugCommands key, which is now ignored), log assertions for
-   connect, live
-   item receipt, checks reaching the server, tracker colors, gating, archive
-   round trip, offline queue and flush, zero plugin errors.
+3. Game integration batteries (`tools/apbattery.sh`, `tools/apbattery2.sh`):
+   local AP server from the clone (MultiServer.py with piped stdin for `/send`
+   console commands), game launched with AutoConnect + the debug plugin
+   installed (the batteries still write a DebugCommands key, which is ignored),
+   log assertions for connect, live item receipt, checks reaching the server,
+   tracker colors, gating, offline queue and flush, and zero plugin errors;
+   apbattery2.sh also checks that active.txt names the connected slot. No
+   battery checks a save-archive round trip. Current list: docs/developing.md
+   "Testing".
 4. Manual smoke with a real player at the end of the milestone.

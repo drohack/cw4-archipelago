@@ -843,7 +843,9 @@ class TestMissionCompleteRequirements(CW4TestBase):
 
     def test_archon_strict_mission_complete_carries_the_far_cache(self) -> None:
         # The far cache's physical route, a Pylon or a Shield, reaches the
-        # strict layer. In logic the Shield is already required mission-wide.
+        # strict layer as its own group; in logic the required Shield subsumes
+        # it. It does not allow a Pylon-only finish: MISSION_EXTRA[12] requires
+        # the Shield in both layers.
         from ..rules import location_requirements, mission_complete_requirements
         self.assertIn(["Pylon", "Shield"],
                       location_requirements("Archon - Cache 1", 12, physical=True))

@@ -44,7 +44,7 @@
       "method": "tools/apbattery.sh (step 6 waits for \"REVEAL OK\")",
       "evidence": "Battery 13/13; no locked button seen on fresh boot, restart or resume.",
       "relied_on_by": ["UnitGate (class summary)", "UnitGate.OnSceneEnter"],
-      "doc": "docs/research-findings.md#Blank struct tab: SOLVED (2026-08-25, probe v0.30, battery 13/13)"
+      "doc": "docs/research-findings.md#Pane system: CLOSED (2026-08-25, probe v0.31)"
     },
     {
       "id": "buildings-dump-reports-real-availability",
@@ -68,7 +68,7 @@
       "method": "tools/cache_autotest.sh (real pickup via the build ghost; read cachePokes with debug `perf`); tools/instance-dump.sh cache-identity phase (debug `cache:destroy`); tools/cache-handtest.sh for a pickup by hand",
       "evidence": "On Home (story2), with the hook on Retrieved, cachePokes stayed 0 through a real pickup while mustCollect went 1 -> 0 and Collect read DONE. On Farsite, mustCollect 2 -> 1 and InfoCache objects in the scene 2 -> 1, none flagged retrieved.",
       "relied_on_by": ["CacheDestroyedPatch", "LocationWatcher.SendCaches", "InstanceIndex.DoneFromRemembered", "MapCells (summary emitted by tools/gen_mapcells.py)", "DebugChannel.CacheDestroy", "tools/eventdriven-test.sh (cache step)", "tools/instance-dump.sh", "tools/cache-handtest.sh", "docs/randomizer-design.md#Structural rules", "DebugChannel.InstanceDump", "DebugChannel.CountsDump"],
-      "doc": "docs/research-findings.md#The game's own build path, and a real cache pickup (2026-09-18)"
+      "doc": "docs/research-findings.md#Collect objective: how a cache pickup actually works (2026-08-31, story2)"
     },
     {
       "id": "campaign-instance-cells",
@@ -90,7 +90,7 @@
       "claim": "World x and z map 1:1 to map cells, while World.GetCreeperVertex(x, y) returns mesh-local coordinates, not world space.",
       "method": "debug `trap:coord`",
       "evidence": "GetCellX(0/50/100) = 0/50/100; story1's rift lab at world (41,7,33) is cell (41,33); GetCreeperVertex(50,50) = (18,6,18).",
-      "relied_on_by": ["TrapEffects.CellToWorld", "GameUtil.CellToWorld", "DebugTraps.Coord", "DevCommands.Spawn"],
+      "relied_on_by": ["TrapEffects.CellToWorld", "DebugChannel.SpawnAt", "DebugTraps.Coord", "DevCommands.Spawn"],
       "doc": "docs/design/2026-08-26-traps-spike.md#Two coordinate findings that were silently breaking things"
     },
     {
@@ -222,7 +222,7 @@
       "claim": "MissionObjectiveData.enabled and count are unreliable: Farsite's Collect slot reads enabled=False, count=0 while two caches are collectable.",
       "method": "manual: win Farsite (story1) with the mod and read the OBJDUMP log line (LocationWatcher.DumpObjectiveSlots)",
       "evidence": "enabled=False count=0 with two caches on the map; on a real pickup Collect flipped to DONE while count stayed 0.",
-      "relied_on_by": ["LocationWatcher (class summary)", "LocationWatcher.AllIfObjectiveDone", "LocationWatcher.SendRequiredObjectives", "DebugChannel.CountsDump"],
+      "relied_on_by": ["LocationWatcher (class summary)", "LocationWatcher.AllIfObjectiveDone", "LocationWatcher.SendRequiredObjectives", "DebugChannel.CountsDump", "tools/cache-handtest.sh (objective 4 line)"],
       "doc": "docs/research-findings.md#Nullification is a fourth removal path, and `impervious` does not stop it (2026-08-29)"
     },
     {
@@ -616,7 +616,7 @@
     {
       "id": "spore-structure-mode-unsteerable",
       "claim": "Spore TARGET_BEHAVIOR.STRUCTURE picks a building of any owner, while LOCATION aims exactly at the given cell.",
-      "method": "debug `trap:aim`",
+      "method": "debug `trap:aim` checks the LOCATION half only. The STRUCTURE mode can no longer be fired from trap:aim (target takes scatter|player), so the STRUCTURE half cannot be re-verified until a debug STRUCTURE choice is restored.",
       "evidence": "On story1, 12 of 12 STRUCTURE spores landed on a unit while the player owned 1 of 36 buildings; LOCATION distance 0.",
       "relied_on_by": ["TrapEffects.SporeAim"],
       "doc": "docs/design/2026-08-26-traps-spike.md#Spore targeting: two traps, and why neither uses the game's STRUCTURE mode"

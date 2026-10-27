@@ -371,10 +371,12 @@ The boundary moved once. The first version asked for all four from mission 6,
 as requested ("an easy difficulty that adds both of them, and the other
 starting weapon from the same mission onward"); the designer then judged that
 too early for the second weapon and asked for it "wherever i said in level
-order where it starts to get harder". The worksheet says that once, about The
-Experiment: "This is a tougher map ... Sniper and Missle (factory) nice to have
-to make easier. might be able to do with only moarter, but cannon will make
-this easier ... another small spike in map difficulty." See
+order where it starts to get harder". The worksheet says it twice. Its note on
+mission 10, War and Peace, reads "the map difficulty starts to ramp here"; its
+note on mission 13, The Experiment, reads "This is a tougher map ... Sniper and
+Missle (factory) nice to have to make easier. might be able to do with only
+moarter, but cannon will make this easier ... another small spike in map
+difficulty." The boundary is mission 13, the designer's choice. See
 `rules.EASY_FULL_FROM`.
 
 The generated logic table names the three missions where easy reaches further
@@ -1174,7 +1176,7 @@ So, for Nullify and Reclaim specifically:
 |---|---|---|
 | 1 to 7, 9, 10, 13 | ENOUGH | subject to each mission's own requirements |
 | 8 Serious | NOT enough | "hard mode ... don't even know if its possible" |
-| 11 Shattered, 12 Archon | blocked by their own rules | greenar / nullifier+shield |
+| 11 Shattered, 12 Archon | blocked by their own rules | a crossing (Porter or Platform) / nullifier+shield |
 | 14 to 20 | NOT enough | includes Ever After |
 
 "Below that it's doable" is about Nullify and Reclaim only. Totems on those

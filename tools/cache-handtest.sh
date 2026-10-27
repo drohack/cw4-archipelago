@@ -2,8 +2,8 @@
 # The HAND route to a real cache pickup in Home. Sets up Home with every unit
 # unlocked and its locations registered, waits for a human to collect the
 # cache, and reports whether 'Home - Cache 1' was sent exactly once, logging
-# both cache signals (mustCollect and objective 4's count) so a disagreement is
-# visible.
+# both cache signals (mustCollect and objective 4's DONE/open state) so a
+# disagreement is visible.
 #
 # tools/cache_autotest.sh is the unattended regression (CW4DevTools build:
 # drives the game's own UnitBuildGhost; spawn: units are not adopted -
@@ -100,8 +100,10 @@ while :; do
     break
   fi
   # Both cache signals, every 30s: mustCollect/max is what LocationWatcher
-  # counts, and objective 4's count is the game's own tally. They should agree,
-  # and a disagreement is the interesting failure.
+  # counts, and objective 4's DONE/open is the game's own verdict. Its count is
+  # unreliable and does not move on a pickup - proven:
+  # farsite-collect-slot-reads-disabled (docs/proven-requirements.json). The two
+  # should agree, and a disagreement is the interesting failure.
   send "counts:dump"; sleep 2
   c=$(grep "COUNTS:" "$GAME_LOG" | tail -1 | grep -o "mustCollect=[0-9]*/[0-9]*")
   o=$(grep "COUNTS:" "$GAME_LOG" | tail -1 | grep -o "4:[a-z]*/count=[0-9]*/[A-Za-z]*")

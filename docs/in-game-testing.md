@@ -33,7 +33,9 @@ Written to a SEPARATE file, `cw4dev-commands.txt`, not the Archipelago one:
     set:instantbuild=on        spawned units finish; without it they are ghosts
     set:infiniteresources=on   nothing waits on energy
     set:indestructible=on      nothing under test dies mid-measurement
-    set:allbuildings=on        replaces a dozen "item:" grants and their popups
+    set:allbuildings=on        not with the randomizer installed, as here: its
+                               unit gate rewrites the same flags every frame,
+                               so grant units with "item:" instead
 
 `instantbuild` is not a nicety. A spawned unit without it is a blue outline: a
 real UnitManager with a real MAX_AMMO that is not a weapon. An ammo-refill effect
@@ -292,7 +294,7 @@ All on the debug channel (`cw4ap-commands.txt`):
 |---|---|
 | `ern:dump` | per-slot efficiency from BOTH accessors, docked timestamp, plus `paused` / `tickCount` / `GAME_SPEED` |
 | `ern:erns` | every ERN: state (WAITING, BURIED, MOVING_TO_ASSIGNMENT, DOCKING, DOCKED, PARKING), available, docked |
-| `ern:stats` | the observable each of the six upgrades should move, for a before/after diff |
+| `ern:stats` | energy fields, range indicators, and per watched unit (cannon, mortar, sniper, missile launcher, collector) MYRANGE / RANGE, plus cooldown for cannons: the observables for Fire Range and Fire Rate. Energy Production, Build Speed and Move Speed are timed with `measure:energy`, `measure:build` and `measure:move`; Mine Production is read from the factory button's rate readout with `ui:text +`, but its mining economy could not be set up by script, so it is unmeasured by script (docs/ern-upgrade-measurements.md "Mine Production: measured, and the three observables it took") |
 | `upgrade:units [filter]` | per-unit MYRANGE (effective) and RANGE (base), build cost, ammo, ernDocked |
 | `trap:status` | player unit count, units with ammo, energy, emitters |
 | `ui:text [filter]` | visible UI strings and their object paths |
@@ -483,9 +485,7 @@ prints `sent`, `queued` or `already checked, nothing queued`.
 `span-e2e-test.sh` wrote its expected mission list with python's `print()`, which
 emits CRLF, then grepped the game log for each name. Every grep failed against a
 log that plainly contained the name, and the harness reported all twenty missions
-missing from a map that had all twenty. `tr -d '\r'` on the way in. The same
-shape bit an earlier version through `IFS="$(printf '\t')"` - command
-substitution strips the tab it was asked to produce, so the split never happened.
+missing from a map that had all twenty. `tr -d '\r'` on the way in.
 **Anywhere a harness compares a string it read from a file against one it read
 from a log, normalise both.**
 

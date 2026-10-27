@@ -522,8 +522,9 @@ LOGIC_TIERS = (LOGIC_STANDARD, LOGIC_CASUAL, LOGIC_EASY)
 EASY_DEFENSE = ["Sniper", "Missile Launcher", "Cannon", "Mortar"]
 
 # The Experiment, by story number: where the designer said the campaign
-# "starts to get harder". The worksheet's note on mission 13 is the only place
-# it names a difficulty spike, and it names both pairs:
+# "starts to get harder". The worksheet's note on mission 10 (War and Peace)
+# also says "the map difficulty starts to ramp here"; mission 13 is the chosen
+# boundary. Its note names a difficulty spike and both pairs:
 #
 #   "This is a tougher map, as there's a lot of starting creep ... Sniper and
 #    Missle (factory) nice to have to make easier. might be able to do with

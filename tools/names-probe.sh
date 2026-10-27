@@ -54,7 +54,7 @@ send "set:allbuildings=on" 3
 send "dump" 5
 
 : > "$OUT"
-echo "== the decisive mapping: build ghost -> real unit name =="
+echo "== build ghost names (registry names; the prefabs carry no UnitManager, so no data name) =="
 grep "DEVTOOLS build ghosts" "$GAME_LOG" | tail -1 | tr '  ' '\n' | grep -- "->" | sort | tee -a "$OUT"
 
 echo

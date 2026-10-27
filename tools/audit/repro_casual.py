@@ -4,9 +4,11 @@ The default seed is the one from a CI failure of TestCasualLogic.test_fill on
 Archipelago 0.6.7 ("No more spots to place 28 items"). Casual's extra opening
 slack is opening.bootstrap_threshold's +1.
 
-For a seed that came out of a sweep rather than out of CI, use repro.py: it
-sets options the generator's way, so the RNG stream matches and the seed
-actually reproduces. This script trades that away to pin the CI case exactly.
+For a seed from a solo Generate.py run whose yaml set only starter_missions
+(funnel.py), use repro.py: it sets the same options, so the seed reproduces. A
+seed from any other run (earlysweep.py's rolled options, mixed.py's two
+players, or the test-base seeds of casualrate.py and fillrate.py) does not
+reproduce there. This script pins the CI case instead.
 
 Run from inside the Archipelago clone:
 
@@ -60,8 +62,10 @@ try:
     distribute_items_restrictive(mw)
     print("", flush=True)
     print("FILL SUCCEEDED at this seed.", flush=True)
-    print("So the CI failure is not reproducible on this Archipelago; the", flush=True)
-    print("difference is the pinned 0.6.7 in .github/workflows/ci.yml.", flush=True)
+    print("So the CI failure does not reproduce here. Compare the Archipelago version "
+          "printed above with the 0.6.7 pinned in .github/workflows/ci.yml;", flush=True)
+    print("the world code may also differ from the failing run, and forcing casual after "
+          "generate_early moves the RNG stream, so a success is not proof.", flush=True)
 except FillError as e:
     print("", flush=True)
     print("FILL FAILED - reproduced.", flush=True)

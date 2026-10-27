@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# Regression battery for CW4DevTools: each cheat applies, and each undoes itself
-# on release. Writes a KNOWN config before launching - never trusts whatever
-# the last session left behind - parks the randomizer for the run, and asserts
-# on log output rather than eyeballing it.
+# Regression battery for CW4DevTools: InstantBuild, InfiniteResources,
+# Indestructible, AllBuildings and FreezeCreeper apply, and Indestructible,
+# AllBuildings and FreezeCreeper undo themselves on release. GameSpeed, and the
+# release of InstantBuild and InfiniteResources, are not asserted. Writes a
+# KNOWN config before launching - never trusts whatever the last session left
+# behind - parks the randomizer for the run, and asserts on log output rather
+# than eyeballing it.
 #
 # Usage: tools/devtools-test.sh          (game must be CLOSED)
 set -u
@@ -169,9 +172,8 @@ grep -q "AllBuildings on - saved" "$GAME_LOG"; check "all buildings: snapshot ta
 send "set:allbuildings=off" 4
 grep -q "AllBuildings off - restored" "$GAME_LOG"; check "all buildings: restored on release" $?
 
-echo "== every parameter cheat must UNDO itself on release =="
-# Every parameter cheat must undo itself when switched off (e.g. AllBuildings
-# must not leave every building in the sidebar).
+echo "== freeze creeper must UNDO itself on release =="
+# A parameter cheat must undo itself when switched off.
 send "set:freezecreeper=on" 3
 grep -q "creeper flow FROZEN" "$GAME_LOG"; check "freeze creeper applies" $?
 send "set:freezecreeper=off" 3

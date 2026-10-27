@@ -36,6 +36,10 @@ config-gated `trap:` commands, with in-engine screenshots and log readback.
 | 6 | Ammo drain | Yes | `UnitManager.ammo` (virtual float, settable) | story3: 1056 ammo removed from 2 units |
 | 7 | Re-fog map | Yes | `world.SetDeFogTerrain(x, y, 0)` where `GetFogTerrain(x,y) > 0` | story15: defogged 0 -> 7845 -> 0, and the screenshots go dark -> revealed -> dark |
 
+CHANGED: the shipped Energy Drain writes `GameSpace.commandBase.ammo`, the real
+store; `gs.energyStore` only mirrors it (proven: energy-store-is-riftlab-ammo,
+docs/proven-requirements.json). Row 3 records what the spike wrote.
+
 Also confirmed, and useful beyond traps:
 
 - `UnitManager.StunUnitsInRangeS(int cx, int cy, int range, bool enemy, bool suppressMVerse = false)`

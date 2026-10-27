@@ -12,7 +12,9 @@
 #
 # A SERVER IS REQUIRED, unlike instance-dump.sh: a check is only sent for a name
 # in SlotState.AllLocations, which comes from the server's location list on
-# connect, so an offline run would pass by never sending anything at all.
+# connect (this script deletes the slot cache first). Offline nothing is sent:
+# the positive checks would fail and the negative halves would pass without
+# testing anything.
 set -u
 
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh" \

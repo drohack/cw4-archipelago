@@ -60,8 +60,9 @@ def build_and_fill():
         getattr(world, step)()
     # Called through the MODULE, not a name imported at the top: the positive
     # control below monkeypatches Fill.distribute_items_restrictive, and a
-    # directly-imported reference would keep pointing at the real function - so
-    # the control would silently pass while testing nothing.
+    # directly-imported reference would keep calling the real function, so the
+    # forced FillError would never fire and the control would normally fail
+    # (CONTROL FAILED).
     Fill.distribute_items_restrictive(mw)
     return world
 
@@ -105,15 +106,14 @@ for i in range(N):
     else:
         if recorder.of(world).own_fill_attempts > 1:
             retried += 1
-        # ACCESSIBILITY AND BEATABILITY, both of which real generation enforces
-        # and a bare distribute_items_restrictive does not. Main.py submits
-        # multiworld.fulfills_accessibility and aborts on a false result
-        # (Main.py's fulfills_accessibility submit, and its
-        # "Game appears as unbeatable" FillError), so a fill that strands
-        # locations shows up there rather than here unless this asks. Under a
-        # normal (non -O) Python, fulfills_accessibility raises FillError
-        # instead of returning False, which ends this run rather than counting
-        # the seed (docs/backlog.md).
+        # ACCESSIBILITY AND BEATABILITY, which real generation checks and a
+        # bare distribute_items_restrictive does not. Main.py submits
+        # multiworld.fulfills_accessibility. Under a normal (non -O) Python that
+        # call raises FillError on stranded locations, which here ends this run
+        # rather than counting the seed (docs/backlog.md). Under -O (released
+        # frozen builds) it returns False, and Main.py aborts only when
+        # can_beat_game is also False ("Game appears as unbeatable"); a beatable
+        # seed with stranded locations only logs a warning and still generates.
         #
         # It matters for this world specifically: placing our own progression
         # skips the priority pass and accessibility_corrections that

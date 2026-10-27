@@ -68,7 +68,7 @@ that will otherwise sit on top of the progress lines:
 | `fillrate.py` | `test_fill` failure rate for every class in `apworld/cw4/test/test_options.py` that has one, or only the classes named, after a positive control |
 | `realfillrate.py` | Failure rate through the real generation steps plus `distribute_items_restrictive`, after a positive control; also counts own-fill retries and unbeatable seeds. A seed with unreachable locations is not counted: under a normal (non `-O`) Python `fulfills_accessibility()` raises `FillError` and ends the run (docs/backlog.md) |
 | `bootstrapcheck.py` | Whether the casual bootstrap engages, structurally: the threshold, the opening width against it, and that `bootstrap_opening` placed something |
-| `repro_casual.py` | Pins one casual seed (default: the original CI failure) and forces casual after `generate_early`, which moves the RNG stream; for a seed from a sweep use `repro.py` |
+| `repro_casual.py` | Pins one casual seed (default: the original CI failure) and forces casual after `generate_early`, which moves the RNG stream. `repro.py` replays only seeds from a solo Generate.py run whose yaml sets only `starter_missions` (`funnel.py`) |
 | `earlysweep.py` | Where `early_weapon` and the early mission unlock actually LAND, through `Generate.main` and `Main.main`, across seven multiworld shapes with the CW4 options rolled per seed. "Early" is computed three ways that must agree, with a forced-`FillError` control and a swap control |
 
 ## Derived, sampled, and proven - they are not the same

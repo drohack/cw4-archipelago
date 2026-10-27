@@ -148,8 +148,10 @@ verdict $([ "$n" = 1 ] && echo 0 || echo 1) "exactly one icon at the row origin 
 
 # 7. In a real mission: each instance must send exactly ONE check, and the
 #    event patch and the once-a-second safety poll must not both send it.
-#    "Home" has one cache, two totems and one nullifiable target, so it
-#    exercises all three counted paths in the smallest mission that has them.
+#    "Home" has two totems and one cache, the two counted objectives with an
+#    event hook, and this step drives both. Nullify has no hook of its own (only
+#    a scan, in practice the once-a-second poll, notices it) and is not driven
+#    here.
 echo "step 7/8: per-instance checks, no double sends"
 send "item:Mission Unlock: Home"
 for loc in "Home - Totem 1" "Home - Totem 2" "Home - Cache 1" "Home - Nullify 1"; do
@@ -195,13 +197,14 @@ t2=$(printf "%s" "$BOTH" | grep -cE " 1 LOCATION CHECK: Home - Totem 2$")
 [ "${t1:-0}" = 1 ] && [ "${t2:-0}" = 1 ]
 verdict $? "both instances sent exactly once across the step"
 
-# The totem patch must have FIRED, not merely been applied - otherwise the
-# safety poll is silently doing all the work and the event path is dead code.
+# The totem patch must be attached to the setter: totem:complete calls
+# Totem.set_totemComplete itself, so this proves the hook fires on that method,
+# not that the game's own totem completion calls it.
 mark
 send "perf"
 sleep 2
 tp=$(perf_field totemPokes)
-verdict $([ "${tp:-0}" -ge 2 ] && echo 0 || echo 1) "totem patch fired (totemPokes=${tp:-none})"
+verdict $([ "${tp:-0}" -ge 2 ] && echo 0 || echo 1) "totem patch fires on the setter (totemPokes=${tp:-none})"
 
 # The cache hook is on InfoCache.DestroyUnit, which is what a pickup does
 # (proven: cache-pickup-is-destroyunit, docs/proven-requirements.json), so

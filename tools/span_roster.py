@@ -42,7 +42,7 @@ def main() -> int:
         return 0
 
     print("no mission_roster in any slot's slot_data - the seed predates it, "
-          "or span_missions was not set", file=sys.stderr)
+          "or this is not a CW4 multidata", file=sys.stderr)
     return 1
 
 

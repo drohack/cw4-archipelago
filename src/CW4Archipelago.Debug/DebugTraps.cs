@@ -225,10 +225,10 @@ internal static class DebugTraps
 
         if (!string.IsNullOrEmpty(mode)) Set(new[] { "target=" + mode });
 
-        // Two reference sets: the PLAYER's structures, and EVERY unit. If
-        // STRUCTURE means "a random building" rather than "a player building",
-        // its targets will sit on top of units in the second set while being far
-        // from the first - which is exactly what a lopsided map hides.
+        // Two reference sets: the PLAYER's structures, and EVERY unit. A mode
+        // that aims at buildings of any owner sits on units in the second set
+        // while far from the first, which a lopsided map hides. The game's
+        // STRUCTURE mode is not reachable here (target takes scatter|player).
         var targets = new List<Vector2>();
         var allUnits = new List<Vector2>();
         foreach (var u in gs.units)

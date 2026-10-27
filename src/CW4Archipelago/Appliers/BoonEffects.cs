@@ -152,7 +152,8 @@ public static class BoonEffects
     /// <summary>Add stock to every player factory, once, for every ware the
     /// factory has a channel for on this mission.
     ///
-    /// Whiffs with no factory, or with no channelled ware - allowed for a boon;
+    /// Whiffs with no factory, or when no factory has a channel with room for
+    /// any ware - allowed for a boon;
     /// see BoonRules.ResourceCache for why it is one item covering every ware.
     /// proven: resource-cache-stacks-and-clamps (docs/proven-requirements.json)</summary>
     public static void ResourceCache()
@@ -172,11 +173,11 @@ public static class BoonEffects
         if (paid.Count > 0)
             ModCore.Log.LogInfo(
                 $"BOON resource cache: {string.Join(", ", paid)}"
-                + (dry.Count > 0 ? $" (no channel this mission: {string.Join("/", dry)})" : ""));
+                + (dry.Count > 0 ? $" (nothing added: {string.Join("/", dry)} - no channel this mission, or no channelled factory has room)" : ""));
         else
             ModCore.Log.LogInfo(
-                "BOON resource cache: whiffed - no factory, or none of "
-                + $"{string.Join("/", dry)} is channelled on this mission (allowed)");
+                "BOON resource cache: whiffed - no factory, or "
+                + $"{string.Join("/", dry)} has no channel this mission or no room (allowed)");
     }
 
     /// <summary>One ware. Returns how much was actually granted, so the caller

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Message relevance filter and Say. Uses a 2-player seed (.aptest/server2) so
-# the "other player" path exists. Connect as DrohaCW4; a self item is relevant=1,
+# the "other player" path exists. Connect as DrohaCW4; a server-console /send
+# shows as relevant=1 (an untyped broadcast, so not a self-item test),
 # another player's event (Player2CW4 joining, via tools/ap_player2.py) is
 # relevant=0 (filtered by default); showall reveals it; say: sends chat that the
 # server receives.
@@ -58,15 +59,15 @@ echo "[mf] step 2: boot mission so the box exists"
 send "boot:story1"; wait_since "New GameSpace" 45 || echo "[mf] WARN slow"
 send "ada:close"; sleep 2
 
-echo "[mf] step 3: self item -> relevant=1"
+echo "[mf] step 3: server /send (untyped broadcast) -> relevant=1"
 mark
 srv "/send $SLOT Cannon"; sleep 3
-since | grep -q "MSGBOX APPEND relevant=1"; verdict $? "self item classified relevant=1"
+since | grep -q "MSGBOX APPEND relevant=1"; verdict $? "untyped server broadcast shown as relevant=1 (not a self-item classification test)"
 
 echo "[mf] step 4: another player joins -> relevant=0 (filtered by default)"
 # A real second client connecting produces a Join notice for the other player,
 # which is a guaranteed relevant=0 event for us. (A cheat /send to an OFFLINE
-# slot is only a ServerChat 'Cheat console' notice = relevant=1, so it cannot
+# slot is only an untyped 'Cheat console' broadcast = relevant=1, so it cannot
 # exercise this path - hence a real client.)
 #
 # py -3.13, not python3: Windows has no python3.

@@ -230,7 +230,7 @@ def check_dev_plugins():
             else:
                 ok("dev plugin versions", "%s %s (literal, agrees)" % (name, declared))
         else:
-            ok("dev plugin versions", "%s uses %s - cannot drift" % (name, third))
+            ok("dev plugin versions", "%s uses %s - a reference, not compared with the csproj" % (name, third))
 
 
 def check_apworld(path, version):

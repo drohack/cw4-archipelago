@@ -302,8 +302,10 @@ class TestTraps(bases.CW4TestBase):
                 return
 
     def test_trap_names_match_the_client(self) -> None:
-        # The mod dispatches on these exact strings; a rename on either side
-        # would silently stop traps firing rather than fail loudly.
+        # Pins every trap name that has an id, so renaming one here is a
+        # deliberate edit. It does not read the C# side: the mod handles only
+        # the generated ones (POOL_TRAP_ITEMS), and tools/audit/audit.py checks
+        # those against TrapRules.cs.
         from ..items import TRAP_ITEMS
         self.assertEqual(TRAP_ITEMS, [
             "Spore Strike Trap", "Spore Scatter Trap", "Rift Breach Trap", "Energy Drain Trap",
@@ -811,8 +813,9 @@ class TestErnMagnitudesAreConfigurable(bases.CW4TestBase):
 
 class TestErnMagnitudeDefaults(bases.CW4TestBase):
     def test_defaults_are_the_measured_values(self) -> None:
-        # Pinned so a future tuning pass has to be deliberate. See
-        # docs/ern-upgrade-measurements.md for where each number comes from.
+        # Pinned so a future tuning pass has to be deliberate. The Cap
+        # defaults (200, 150) come from docs/ern-upgrade-measurements.md; the
+        # Rate default (400) is a design choice, see options.ErnRateMax.
         data = self.multiworld.worlds[self.player].fill_slot_data()
         self.assertEqual(data["ern_rate_max_percent"], 400)
         self.assertEqual(data["ern_cap_max_percent"], 200)
@@ -1211,8 +1214,9 @@ class TestLocationIdsNeverMove(bases.CW4TestBase):
     three; pinning a handful of ids would miss a reorder in the middle.
 
     IF THIS FAILS AND THE CHANGE WAS INTENTIONAL, the fix is not to update the
-    hash. It is to append instead - new missions belong AFTER the range(1, 21)
-    loop in _build_locations, never inside or before it.
+    hash. It is to append instead - new missions belong at the END of
+    _build_locations, after the SPAN loop, never before or inside either loop.
+    This hash covers the campaign block only.
     """
 
     # The campaign's 236 locations.
@@ -1229,7 +1233,7 @@ class TestLocationIdsNeverMove(bases.CW4TestBase):
         self.assertEqual(
             self.FARSITE_SHA256, got,
             "the first %d location names or ids have MOVED. Append new missions "
-            "after the range(1, 21) loop in _build_locations rather than "
+            "at the end of _build_locations, after the SPAN loop, rather than "
             "updating this hash." % self.FARSITE_COUNT)
 
         # Anchors, so a failure says WHERE rather than only THAT.
