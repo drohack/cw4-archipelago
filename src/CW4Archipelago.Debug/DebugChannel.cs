@@ -222,7 +222,8 @@ public sealed class DebugChannel
         {
             ModCore.Log.LogInfo(
                 $"DEBUG PERF: tracker recolours={ModHooks.Recolours} " +
-                $"totemPokes={ModHooks.TotemPokes} cachePokes={ModHooks.CachePokes}");
+                $"totemPokes={ModHooks.TotemPokes} cachePokes={ModHooks.CachePokes} " +
+                $"totemSetCalls={ModHooks.TotemSetCalls}");
             return;
         }
         if (lower.StartsWith("loc:add ")) { LocAdd(line.Substring(8).Trim()); return; }

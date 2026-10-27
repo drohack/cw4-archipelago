@@ -33,8 +33,19 @@ CLASSES = WANTED or [
     name for name in dir(test_options)
     if name.startswith("Test") and hasattr(getattr(test_options, name), "test_fill")
 ]
+# A class with run_default_tests = False inherits a test_fill that returns
+# before filling anything, so it would report 0 failures it never measured.
+SKIPPED = [c for c in CLASSES
+           if not getattr(getattr(test_options, c), "run_default_tests", True)]
+CLASSES = [c for c in CLASSES if c not in SKIPPED]
 
 print(f"Archipelago {Utils.version_tuple}", flush=True)
+for c in SKIPPED:
+    print(f"  SKIP {c}: run_default_tests = False, so its test_fill fills nothing",
+          flush=True)
+if not CLASSES:
+    print("Done: no class left to sample", flush=True)
+    raise SystemExit(1)
 
 # POSITIVE CONTROL, before believing any zero.
 _real = Fill.distribute_items_restrictive

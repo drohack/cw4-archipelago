@@ -241,10 +241,9 @@ Four tiers, in ascending cost:
      seed, asserts the level-select spiral shows THAT seed's twenty missions by
      name, that a SPAN map in the seed is gated by its unlock while one outside
      the seed stays freely playable, that launching it resolves to a real
-     mission, that finishing an objective is followed by a location check (step
-     5 does not confirm it is the objective's own check or that the server
-     accepted it: docs/backlog.md "Harness checks that cannot fail"), and that
-     its autosave lands under `saves/farsite`. Distinct from
+     mission, that finishing its Nullify objective sends that map's own Nullify
+     check and the server accepts it, and that its autosave lands under
+     `saves/farsite` and loads back through the gate without a new check. Distinct from
      `tools/span-swap-test.sh`, which proves the swap is POSSIBLE by driving
      CW4DevTools with the randomizer DISABLED; this proves the shipped mod does
      it off a generated seed.
@@ -278,12 +277,19 @@ Four tiers, in ascending cost:
      status lines, keeps its history across a second mission boot with one box
      per mission entry, and a full box opens at the bottom.
    - `tools/msgfilter.sh` - the Me/All filter and chat, on a 2-player seed
-     (`.aptest/server2`): another player's Join (`tools/ap_player2.py`) is
-     hidden until `showall:on`, and `say:` reaches the server. Its step 3 sends
-     the item from the server console, an untyped broadcast that is shown to
-     everyone, so it does not test self-item classification (docs/backlog.md
-     "Harness checks that cannot fail"); only the Core relevance predicate is
-     unit-tested (MessageRelevanceTests).
+     (`.aptest/server2`): a real second client (`tools/ap_player2.py`) checks a
+     location holding our item, a typed ItemSend that must show as relevant,
+     and one holding its own, the same kind that must not; its Join is hidden
+     until `showall:on`; and `say:` reaches the server.
+   - `tools/energy-draw-test.sh` - whether construction draws from the energy
+     store: on Home it compares the store's rise with nothing building against
+     a Cannon placed through `build:` and one spawned by `energy:build`
+     (proven: construction-draws-from-store).
+   - `tools/totem-gameplay-test.sh` - meant to complete a totem through play
+     on Home (a network to the liftic Pod and the totem, no debug totem
+     command) and read the debug plugin's counters to see whether the game's
+     own completion fires the setter the mod hooks. It does not complete one
+     yet: docs/backlog.md "Harness checks that cannot fail".
    - `tools/offline-test.sh` - disconnects and offline play: an unreachable
      server is retried rather than given up on and is not mistaken for a
      refusal, a deliberate disconnect STAYS disconnected, a reconnect does not

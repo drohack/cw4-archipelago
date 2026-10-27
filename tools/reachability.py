@@ -74,8 +74,9 @@ MAPS = os.path.join(REPO, '.aptest', 'maps')
 # EXPECT_SINGLE IS THE IMPORTANT HALF. Sixteen missions require no bridging at
 # all, so every totem and cache on them must fall in ONE component. That is the
 # test an over-eager analysis fails: a map it wrongly splits shows up here,
-# instead of quietly hardening the logic months later. Nullify targets are not
-# counted here, so m6 (no totems, no caches) cannot fail (docs/backlog.md).
+# instead of quietly hardening the logic months later. Nullify targets count
+# too, so m6 (no totems, no caches) is checked by its nullify targets, and a map
+# with no objective in any component fails rather than passing empty.
 #
 # TERRAIN IS STATIC, WITH ONE EXCEPTION: Founders grows a land bridge as it
 # plays (proven: founders-land-bridge-terp-crossing
@@ -270,7 +271,10 @@ def analyse(mission):
         # exposed.
         ch = terrain_height(ter, u['x'], u['y'])
         cacheheights.append((u['x'], u['y'], u.get('worldY'), ch))
+    nullcomps = [nearest_component(comp, land, w, h, u['x'], u['y'])[0]
+                 for u in units if u.get('nullifiable')]
     return {'mission': mission, 'totems': rows, 'cachecomps': cachecomps,
+            'nullcomps': nullcomps,
             'cacheheights': cacheheights, 'sizes': sizes, 'comps': len(sizes)}
 
 
@@ -426,11 +430,16 @@ def main():
                             | {c for c in r['cachecomps'] if c >= 0})
 
         if n in EXPECT_SINGLE:
-            ok = len(comps_used) <= 1
+            # Nullify targets count here too, or a map with none of the other
+            # two kinds (m6) would pass with nothing checked.
+            single = sorted(set(comps_used) | {c for c in r['nullcomps'] if c >= 0})
+            ok = len(single) == 1
             passed += ok
             failed += (not ok)
             print('  m%-3d %-22s %s expected ONE component, objectives in %s'
-                  % (n, EXPECT_SINGLE[n], 'PASS' if ok else 'FAIL', comps_used))
+                  ' (%d nullify target(s))'
+                  % (n, EXPECT_SINGLE[n], 'PASS' if ok else 'FAIL', single,
+                     len(r['nullcomps'])))
         elif n in EXPECT_SPLIT_TOTEMS:
             known = EXPECT_SPLIT_TOTEMS[n]
             free = {c for i, _x, _y, c, _s, _d in r['totems']

@@ -122,8 +122,15 @@ for spec in \
   "Rift Breach Trap|TRAP creep: +" \
   "Energy Drain Trap|TRAP energy: store" \
   "Unit Stun Trap|TRAP stun: [1-9][0-9]* player unit" \
-  "Ammo Drain Trap|TRAP drain: emptied"; do
+  "Ammo Drain Trap|TRAP drain: emptied [1-9]"; do
   name="${spec%%|*}"; effect="${spec#*|}"
+  if [ "$name" = "Ammo Drain Trap" ]; then
+    # Fill the spawned cannons first, so the drain always has ammo to remove
+    # and a drain that removes nothing fails.
+    mark
+    send "boon:ammo"
+    since | grep -q "BOON resupply: filled [1-9]"; verdict $? "weapons filled before the drain"
+  fi
   mark
   srv "/send $SLOT $name"
   wait_since "TRAP: $name" 20; verdict $? "$name dispatched"
@@ -131,16 +138,32 @@ for spec in \
   since | grep -E "TRAP (spore|creep|energy|stun|drain)" | tail -1 | sed 's/^.*\] /[tb]     /'
 done
 
-echo "[tb] step 4/7: each boon kind arrives and fires"
-# The second verdict matches the pattern after "|" and nothing more. Ammo
-# Resupply, Energy Cache and Resource Cache pass even when the boon did nothing:
-# their no-op lines ("filled 0 weapon(s)", "no rift lab", "whiffed") match too
-# (listed as a test bug in docs/backlog.md).
+echo "[tb] step 4/7: each boon kind arrives and fires, on a fresh Home"
+# A FRESH MISSION, for two reasons. Step 3's spores and creep can destroy the
+# rift lab, and TrapApplier holds the queue while there is none, so later boons
+# would never fire. And Farsite gives a factory no ware channel, so Resource
+# Cache can only whiff there; on Home liftic has one (proven:
+# resource-cache-stacks-and-clamps, docs/proven-requirements.json).
+srv "/send $SLOT Mission Unlock: Home"
+wait_since "AP ITEM RECEIVED: Mission Unlock: Home" 20
+mark
+send "boot:story2"
+wait_since "New GameSpace" 45; verdict $? "story2 loaded"
+send "ada:close"
+dev "spawn:CommandBase 1" 4
+dev "spawn:Cannon 3" 4
+dev "spawn:Factory 1" 4
+send "sim:run"
+sleep 3
+# Each pattern matches only a line that changed something, so a boon that did
+# nothing fails: Ammo Resupply tops up the new cannons, which are not yet full
+# when it arrives, Energy Cache adds to the rift lab store, and Resource Cache
+# stocks the factory's liftic channel.
 for spec in \
-  "Ammo Resupply|BOON resupply: filled" \
-  "Energy Cache|BOON energy cache:" \
+  "Ammo Resupply|BOON resupply: filled [1-9]" \
+  "Energy Cache|BOON energy cache: +" \
   "Field Shield|BOON shield: [1-9][0-9]* unit" \
-  "Resource Cache|BOON resource cache:" \
+  "Resource Cache|BOON resource cache: [a-z]* +[0-9]" \
   "ERN Surge: Fire Rate|BOON ern surge: Fire Rate"; do
   name="${spec%%|*}"; effect="${spec#*|}"
   mark

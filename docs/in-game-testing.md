@@ -67,9 +67,12 @@ Only the debug channel's `spawnat:` aliases `riftlab`, `pylon`, `miner` and
 A silent 0/1 on the rift lab is what invalidated an entire ERN measurement run:
 no base means the mission never starts.
 
-A placed unit is still not one the simulation adopts: it claims no land, joins
-no network, produces no energy and collects nothing (proven:
-spawned-units-not-adopted, `docs/proven-requirements.json`). Anything that needs
+A placed unit is still not one the simulation adopts as a network node: a
+spawned lab or tower produces no energy and collects nothing, and a spawned
+collector joins no network (proven: spawned-units-not-adopted,
+`docs/proven-requirements.json`). Left unfinished beside a real lab, though, it
+does draw its build energy from the store (proven:
+construction-draws-from-store). Anything that needs
 a REAL unit wants CW4DevTools' `build:`, which drives the game's own build
 ghost.
 
@@ -231,10 +234,11 @@ on actual logic instead of being the only location the mod knows about, so its
 glyph is legitimately not green. The product was right and the harness was
 measuring a state it had not set up.
 
-`apbattery.sh`, `apbattery2.sh`, `eventdriven-test.sh`, `instance-dump.sh`,
-`instance-identity.sh`, `msgbox.sh`, `msgfilter.sh`,
+`apbattery.sh`, `apbattery2.sh`, `energy-draw-test.sh`, `eventdriven-test.sh`,
+`instance-dump.sh`, `instance-identity.sh`, `msgbox.sh`, `msgfilter.sh`,
 `objective-backfill-test.sh`, `objective-complete-test.sh`, `offline-test.sh`,
-`retry-interval.sh`, `span-e2e-test.sh` and `trapboon-test.sh` clear it. **The
+`retry-interval.sh`, `span-e2e-test.sh`, `totem-gameplay-test.sh` and
+`trapboon-test.sh` clear it. **The
 other harnesses that load the randomizer and reach no server do not yet**:
 `cache-handtest.sh`, `cache_autotest.sh`, `cmod-traptest.sh`,
 `map-visual-check.sh`, `names-probe.sh`, `span-data-check.sh` and

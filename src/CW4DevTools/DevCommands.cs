@@ -69,6 +69,8 @@ public sealed class DevCommands
         if (lower == "buildings:dump") { DevTools.DumpAvailability(); return; }
         if (lower.StartsWith("map:dump")) { MapDump(line.Substring(8).Trim()); return; }
         if (lower == "totems:dump") { TotemWares(); return; }
+        if (lower == "totems:state") { TotemState(); return; }
+        if (lower == "creep:clear") { CreepClear(); return; }
         if (lower == "wares:names") { WareNames(); return; }
         if (lower.StartsWith("null:")) { Nullify(line.Substring(5).Trim()); return; }
         if (lower.StartsWith("energy:")) { Energy(line.Substring(7).Trim()); return; }
@@ -88,7 +90,7 @@ public sealed class DevCommands
                         "spawn:<UnitName> [n] | build:[unit] <x> <y> | build:scan <unit> [x y] | build:chain [x y [hop]] | " +
                         "shot:<path> | dump | story:open | " +
                         "planets:dump | obj:dump | buildings:dump | map:dump <path> | " +
-                        "totems:dump | wares:names | save:auto | " +
+                        "totems:dump | totems:state | creep:clear | wares:names | save:auto | " +
                         "overlay:dump | " +
                         "null:* | energy:* | " +
                         "span:open | span:list | span:boot <guid> | " +
@@ -710,7 +712,7 @@ public sealed class DevCommands
             try { pos = u.transform.position; } catch { return; }
 
             // Spawns a finished, fed, impervious nullifier beside the target.
-            // Spawned units are never adopted by the sim (proven:
+            // Spawned units are not adopted as network nodes (proven:
             // spawned-units-not-adopted, docs/proven-requirements.json); whether
             // a directly fed one fires is not established. null:targets asks
             // the game directly.
@@ -1039,10 +1041,10 @@ public sealed class DevCommands
 
         if (what == "build")
         {
-            // Spawns a unit beside the rift lab and leaves it unfinished.
-            // Spawned units are not adopted (proven: spawned-units-not-adopted),
-            // so this does not show the store being spent; place through build:
-            // for that.
+            // Spawns a unit beside the rift lab and leaves it unfinished, then
+            // watches the store while it builds. It draws its build energy from
+            // the store as a build: unit does (proven:
+            // construction-draws-from-store (docs/proven-requirements.json)).
             string unit = tok.Length > 1 ? tok[1] : "Cannon";
             var cb = gs.commandBase;
             if (cb == null) { _log.LogWarning("DEVENERGY build: no command base"); return; }
@@ -1484,6 +1486,82 @@ public sealed class DevCommands
         }
         _log.LogWarning($"DEVTOTEMS mission={spec} count={totems} " +
                         $"wares[{(totals.Length == 0 ? "NONE" : totals.ToString())}]");
+    }
+
+    /// <summary>Removes every cell of creeper on the map
+    /// (World.DeleteAllCreeper). For a harness that needs ground cleared
+    /// without fighting for it; pair with set:freezecreeper=on so it does not
+    /// flow back.</summary>
+    private void CreepClear()
+    {
+        var gs = GameSpace.instance;
+        if (gs == null || gs.world == null) { _log.LogWarning("DEVCREEP: no world - boot a mission first"); return; }
+        try
+        {
+            gs.world.DeleteAllCreeper(false, false);
+            _log.LogWarning("DEVCREEP cleared all creeper");
+        }
+        catch (Exception e) { _log.LogWarning($"DEVCREEP clear: {e.Message}"); }
+    }
+
+    /// <summary>Where every totem on this map stands right now: complete or not,
+    /// its charge (GetTotemAmmo, GetPercentComplete) and the wares it holds
+    /// (waresHeld). Read-only, so a harness can watch a totem fill through play
+    /// without touching it.</summary>
+    private void TotemState()
+    {
+        var gs = GameSpace.instance;
+        if (gs == null) { _log.LogWarning("DEVTOTEMSTATE: no GameSpace - boot a mission first"); return; }
+
+        int totems = 0, done = 0;
+        foreach (var t in gs.totems)
+        {
+            if (t == null) continue;
+            totems++;
+            int cx = -1, cy = -1;
+            try { cx = t.cellX; cy = t.cellY; } catch { }
+            bool complete = false;
+            try { complete = t.totemComplete; } catch { }
+            if (complete) done++;
+            float ammo = -1f, pct = -1f;
+            try { ammo = t.GetTotemAmmo(); } catch { }
+            try { pct = t.GetPercentComplete(); } catch { }
+            var held = new System.Text.StringBuilder();
+            try
+            {
+                var wh = t.waresHeld;
+                if (wh != null)
+                {
+                    foreach (var kv in wh)
+                    {
+                        if (held.Length > 0) held.Append(',');
+                        held.Append('w').Append(kv.Key).Append('x').Append(kv.Value.ToString("0.#"));
+                    }
+                }
+            }
+            catch (Exception e) { held.Append('!').Append(e.Message); }
+            _log.LogWarning($"DEVTOTEMSTATE cell={cx},{cy} complete={complete} " +
+                            $"ammo={ammo:0.##} pct={pct:0.###} held={(held.Length == 0 ? "NONE" : held.ToString())}");
+        }
+        // The ware sources the totems draw from: a Pod holds one ware and hands
+        // it out as packets, so its ammo falling is the delivery starting.
+        foreach (var u in gs.units)
+        {
+            if (u == null) continue;
+            try { if (u.GetIl2CppType().Name != "Pod") continue; } catch { continue; }
+            int px = -1, py = -1;
+            try { px = u.cellX; py = u.cellY; } catch { }
+            float pammo = -1f; int ware = -1; bool enemy = false, building = false;
+            var pod = u.TryCast<Pod>();
+            try { if (pod != null) { pammo = pod.ammo; ware = pod.resourceType; } } catch { }
+            try { enemy = u.enemy; } catch { }
+            try { building = u.isBuilding; } catch { }
+            int creep = -1;
+            try { creep = gs.world.GetCreeper(px, py); } catch { }
+            _log.LogWarning($"DEVTOTEMSTATE pod cell={px},{py} ware={ware} ammo={pammo:0.##} " +
+                            $"enemy={enemy} building={building} creeper={creep}");
+        }
+        _log.LogWarning($"DEVTOTEMSTATE total={totems} complete={done}");
     }
 
     /// <summary>Open the SPAN Experiments grid, the way story:open opens Farsite.

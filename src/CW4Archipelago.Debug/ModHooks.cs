@@ -52,6 +52,11 @@ internal static class ModHooks
     // difference.
     internal static int TotemPokes;
     internal static int CachePokes;
+    /// <summary>Calls to Totem.SetTotemComplete(true), the method beside the
+    /// totemComplete setter the mod patches. If the game completes a totem
+    /// through this method and it never calls the setter, TotemPokes stays 0
+    /// while this rises.</summary>
+    internal static int TotemSetCalls;
 
     /// <summary>Frames left in a "diag:watch" window. While it runs, every frame
     /// is checked for a planet showing the wrong thing.</summary>
@@ -93,6 +98,9 @@ internal static class ModHooks
         Patch(h, "totem complete",
             () => AccessTools.PropertySetter(typeof(Totem), nameof(Totem.totemComplete)),
             postfix: nameof(OnTotemComplete));
+        Patch(h, "totem SetTotemComplete",
+            () => AccessTools.Method(typeof(Totem), nameof(Totem.SetTotemComplete), new[] { typeof(bool) }),
+            postfix: nameof(OnSetTotemComplete));
         // By signature: InfoCache declares DestroyUnit(bool) and inherits
         // UnitManager.DestroyUnit(bool, bool, bool), so the name alone is an
         // AmbiguousMatchException. (The mod's [HarmonyPatch] attribute resolves
@@ -152,6 +160,13 @@ internal static class ModHooks
     private static void OnTotemComplete(bool value)
     {
         if (value) TotemPokes++;
+    }
+
+    // __0 binds the first argument by position, so the interop's parameter name
+    // does not matter.
+    private static void OnSetTotemComplete(bool __0)
+    {
+        if (__0) TotemSetCalls++;
     }
 
     private static void OnCacheDestroyed() => CachePokes++;

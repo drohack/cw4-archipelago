@@ -12,6 +12,10 @@ namespace CW4Archipelago.Core;
 ///   storage    -> commandBase.MAX_AMMO   the ceiling construction draws from
 ///   generation -> commandBase.ammo       added per second
 ///
+/// A unit under construction draws from that store (proven:
+/// construction-draws-from-store (docs/proven-requirements.json)), so a higher
+/// ceiling is more building before a stall.
+///
 /// The item names carry no amounts (item ids must be identical across every
 /// yaml); the amounts arrive in slot_data (SlotData) and are passed in here.
 /// </summary>

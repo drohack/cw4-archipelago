@@ -240,16 +240,22 @@ send "shot:$SHOTS_WIN\2-inmission.png" 5
 # ------------------------------------------------------------------- 5
 echo "step 5/8: an objective on it sends a check"
 mark; send "objective:0" 10
-# Both verdicts below are weaker than the step title, and are listed as test
-# bugs in docs/backlog.md. The first takes ANY check: the win's Mission Complete
-# is usually the line it matches, not the objective's own checks.
-wait_since "LOCATION CHECK" 30; verdict $? "some LOCATION CHECK followed objective:0"
+# Objective 0 is Nullify, which every SPAN map has. The win's Mission Complete
+# goes out first; the Nullify checks follow on the once-a-second poll, so wait
+# for those by name rather than taking the first check that appears.
+wait_since "LOCATION CHECK: $SPAN_TITLE - Nullify" 30
+verdict $? "objective:0 sent this map's own Nullify check"
 since | grep -E "LOCATION CHECK" | head -5 | sed 's/^/        /'
-# The second looks for the bare map title, which step 4's /send cheat already
-# wrote to the server log, so it cannot fail. Whether the server knows the
-# location name is not checked here.
-grep -q "$SPAN_TITLE" "$SRV_LOG" 2>/dev/null
-verdict $? "the map title is in the server log (step 4's /send wrote it too)"
+# A SPAN win backfills nothing: each objective's checks are sent as it is done.
+! since | grep -q "INFERRED '$SPAN_TITLE - "
+verdict $? "no check for this map was inferred from the win"
+# The server's own location form, "(<map> - <objective> N)". Step 4's /send
+# cheat wrote only the bare title, so this appears only once the server has
+# accepted one of this map's checks.
+SRV_OK=1
+for i in $(seq 1 10); do grep -qF "($SPAN_TITLE - " "$SRV_LOG" 2>/dev/null && { SRV_OK=0; break; }; sleep 1; done
+verdict $SRV_OK "the server accepted a check for this map"
+grep -F "($SPAN_TITLE - " "$SRV_LOG" 2>/dev/null | head -3 | sed 's/^/        /'
 
 # ------------------------------------------------------------------- 6
 echo "step 6/8: the autosave lands where SaveArchiver isolates it"
@@ -341,6 +347,10 @@ if [ "$SAVED" = 0 ] 2>/dev/null; then
   send "loadsave:$SPAN_SPEC" 16
   since | grep -q "loadsave: invoking OnLoad for '$SPAN_SPEC'"
   verdict $? "a load row for the SPAN save was found and OnLoad invoked"
+  # The line above is logged before OnLoad runs, so the gate's verdict is
+  # separate: MissionGate logs SAVE LOAD BLOCKED when it refuses the save.
+  ! since | grep -q "SAVE LOAD BLOCKED: '$SPAN_SPEC'"
+  verdict $? "the save-load gate let the unlocked SPAN save through"
   wait_since "LocationWatcher: mission" 25; RESUMED=$?
   verdict "$RESUMED" "the resumed map loaded"
   since | grep -E "DEBUG loadsave|LocationWatcher: mission" | head -3 | sed 's/^/        /'
@@ -353,16 +363,15 @@ if [ "$SAVED" = 0 ] 2>/dev/null; then
   else
     verdict 0 "the resumed map resolved to a real mission"
   fi
-  # Only a NEW check is visible: MarkChecked drops an already-checked location
-  # before it is logged. The window starts after the resumed map loaded, so it
-  # misses checks sent on LocationWatcher's first ticks (docs/backlog.md
-  # "Harness checks that cannot fail").
-  mark; sleep 6
+  # The window opened at the mark before clickplanet, so it holds every tick
+  # of the resumed mission, the first ones included. Only a NEW check is
+  # visible: MarkChecked drops an already-checked location before it is logged.
+  sleep 6
   if since | grep -q "LOCATION CHECK: $SPAN_TITLE"; then
-    verdict 1 "no check for this map in the 6 s after the resumed map loaded"
+    verdict 1 "no new check for this map from loading the save to 6 s after"
     since | grep "LOCATION CHECK" | head -3 | sed 's/^/        /'
   else
-    verdict 0 "no check for this map in the 6 s after the resumed map loaded"
+    verdict 0 "no new check for this map from loading the save to 6 s after"
   fi
 else
   echo "  SKIP  no autosave was produced, so there is nothing to load back"

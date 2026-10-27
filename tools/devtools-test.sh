@@ -185,11 +185,15 @@ send "set:instantbuild=on" 2
 # GameSpeed's restore on release is NOT asserted here (there is no set: key
 # for it). This block repeats the AllBuildings on/off restore with raw writes.
 send "sim:run 1" 3
+# Only this cycle's lines count (mark/since, tools/lib.sh): the first cycle
+# above already logged the same "restored" line.
+mark
 printf 'set:allbuildings=on
 ' > "$CMD"; sleep 3
 printf 'set:allbuildings=off
 ' > "$CMD"; sleep 3
-grep -q "AllBuildings off - restored" "$GAME_LOG"; check "all buildings: raw-write on/off cycle (whole-log grep - also matches the first cycle)" $?
+since | grep -q "AllBuildings on - saved"; check "all buildings: raw-write cycle took a snapshot" $?
+since | grep -q "AllBuildings off - restored"; check "all buildings: raw-write cycle restored on release" $?
 
 echo "== the cheat strip must follow the config =="
 # The strip is redrawn from ConfigFile.SettingChanged. If that subscription is

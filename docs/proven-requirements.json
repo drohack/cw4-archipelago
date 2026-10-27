@@ -4,7 +4,7 @@
     {
       "id": "ammo-resupply-fills-weapons",
       "claim": "The Ammo Resupply boon fills every player weapon's ammo to full.",
-      "method": "tools/trapboon-test.sh (expects the log line \"BOON resupply: filled\"); debug `boon:ammo` in a live mission",
+      "method": "tools/trapboon-test.sh (expects \"BOON resupply: filled [1-9]\", at least one weapon filled); debug `boon:ammo` in a live mission",
       "evidence": "Confirmed working in game; no figures recorded beyond the harness log line.",
       "relied_on_by": ["BoonRules.AmmoResupply", "BoonEffects.Resupply"]
     },
@@ -100,6 +100,14 @@
       "evidence": "300 s run: attempts 1 and 2 hung and were abandoned by the 45 s watchdog, attempts 3 to 5 returned normally. A 420 s run on the same build: zero watchdog fires.",
       "relied_on_by": ["ApClient.ConnectWatchdogSeconds", "ApClient.StartConnectWatched", "ApClient.OffPool"],
       "doc": "docs/design/2026-09-04-offline-and-disconnects.md#The reference client is the model"
+    },
+    {
+      "id": "construction-draws-from-store",
+      "claim": "A unit under construction draws its build energy from the rift lab's store, whether it was placed through the game's build path (CW4DevTools build:) or spawned unfinished beside the lab (CW4DevTools energy:build).",
+      "method": "tools/energy-draw-test.sh",
+      "evidence": "On Home (story2), instant build off, lab on (165,75), store sampled every ~2 s: with nothing building it rose 26 -> 42 (+20 over the window); with an energy:build Cannon it fell 21 -> 9 before recovering (-7); with a build: Cannon it fell 27 -> 13 before recovering (-6).",
+      "relied_on_by": ["DevCommands.Energy (build branch)", "EnergyRules (storage summary)", "tools/energy-draw-test.sh"],
+      "doc": "docs/research-findings.md#Energy: the store is the rift lab's ammo (2026-08-30)"
     },
     {
       "id": "copy-item-empty-wildcard-is-silent",
@@ -490,7 +498,7 @@
     {
       "id": "resource-cache-stacks-and-clamps",
       "claim": "A factory holds only the wares its mission gives it a channel for, and SetProducedWares adds stock on those, stacking per grant and clamping at Factory.MAX_WARES.",
-      "method": "tools/trapboon-test.sh (\"BOON resource cache:\"); debug `boon:cache <ware>`; manual for the no-factory and no-channel cases",
+      "method": "tools/trapboon-test.sh step 4 on story2 (expects \"BOON resource cache: <ware> +<n>\"); debug `boon:cache <ware>`; manual for the no-factory and no-channel cases",
       "evidence": "On story2 liftic had channel 2 and bluite, redon and greenar none; stacks 10 -> 20 -> 30, clamps at 360; with no factory or no channel the boon whiffs cleanly.",
       "relied_on_by": ["BoonRules.ResourceCache", "BoonEffects.ResourceCache", "BoonEffects.ResourceCacheOne"]
     },
@@ -607,10 +615,10 @@
     },
     {
       "id": "spawned-units-not-adopted",
-      "claim": "Units placed by UnitManager.CreateUnitAtPosition are never adopted by the simulation: they claim no land, join no network, produce no energy and collect nothing.",
+      "claim": "Units placed by UnitManager.CreateUnitAtPosition are not adopted by the simulation as network nodes: a spawned rift lab or tower produces no energy and collects nothing, and a spawned collector joins no network. (An unfinished unit spawned beside a lab placed through the build path does draw construction energy from the store: construction-draws-from-store.)",
       "method": "CW4DevTools `boot:story2`, then `spawn:CommandBase` and `spawn:Tower` beside the cache with instantbuild on, compared with `build:chain` (tools/cache_autotest.sh); debug `spawnat:collector <x> <y>` on a story12 resource node",
       "evidence": "On Home a spawned rift lab and tower five cells from the cache on clear height-3 ground read energyProduction=0 and never collected it, while build:chain collected it (mustCollect 1 -> 0); a spawned collector joined no network at any distance, paused or not, with instant build on; SetWareHeld did not stick on spawned units.",
-      "relied_on_by": ["DevCommands.Build", "DevCommands.Energy (add, build and refresh branches)", "DebugChannel.SpawnAt", "tools/cache_autotest.sh", "tools/cache-handtest.sh", "tools/devtools-test.sh", "DevCommands.Nullify (kill branch)"],
+      "relied_on_by": ["DevCommands.Build", "DevCommands.Energy (add and refresh branches)", "DebugChannel.SpawnAt", "tools/cache_autotest.sh", "tools/cache-handtest.sh", "tools/devtools-test.sh", "DevCommands.Nullify (kill branch)"],
       "doc": "docs/research-findings.md#The game's own build path, and a real cache pickup (2026-09-18)"
     },
     {

@@ -1,10 +1,9 @@
 #!/bin/bash
 # Message relevance filter and Say. Uses a 2-player seed (.aptest/server2) so
-# the "other player" path exists. Connect as DrohaCW4; a server-console /send
-# shows as relevant=1 (an untyped broadcast, so not a self-item test),
-# another player's event (Player2CW4 joining, via tools/ap_player2.py) is
-# relevant=0 (filtered by default); showall reveals it; say: sends chat that the
-# server receives.
+# the "other player" path exists. Connect as DrohaCW4; an item a real second
+# client (tools/ap_player2.py) sends us is relevant=1 and one it finds for
+# itself is relevant=0; another player's Join is relevant=0 (filtered by
+# default); showall reveals it; say: sends chat that the server receives.
 #
 # Usage: tools/msgfilter.sh [multidata]   (game must be CLOSED)
 set -u
@@ -59,10 +58,23 @@ echo "[mf] step 2: boot mission so the box exists"
 send "boot:story1"; wait_since "New GameSpace" 45 || echo "[mf] WARN slow"
 send "ada:close"; sleep 2
 
-echo "[mf] step 3: server /send (untyped broadcast) -> relevant=1"
+echo "[mf] step 3: a real item sent to us -> relevant=1; one between others -> 0"
+# Player2CW4 checks a location holding a DrohaCW4 item, so the server broadcasts
+# a typed ItemSend naming us as the receiver. Its Join and Leave are relevant=0,
+# so the item send is the only thing in the window that can be relevant=1.
 mark
-srv "/send $SLOT Cannon"; sleep 3
-since | grep -q "MSGBOX APPEND relevant=1"; verdict $? "untyped server broadcast shown as relevant=1 (not a self-item classification test)"
+py -3.13 "$REPO/tools/ap_player2.py" "give:$SLOT" "$AP_PORT" 2>&1 | sed 's/^/[mf]   p2: /'
+sleep 2
+since | grep "MSGBOX APPEND" | sed 's/^.*CW4 Archipelago\] /[mf]   /'
+since | grep -q "MSGBOX APPEND relevant=1"; verdict $? "an item sent to this player is relevant=1"
+# The control: an item Player2CW4 finds for itself is the same ItemSend kind,
+# but it does not involve us, so nothing in this window may be relevant=1.
+mark
+py -3.13 "$REPO/tools/ap_player2.py" "give:$OTHER" "$AP_PORT" 2>&1 | sed 's/^/[mf]   p2: /'
+sleep 2
+since | grep "MSGBOX APPEND" | sed 's/^.*CW4 Archipelago\] /[mf]   /'
+n1=$(since | grep -c "MSGBOX APPEND relevant=1"); n0=$(since | grep -c "MSGBOX APPEND relevant=0")
+[ "$n1" = 0 ] && [ "$n0" -ge 1 ]; verdict $? "an item between other players is relevant=0 (relevant=1: $n1, relevant=0: $n0)"
 
 echo "[mf] step 4: another player joins -> relevant=0 (filtered by default)"
 # A real second client connecting produces a Join notice for the other player,

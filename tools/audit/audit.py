@@ -186,8 +186,11 @@ for name in loc_names:
 check(not missing_rule, "every location rule resolves to real items", str(missing_rule[:3]))
 
 print(f"[1/6] step 6/6: name groups", flush=True)
-poolable = (set(I.MISSION_UNLOCK_ITEMS) | set(I.UNIT_ITEMS) | set(I.BONUS_UNIT_ITEMS)
-            | {I.PROGRESSIVE_ERN} | set(POOL_FILLER_KINDS) | set(I.POOL_TRAP_ITEMS))
+# Retired items keep their ids but are never generated, so a group naming one
+# names nothing a player can receive.
+poolable = ((set(I.MISSION_UNLOCK_ITEMS) | set(I.UNIT_ITEMS) | set(I.BONUS_UNIT_ITEMS)
+             | {I.PROGRESSIVE_ERN} | set(POOL_FILLER_KINDS) | set(I.POOL_TRAP_ITEMS))
+            - set(I.RETIRED_ITEMS))
 dead = {g: sorted(set(v) - poolable) for g, v in G.ITEM_NAME_GROUPS.items()
         if set(v) - poolable}
 check(not dead, "no item group names an ungeneratable item", str(dead))
