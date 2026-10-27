@@ -1488,8 +1488,9 @@ public sealed class DevCommands
                         $"wares[{(totals.Length == 0 ? "NONE" : totals.ToString())}]");
     }
 
-    /// <summary>Removes every cell of creeper on the map
-    /// (World.DeleteAllCreeper). For a harness that needs ground cleared
+    /// <summary>Removes the map's creeper (World.DeleteAllCreeper with
+    /// includeAntiCreeper and includeWaves both false, so anti-creeper and
+    /// waves stay). For a harness that needs ground cleared
     /// without fighting for it; pair with set:freezecreeper=on so it does not
     /// flow back.</summary>
     private void CreepClear()

@@ -55,10 +55,10 @@ reproduced.
    when UT passes them back (`re_gen_passthrough`). Look at how other
    apworlds do it (TUNIC is noted in the comparison doc) and check the
    current UT docs for the hook names, rather than going from memory.
-3. Check whether anything else in `generate_early` is random and matters to
-   logic: `opening.force_early_mission` / `force_early_weapon` and the
-   bootstrap path in `needs_bootstrap` only affect item placement, which UT
-   reads from the server, but confirm that.
+3. Nothing else random in `generate_early` matters to UT's logic:
+   `opening.force_early_mission` / `force_early_weapon` and the bootstrap in
+   `pre_fill` only affect item placement. UT stops its generation after
+   `generate_basic`, before any fill, and tracks from received items.
 4. If the starters do match, it is a real logic bug: find which rule lets the
    Home region in without its unlock.
 5. Until UT support lands, the README could say that UT is not supported yet
@@ -68,19 +68,21 @@ reproduced.
 
 ## All-CW4 multiworld: `non_local_items` on CW4 progression cannot generate
 
-**Source:** design review of the early-items fix, 2026-10-06. Found by reading
-the code; not reproduced.
+**Source:** design review of the early-items fix, 2026-10-06. Reproduced: two
+copies of `apworld/cw4/player.yaml`, one with `non_local_items: [Cannon]`, stop
+in `pre_fill` with `FillError: No more spots to place 1 items` raised from
+`place_own_progression`.
 
 When every player is Creeper World 4, `opening.place_own_progression` places all
 of a player's progression into that player's own locations. Archipelago's
 locality rules forbid a `non_local_items` item from its own world, so a player
-who lists, say, `Cannon` under `non_local_items` in an all-CW4 multiworld would
-make every one of the 8 attempts fail and generation stop with a FillError.
-Excluding every location reachable at the start fails the same way.
+who lists, say, `Cannon` under `non_local_items` in an all-CW4 multiworld makes
+every one of the `OWN_FILL_ATTEMPTS` attempts fail and generation stop with a
+FillError. Excluding every location reachable at the start should fail the same
+way; that case is not reproduced.
 
-**To look into:** reproduce with two CW4 yamls, one listing `non_local_items:
-[Cannon]`. If it fails, have the own fill leave a player's non-local items in
-the pool for Archipelago's fill, or stand down for that player.
+**To fix:** have the own fill leave a player's non-local items in the pool for
+Archipelago's fill, or stand down for that player.
 
 ---
 
@@ -162,8 +164,10 @@ changing anything. Grouped by where the code ships.
   `ScreenRect` comment says returns zeros under IL2CPP.
 - `DevCommands.AllPlayerUnits` is not filtered to the player, so `energy:`
   supply/eff/ammo also touch hostile units.
-- `DevCommands` `TotemWares` and `DumpUnits` probe ware slots 0 to 15 only, so
-  they never see liftic (30) or arg (29).
+- `DevCommands.TotemWares` (its wantedNow column) and `DevTools.DumpUnits`
+  (DEVSTATE withWares/wareTotal) probe ware slots 0 to 15 only, so they miss
+  liftic (30) and arg (29). TotemWares' authored column and DEVTOTEMS tally
+  read all of `AMMO_WARES`.
 - The `energy:cap` probe reads the `energyStore` mirror back, not the capacity.
   Its log lines now say so (`DEVENERGY store probe`, `measured store=`); the
   command is still named `cap`.
@@ -185,8 +189,9 @@ changing anything. Grouped by where the code ships.
   retired name is absent (vacuous); `test_archon_needs_nullifier_and_shield`
   never uses its `missing` loop variable; `test_a_porter_routes_around_it_too`
   no longer has a liftic clause to route around; the Shattered third-totem test
-  exists twice; retired "Greenar Refinery" still sits in several
-  `collect_all_but` lists.
+  exists twice; retired "Greenar Refinery" still sits in the
+  `collect_all_but` list of `test_early_totems_run_on_loose_liftic`, and in
+  the finale-gate tests' `collect_by_name` lists in `test_options.py`.
 - Option tests: `TestBoonPadding.test_padding_does_not_override_an_explicit_option`
   sets no option; `test_traps_are_about_half_the_leftovers` subtracts 46 where
   the default is 45; two own-fill-off tests are the same test; unused `items`
@@ -200,43 +205,11 @@ changing anything. Grouped by where the code ships.
 
 ## Harness checks that cannot fail
 
-**Source:** the program-text review, 2026-10-22. Each check below passes
-whether or not the thing it is named for happened. Their labels were corrected
-to say what they really check; what they check was left alone, because
-tightening any of them can turn a passing run into a failing one and wants its
-own look. Verify the proposed tightening against a real run before adopting it.
+**Source:** the program-text review, 2026-10-22. The check below passes
+whether or not the thing it is named for happened. Its label says what it
+really checks; tightening it can turn a passing run into a failing one and
+wants its own look.
 
-- `tools/span-e2e-test.sh` step 5, "the map title is in the server log". It
-  greps the server log for the bare SPAN map title, and step 4's
-  `/send ... Mission Unlock: <title>` cheat has already written that title to
-  the same log (`Cheat console: sending "Mission Unlock: Forgotten Fortress"`),
-  so it cannot fail. Tightening: poll the server log for up to 10 seconds for
-  the server's location form, `grep -qF "($SPAN_TITLE - " "$SRV_LOG"`.
-- `tools/span-e2e-test.sh` step 5, "some LOCATION CHECK followed objective:0".
-  It accepts ANY check. The first to match is usually `<map> - Mission
-  Complete`, sent on the win; the objective's own `<map> - Nullify N` checks
-  follow about a second later through the once-a-second poll, and nothing
-  waits for them. Tightening: also wait for
-  `LOCATION CHECK: $SPAN_TITLE - Nullify` (true only when the roster's first
-  SPAN map has Nullify locations in slot 0), and assert that no
-  `INFERRED '<map> - ` line appears, since a SPAN win backfills nothing.
-- `tools/span-e2e-test.sh` step 8, the check that a load row for the SPAN save
-  was found and OnLoad invoked. It greps `loadsave: invoking OnLoad for
-  '$SPAN_SPEC'`, which `DebugChannel.LoadSave` logs just before calling
-  `OnLoad`, so it passes
-  even when the save-load gate (`MissionGate.OnLoadPrefix`) refuses the save;
-  only the next verdict, whether the resumed map loaded, would notice.
-  Tightening: also require that no `SAVE LOAD BLOCKED: '$SPAN_SPEC'` line
-  follows, so the gate itself is checked.
-- `tools/span-e2e-test.sh` step 8, the last check: no `LOCATION CHECK` for the
-  SPAN map in a 6-second window. The `mark` that opens the window is taken after
-  the wait for `LocationWatcher: mission`, so a check LocationWatcher sends on
-  its first ticks in the resumed mission falls before the window, and a resume
-  that wrongly sent a new check would usually still pass. Tightening: delete
-  that second `mark`, so the window starts at the `mark` already taken before
-  `clickplanet`. Even then a check for an already-checked location stays
-  invisible: `SlotState.MarkChecked` returns false for it, and
-  `LocationWatcher.SendCheck` logs `LOCATION CHECK` only when it returns true.
 - `tools/eventdriven-test.sh` step 7, the `totemPokes` check. Its totems are
   completed by the debug command `totem:complete` (`DebugChannel`), which sets
   `Totem.totemComplete` itself. The count is kept by `ModHooks.OnTotemComplete`,
@@ -255,9 +228,9 @@ own look. Verify the proposed tightening against a real run before adopting it.
   completion method, `Totem.SetTotemComplete`). Three runs, none finished:
   with the creeper frozen over the Pod, no liftic moved in 6 minutes; with it
   flowing, four cannons beside the Pod lost ground (creeper on the Pod 3.5 ->
-  6.9 deep over 4 minutes); with the map's creeper cleared (CW4DevTools
-  `creep:clear`, World.DeleteAllCreeper) and frozen, the game exited about 50
-  seconds later with nothing in the log and no crash dump, and that run's
-  first `build:chain` (to the Pod) logged nothing. Next: find out how a Pod
-  hands out its ware, and whether `creep:clear` is what ended the game. Once a
-  totem completes, add a registry entry for the result.
+  6.9 deep over 4 minutes). A third run, with the map's creeper cleared
+  (CW4DevTools `creep:clear`, World.DeleteAllCreeper) and frozen, measured
+  nothing: the stopped second run was still writing to the command file, and
+  its exit handler closed the game. Next: re-run with the creeper cleared and
+  nothing else running, and if no liftic moves, find out how a Pod hands out
+  its ware. Once a totem completes, add a registry entry for the result.
