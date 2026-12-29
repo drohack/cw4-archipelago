@@ -4,7 +4,9 @@
 # Unlike tools/span-off-parity.sh (which requires a base that PREDATES
 # span_missions), the base here defaults to HEAD and "identical" is the passing
 # answer. A restructure may change NOTHING, so parity_check.py runs with
-# CW4_PARITY_STRICT=1, which empties its allow-lists.
+# CW4_PARITY_STRICT=1, which empties its allow-lists. For a feature that adds an
+# allow-listed slot_data key, set CW4_PARITY_STRICT=0: placements, ids and every
+# existing value must still match.
 #
 # Two configurations: span OFF (the default a player gets) and span ON (the only
 # path through the roster draw, the breadth floor and the widening swap).
@@ -82,7 +84,7 @@ for cfg in off on; do
     fi
     produced=$((produced+1))
     echo "-- span $cfg, seed $s"
-    ( cd "$AP" && SKIP_REQUIREMENTS_UPDATE=1 CW4_PARITY_STRICT=1 \
+    ( cd "$AP" && SKIP_REQUIREMENTS_UPDATE=1 CW4_PARITY_STRICT="${CW4_PARITY_STRICT:-1}" \
         python "$REPO/tools/parity_check.py" "$o" "$n" )
     verdict $? "span $cfg seed $s is unchanged"
   done

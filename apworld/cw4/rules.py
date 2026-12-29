@@ -38,6 +38,7 @@ and ANDing the two would hide that.
 """
 from worlds.generic.Rules import add_rule, set_rule
 
+from . import universal_tracker
 from .locations import (
     ALL_MISSION_NUMBERS,
     ALL_REQUIRED_OBJECTIVES,
@@ -936,40 +937,45 @@ def set_all_rules(world) -> None:
     player = world.player
     groups = requirement_groups(is_casual(world),
                                 missions_in_seed=world.mission_roster)
+    tracked = universal_tracker.passthrough(world) is not None
+
+    def satisfies(needs):
+        return lambda state: _satisfies(state, player, needs)
+
+    def set_check_rule(name, logic_needs, physical_needs):
+        rule = satisfies(logic_needs)
+        if tracked:
+            rule = universal_tracker.or_glitched(world, rule, satisfies(physical_needs))
+        set_rule(world.get_location(name), rule)
 
     for n in world.mission_roster:
         for name in LOCATIONS_PER_MISSION[n]:
             loc_groups = groups["location_requirements"].get(name, [])
             if loc_groups:
-                set_rule(
-                    world.get_location(name),
-                    lambda state, g=loc_groups: _satisfies(state, player, g),
-                )
+                set_check_rule(name, loc_groups,
+                               location_requirements(name, n, physical=True))
         # The completion event needs exactly what completing the mission needs.
+        # It has no glitched alternative, so out-of-logic reach never adds to
+        # the count the finale waits for.
         if n != FINAL_MISSION:
             done = mission_complete_requirements(n, is_casual(world))
-            set_rule(
-                world.get_location(beaten_event_name(n)),
-                lambda state, g=done: _satisfies(state, player, g),
-            )
+            set_rule(world.get_location(beaten_event_name(n)), satisfies(done))
 
     # The Victory event sits in the final mission's region and needs everything
     # finishing that mission needs.
-    final_groups = mission_complete_requirements(FINAL_MISSION, is_casual(world))
-    needed = missions_for_finale(world)
-    set_rule(
-        world.get_location(VICTORY_EVENT),
-        lambda state, g=final_groups, n=needed: (
-            _satisfies(state, player, g)
-            and (n <= 0 or state.has(BEATEN_ITEM, player, n))
-        ),
-    )
+    set_check_rule(VICTORY_EVENT,
+                   mission_complete_requirements(FINAL_MISSION, is_casual(world)),
+                   mission_complete_requirements(FINAL_MISSION, physical=True))
 
+    needed = missions_for_finale(world)
     if needed > 0:
-        for name in FINALE_LOCKED_LOCATIONS:
-            add_rule(
-                world.get_location(name),
-                lambda state, n=needed: state.has(BEATEN_ITEM, player, n),
-            )
+        if universal_tracker.counts_reported(world):
+            def finale_open(state):
+                return len(world.ut_beaten) >= needed
+        else:
+            def finale_open(state):
+                return state.has(BEATEN_ITEM, player, needed)
+        for name in (VICTORY_EVENT, *FINALE_LOCKED_LOCATIONS):
+            add_rule(world.get_location(name), finale_open)
 
     world.multiworld.completion_condition[player] = lambda state: state.has(VICTORY_ITEM, player)

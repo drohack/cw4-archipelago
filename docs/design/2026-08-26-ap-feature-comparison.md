@@ -38,7 +38,7 @@ randomizer logic. "Logic pass" = part of the mission/unit logic work. "Later" /
 | **Tiered per-mission objective checks** | **Deferred (2026-08-26)** | More locations per mission; needs the per-mission objective survey. |
 | **DeathLink** | **Later** | Fun, but needs a design decision on what "death" means in CW4 - restart the mission? delete all buildings but leave creeper/enemies as-is? something else. Revisit after core logic. |
 | **Enemy randomization** | **Future** | Randomize which enemies/emitters a mission fields. Interesting, but a large future feature. |
-| **Universal Tracker support** | **Later** | Worth it once we know more about what we are building. |
+| **Universal Tracker support** | **DONE** | How it works: [universal-tracker.md](../universal-tracker.md). |
 | **Player-facing piecemeal commands** | **Folded into text-client question** | Not doing a piecemeal command set; if we build the full text client it covers this. |
 | **Entrance / mission-order randomization** | **No** | Not needed. |
 | **Data-driven slot_data logic, Gifting/link features, co-op handshake** | **No (v1)** | Stretch/architectural; revisit only if the mod gets traction. |
@@ -136,9 +136,10 @@ aliases). BRC does client-side hint scouting. Most others define none. Ours:
 
 ### slot_data + Universal Tracker
 All push their options into slot_data; OC2 is fully data-driven (unlock rules
-and costs shipped to the client). Only TUNIC supports Universal Tracker
-(`interpret_slot_data` + `ut_can_gen_without_yaml`). Ours: slot_data carries
-requirement groups; no UT.
+and costs shipped to the client). Of these, only TUNIC supports Universal
+Tracker (`interpret_slot_data` + `ut_can_gen_without_yaml`). Ours: slot_data
+carries requirement groups, and **DONE** - Universal Tracker is supported
+([universal-tracker.md](../universal-tracker.md)).
 
 ### Client robustness patterns
 - Idempotent item application: Inscryption verifies each item's *effect* and

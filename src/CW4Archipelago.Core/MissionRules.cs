@@ -166,15 +166,16 @@ public static class MissionRules
 
     public static string MissionCompleteLocation(int mission) => $"{Titles[mission]} - Mission Complete";
 
-    /// <summary>How many missions this slot has completed, counted from its
-    /// checked Mission Complete locations (SlotState.CheckedLocations, which
-    /// includes checks still queued for the server).
+    /// <summary>The missions this slot has completed, by specifier and in
+    /// mission order, read from its checked Mission Complete locations
+    /// (SlotState.CheckedLocations, which includes checks still queued for the
+    /// server).
     ///
     /// The finale is excluded because it has no completion check of its own -
     /// finishing it IS the goal.</summary>
-    public static int MissionsBeaten(SlotState state)
+    public static List<string> BeatenSpecifiers(SlotState state)
     {
-        int n = 0;
+        var beaten = new List<string>();
         // Over every mission that EXISTS, not 1..20. A mixed seed's beaten count
         // has to include its SPAN missions or the finale stays locked behind a
         // number the player cannot reach. Missions the seed does not contain have
@@ -183,10 +184,23 @@ public static class MissionRules
         {
             if (mission == FinalMission) continue;
             if (state.CheckedLocations.Contains(MissionCompleteLocation(mission)))
-                n++;
+                beaten.Add(Specifier(mission));
         }
-        return n;
+        return beaten;
     }
+
+    /// <summary>How many missions this slot has completed (BeatenSpecifiers).</summary>
+    public static int MissionsBeaten(SlotState state) => BeatenSpecifiers(state).Count;
+
+    /// <summary>The server data storage key BeatenSpecifiers is reported under.
+    /// The apworld's found_entrances_datastorage_key names the same key, which is
+    /// how Universal Tracker learns the count behind the finale gate.</summary>
+    public static string BeatenReportKey(int team, int slot) => $"cw4_beaten_{team}_{slot}";
+
+    /// <summary>Whether the server needs a new beaten report. `sent` is the last
+    /// list written on this connection, or null when nothing has been.</summary>
+    public static bool BeatenReportDue(IReadOnlyList<string>? sent, IReadOnlyList<string> beaten)
+        => sent == null || !sent.SequenceEqual(beaten);
 
     /// <summary>Whether finishing the finale should send the goal yet.
     ///

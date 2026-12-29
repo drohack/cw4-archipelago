@@ -177,6 +177,11 @@ _all_names = (
 ITEM_NAME_TO_ID = {name: BASE_ID + i for i, name in enumerate(_all_names)}
 
 
+# Universal Tracker collects this to ask what is reachable out of logic (see
+# universal_tracker.or_glitched). It has no id, so it can never be in a seed.
+GLITCH_ITEM = "Out of Logic"
+
+
 class CW4Item(Item):
     game = "Creeper World 4"
 
@@ -214,6 +219,8 @@ def classification(name: str) -> ItemClassification:
 
 
 def create_item(world, name: str) -> CW4Item:
+    if name == GLITCH_ITEM:
+        return CW4Item(name, ItemClassification.progression, None, world.player)
     return CW4Item(name, classification(name), ITEM_NAME_TO_ID[name], world.player)
 
 

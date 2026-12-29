@@ -42,7 +42,7 @@ public class SlotStateTests
     }
 
     [Fact]
-    public void MarkChecked_Offline_QueuesOnce_AndTakeClears()
+    public void MarkChecked_Offline_QueuesOnce()
     {
         var s = new SlotState();
         int events = 0;
@@ -53,10 +53,6 @@ public class SlotStateTests
 
         Assert.Equal(new List<string> { "Home - Totems", "Home - Collect" }, s.PendingChecks);
         Assert.Equal(2, events);
-
-        var taken = s.TakePendingChecks();
-        Assert.Equal(2, taken.Count);
-        Assert.Empty(s.PendingChecks);
     }
 
     [Fact]
@@ -68,6 +64,23 @@ public class SlotStateTests
         Assert.False(s.ReconcileChecked(new[] { "Home - Totem 1" }));
         Assert.Equal(2, s.CheckedLocations.Count);
         Assert.Empty(s.PendingChecks);
+    }
+
+    /// <summary>The server's echo of a check this client sent: nothing new to
+    /// show, but it is what takes the check off the queue.</summary>
+    [Fact]
+    public void ReconcileChecked_EchoOfOurOwnCheck_DropsPendingWithoutAChange()
+    {
+        var s = new SlotState();
+        s.MarkChecked("Home - Totem 1", connected: true);
+        s.PendingChecks.Add("Home - Totem 1");
+        int events = 0;
+        s.LocationsChanged += () => events++;
+
+        Assert.False(s.ReconcileChecked(new[] { "Home - Totem 1" }));
+
+        Assert.Empty(s.PendingChecks);
+        Assert.Equal(0, events);
     }
 
     /// <summary>The server reporting a check this client never made - an admin

@@ -64,7 +64,7 @@ src/CW4Archipelago (BepInEx plugin)
    ModBehaviour   injected MonoBehaviour: Update->ModCore.Tick, LateUpdate->tints
    ModCore        scene tracking, main-thread dispatch queue drain, wiring
    ApClient       MultiClient.Net session: connect/login(+slot data), ItemReceived,
-                  CompleteLocationChecks, SetGoalAchieved, reconnect backoff,
+                  checks and goal (queued until confirmed), reconnect backoff,
                   marshals every callback onto the main thread via the queue
    Appliers (one per proven probe recipe, each subscribes to SlotState):
      UnitGate         whitelist + no-flash reveal state machine
@@ -181,7 +181,7 @@ applies neither item if one arrives anyway.
   checks, and a slot_data snapshot. Loaded for that (seed, slot) on login, and at
   launch for the last slot played (`last-session.json`) whether or not
   AutoConnect is set, so offline play uses last-known state.
-- Pending checks flush on (re)connect via CompleteLocationChecks; the server's
+- Pending checks flush on (re)connect (ApClient.SendQueuedChecks); the server's
   AllLocationsChecked reconciles the cache.
 - Goal: **CORRECTION - story19 (Founders), not story20.** Ever After plays as an
   epilogue rather than a climax, so it is an ordinary mission. The goal is also

@@ -30,6 +30,25 @@ Turn on AutoConnect in `BepInEx/config/com.droha.cw4archipelago.cfg` (or from th
 panel) and the mod will connect on its own at the main menu, and reconnect when
 you return there - which also re-sends anything you checked while offline.
 
+## Using Universal Tracker (optional)
+
+The seed must have been made with version 0.2.4 or later, and the mod and
+cw4.apworld must be from the same release as the seed.
+
+1. Put `tracker.apworld`, from
+   [Universal Tracker's releases](https://github.com/FarisTheAncient/Archipelago/releases),
+   and `cw4.apworld` into Archipelago's `custom_worlds` folder. You do not need the
+   yaml.
+2. Start Universal Tracker from the Archipelago Launcher.
+3. Connect with the same address, slot name and password as in the game.
+
+It lists the checks you can reach now, with out-of-logic ones in yellow.
+`Founders - Custom` and `Founders - Nullify 11` wait until you have beaten enough
+missions. The game reports those when it connects, so if the tracker seems behind,
+connect the game.
+
+If it says your options are incompatible, type `/faris_asked` to see why.
+
 ## Uninstalling
 
 Delete winhttp.dll, doorstop_config.ini, .doorstop_version, changelog.txt,

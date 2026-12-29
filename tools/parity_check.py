@@ -36,7 +36,7 @@ sys.path.insert(0, os.getcwd())
 
 # STRICT MODE, for a refactor rather than a feature: `CW4_PARITY_STRICT=1`
 # empties all three allow-lists, because a pure refactor must change nothing
-# (tools/refactor-parity.sh sets it).
+# (tools/refactor-parity.sh sets it unless its caller chose).
 STRICT = os.environ.get("CW4_PARITY_STRICT") == "1"
 
 # Keys this change is ALLOWED to add. Anything else new, or any existing key
@@ -48,6 +48,9 @@ EXPECTED_NEW_KEYS = {
     "mission_roster",
     # Added so the mod can tell when it does not match the seed's apworld.
     "world_version",
+    # Added so Universal Tracker can rebuild the seed (docs/universal-tracker.md).
+    "logic_difficulty",
+    "exclude_locations",
 }
 
 # Keys this change is ALLOWED to drop. The mod deserialised
@@ -84,7 +87,7 @@ EXPECTED_REMOVED_KEYS = {
 # required_objectives lists only Chanson's Custom for SPAN maps. Neither can
 # show up here: a span-off seed carries no SPAN rows and no SPAN entry in
 # required_objectives, and refactor-parity.sh, the one harness that compares
-# span-on seeds, runs strict. So they have no entry.
+# span-on seeds, runs strict by default. So they have no entry.
 #
 # PLACEMENTS have no allow-list. Against a base older than the Sequence and
 # Founders entries (the span-off-parity.sh default, 0fe2bef, is one), moved

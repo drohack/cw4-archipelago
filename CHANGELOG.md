@@ -5,6 +5,31 @@ so a release is a matched pair - if you update one, update the other.
 
 ## v0.2.4 - Unreleased
 
+- **Universal Tracker works with Creeper World 4.** It used to pick its own
+  starter missions, and its own set of missions with `span_missions` on, so it
+  could show a check such as `Home - Cache 1` in logic while Home was locked. It
+  now tracks the seed you are playing:
+  - Each check is shown as in logic, or as possible out of logic, by the same
+    rules the in-game map uses for its green and yellow. Missions your seed does
+    not contain never appear.
+  - `Founders - Custom`, `Founders - Nullify 11` and "Go mode" wait until you have
+    beaten enough missions, as the game does. The mod now tells the server which
+    missions you have beaten, so connect the game at least once.
+  - Checks you excluded in your yaml are marked as excluded.
+
+  It needs a seed made with this version, and this version's mod and `cw4.apworld`.
+  No yaml is needed on the PC that runs the tracker. Tracker support does not
+  change what a seed generates. Setup: [docs/installation.md](docs/installation.md#universal-tracker).
+
+- **The game no longer freezes if the server goes down as you finish a check.**
+  The mod waited for a reply that could no longer come, and the game had to be
+  killed. Checks and the goal now stay queued until the server confirms them, so
+  one made at that moment is sent again after the reconnect.
+
+- **Items are no longer counted twice after a reconnect.** The first new item
+  after connecting to a slot that already had items added all the old ones again,
+  so old traps fired a second time.
+
 - **Sequence's Mission Complete now needs what its caches need.** Finishing a
   mission means finishing its required objectives, so its Mission Complete
   check now asks for everything each of those objectives' checks asks for,

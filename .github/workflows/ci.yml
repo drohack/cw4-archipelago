@@ -38,6 +38,8 @@ jobs:
           python3 tools/check_release.py
           # And the checker's own artifact rules, on synthetic artifacts.
           python3 -m unittest discover -s tools -p "test_check_release.py"
+          # And that the Universal Tracker check puts a developer's files back.
+          python3 -m unittest discover -s tools -p "test_ut_check.py"
 
           # 2. It must not be a version that has already shipped: main past a
           #    vX.Y.Z tag may not still claim X.Y.Z. Checked on the push that

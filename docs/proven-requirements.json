@@ -550,6 +550,14 @@
       "relied_on_by": ["ApClient.ConnectBlocking"]
     },
     {
+      "id": "send-into-a-dead-socket-never-completes",
+      "claim": "Once the server is gone, Archipelago.MultiClient.Net's synchronous sends (SendPacket and everything built on it) never return and never throw; the asynchronous send returns a task that never completes.",
+      "method": "tools/offline-test.sh (steps 3c and 4b kill the server under a check and under the goal)",
+      "evidence": "With a synchronous send on the main thread the game stops answering debug commands. In the library source SendPacket waits on a task that only a successful send completes.",
+      "relied_on_by": ["ApClient.Post"],
+      "doc": "docs/design/2026-09-04-offline-and-disconnects.md#What must survive a connect, and what must not"
+    },
+    {
       "id": "setforegroundwindow-needs-attachthreadinput",
       "claim": "Windows refuses SetForegroundWindow from a background process unless the caller first attaches to the foreground thread's input queue with AttachThreadInput.",
       "method": "tools/game-key.ps1 (reports FAILED when CW4 is not foreground)",

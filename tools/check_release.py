@@ -87,6 +87,7 @@ APWORLD_FILES = {
     "cw4/roster.py",
     "cw4/rules.py",
     "cw4/span_data.py",
+    "cw4/universal_tracker.py",
 }
 
 # Everything the mod zip may contain: the mod, its rules library, and the two

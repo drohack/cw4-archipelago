@@ -148,6 +148,43 @@ On connect, mission availability and unit unlocks update to match your
 received items. Progress made while playing is sent live. The panel appears
 only on the main menu; the level-select screen shows a small connection line.
 
+## Universal Tracker
+
+Optional. The mission map in the game already shows which checks you can reach.
+[Universal Tracker](https://github.com/FarisTheAncient/Archipelago/releases) shows
+the same thing as a list, in a window of its own.
+
+**The seed must have been made with v0.2.4 or later**, and the mod and
+`cw4.apworld` must be from the same release as the seed.
+
+1. Install Archipelago on the PC that will run the tracker, if it is not there.
+2. Put two files into Archipelago's `custom_worlds/` folder: `tracker.apworld`, from
+   Universal Tracker's releases page, and `cw4.apworld`, from
+   [this project's releases](https://github.com/drohack/cw4-archipelago/releases/latest).
+   You do not need the yaml.
+3. Open the Archipelago Launcher and start **Universal Tracker**.
+4. Connect with the same server address, slot name and password as in the game. The
+   game and the tracker can be connected at the same time.
+
+With Universal Tracker's default colours:
+
+| In the tracker | Meaning |
+|---|---|
+| white | in logic - green on the game's map |
+| yellow | possible, but logic does not promise it - yellow on the game's map |
+| light grey | in logic, but you excluded it in your yaml |
+| orange | out of logic and excluded |
+| not listed | already done, or you cannot reach it yet |
+
+Hinted checks have colours of their own. The tracker lists every check, while a marker
+on the game's map takes the best colour among its objective's remaining checks, so a
+yellow check can sit behind a green marker.
+
+`Founders - Custom` and `Founders - Nullify 11` stay out of the list, and "Go mode" at
+the top does not turn on, until you have beaten enough missions
+(`missions_for_finale`). The game reports your
+beaten missions when it connects, so if the tracker seems behind, connect the game.
+
 ## Configuration
 
 Settings live in `BepInEx/config/com.droha.cw4archipelago.cfg` (created on
@@ -241,6 +278,11 @@ clean BepInEx reinstall reproduced it exactly.
     Confirm by watching the console: it should stay open for the whole session.
   - File present but the line is missing: the plugin folder is misplaced
     (step 3).
+- **Universal Tracker says the world has informed it that your options are
+  incompatible**: type `/faris_asked` in the tracker for the reason. If it says the
+  seed was made by an older Creeper World 4 apworld, that seed cannot be tracked.
+- **Universal Tracker opens a "Select TrackerPlayersPath" window**: your Archipelago
+  folder has no `Players` folder. Create an empty one there and pick it.
 - **Antivirus complains about winhttp.dll**: this is BepInEx's standard
   loader shim; allow it or install to a whitelisted folder.
 

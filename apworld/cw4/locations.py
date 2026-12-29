@@ -158,6 +158,9 @@ def mission_specifier(mission: int) -> str:
     return f"story{mission}"
 
 
+MISSION_BY_SPECIFIER = {mission_specifier(n): n for n in ALL_MISSION_NUMBERS}
+
+
 def _build_locations():
     """Ordered location names, grouped per mission.
 

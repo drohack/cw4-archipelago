@@ -9,7 +9,7 @@ from typing import Any
 from worlds.AutoWorld import WebWorld, World
 from BaseClasses import Tutorial
 
-from . import groups, items, locations, opening, regions, roster, rules
+from . import groups, items, locations, opening, regions, roster, rules, universal_tracker
 from . import options
 from .options import CW4Options
 
@@ -83,7 +83,26 @@ class CW4World(World):
     mission_roster: list
     early_weapon: str
 
+    # Universal Tracker's hooks, under the names it looks for.
+    ut_can_gen_without_yaml = True
+    glitches_item_name = items.GLITCH_ITEM
+    found_entrances_datastorage_key = universal_tracker.BEATEN_REPORT_KEY
+    # Missions reported beaten, set only while tracking (universal_tracker.restore).
+    ut_beaten: set
+
+    @staticmethod
+    def interpret_slot_data(slot_data: dict[str, Any]) -> dict[str, Any]:
+        # Returning it is what makes UT generate again with it.
+        return slot_data
+
+    def reconnect_found_entrances(self, key: str, value: list | None) -> None:
+        universal_tracker.record_beaten(self, value)
+
     def generate_early(self) -> None:
+        slot_data = universal_tracker.passthrough(self)
+        if slot_data is not None:
+            universal_tracker.restore(self, slot_data)
+            return
         # Chosen before regions are built, because which missions start unlocked
         # decides which regions need no unlock item.
         self.starter_missions = roster.starter_missions(self)
@@ -203,4 +222,7 @@ class CW4World(World):
         data["ern_cap_max_percent"] = self.options.ern_cap_max.value
         data["ern_cap_max_build_speed_percent"] = (
             self.options.ern_cap_max_build_speed.value)
+        # Read by universal_tracker.restore, not by the mod.
+        data["logic_difficulty"] = self.options.logic_difficulty.value
+        data["exclude_locations"] = sorted(self.options.exclude_locations.value)
         return data

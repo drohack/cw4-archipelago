@@ -45,6 +45,10 @@ Launch the game and use the Archipelago panel on the main menu: server
 address and port, slot name, password. Mission availability follows your
 received items.
 
+[Universal Tracker](https://github.com/FarisTheAncient/Archipelago/releases)
+works too, for seeds made with v0.2.4 or later:
+[how to set it up](docs/installation.md#universal-tracker).
+
 ## What gets randomized
 
 - **236 locations**: every cache, totem and nullify target is its own check

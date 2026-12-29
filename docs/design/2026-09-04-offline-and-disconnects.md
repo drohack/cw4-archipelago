@@ -200,17 +200,21 @@ three ways at once - each of them a silent loss or a silent duplication.
 | State | Server-authoritative? | Carried across a connect |
 |---|---|---|
 | Checked locations | Yes | Server's set wins; ours is display only |
-| Queued (offline) checks | No | Yes, minus what the server already has |
-| Goal reached | No | Yes - a finale beaten offline still counts |
+| Queued checks (offline, or sent and not confirmed) | No | Yes, minus what the server already has |
+| Goal reached, not confirmed | No | Yes - a finale beaten offline still counts |
 | Trap/boon high-water mark | No | Yes, taking the HIGHER of the two sources |
 | Received items | Yes | Rebuilt from the server every time |
 
-Two rules make the table work:
+Three rules make the table work:
 
 1. **Only carry from a matching (seed, slot).** The in-memory state may belong
    to another multiworld entirely.
 2. **The trap mark may only move forwards.** Connecting re-delivers the whole
    received list, so a mark that goes backwards re-fires everything between.
+3. **Sent is not received.** A send into a connection that has just died reports
+   nothing (proven: send-into-a-dead-socket-never-completes,
+   `docs/proven-requirements.json`). So a check stays queued until the server
+   echoes it, and the goal until the server announces it.
 
 ## The four defects this replaced
 

@@ -26,6 +26,8 @@
   - `locations.py`, `rules.py`, `options.py`, `groups.py`, `regions.py` -
     locations and their ids, the logic tables, the yaml, the name groups, the
     region graph.
+  - `universal_tracker.py` - rebuilds a seed from its slot data when Universal
+    Tracker runs the world ([universal-tracker.md](universal-tracker.md)).
   - `span_data.py` - generated, and executed standalone by three tools, so it
     must stay one file with no relative imports.
 
@@ -56,6 +58,8 @@
     without launching the game.
 - `docs/randomizer-design.md` - the design source of truth (items, locations,
   logic rules, campaign survey data).
+- `docs/universal-tracker.md` - how Universal Tracker works, how the apworld and
+  the mod support it, and what a logic change must add to keep it working.
 - `docs/research-findings.md` - proven recipes and crash rules for modding
   CW4 under IL2CPP. Read this before touching plugin code.
 
@@ -206,6 +210,17 @@ Four tiers, in ascending cost:
    `test_fill`, `test_ids` and `test_reachability`, which loop over worlds
    inside the test body.
 
+2c. **Universal Tracker** (no game): `tools/ut_check.py` generates real seeds,
+   hands their slot data to the real tracker, and compares what it lists with the
+   seed itself and with a separate reading of the slot data tables. It also runs a
+   real server with UT's own client and writes the beaten report the way the mod
+   does. Run it after changing the rules, the roster, the starters or slot data.
+   Not in CI. It needs `tracker.apworld` from
+   [UT's releases](https://github.com/FarisTheAncient/Archipelago/releases) and an
+   Archipelago checkout whose `worlds/cw4` is a copy of `apworld/cw4`:
+
+       PYTHONUNBUFFERED=1 py -3.13 -u tools/ut_check.py --ap <checkout> --tracker <tracker.apworld>
+
 3. **The audit** (in the Archipelago clone): `python ../tools/audit/audit.py`.
    Not in CI, because it generates real seeds and takes minutes, but it is what
    answers "what does a seed actually contain" and "does every configuration
@@ -259,7 +274,9 @@ Four tiers, in ascending cost:
      purpose. Placements have no allow-list: against the default base,
      `0fe2bef`, later rule changes (Sequence's Mission Complete, the Founders
      finale gate) can move them, so check placements against the commit that
-     made those changes with `tools/refactor-parity.sh`. Run the negative
+     made those changes with `tools/refactor-parity.sh`. That script fails on
+     any difference at all; for a change that adds an allow-listed slot_data
+     key, run it with `CW4_PARITY_STRICT=0`. Run the negative
      control before trusting a clean result: two DIFFERENT seeds must report
      differences, and they do - 230 of 236.
    - `tools/span-data-check.sh` - boots all 26 SPAN maps and re-derives the

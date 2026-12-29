@@ -7,7 +7,9 @@
 # reached offline is sent on reconnect, a reconnect does not re-fire traps and
 # an offline check is queued and flushed (three that SessionReconcileTests
 # checks only in memory, all three only on a SECOND connection), and a
-# deliberate disconnect stays disconnected. Checks crossing between multiworlds
+# deliberate disconnect stays disconnected. It also kills the server under a
+# check and under the goal: the game must not freeze, and both must arrive
+# after the reconnect. Checks crossing between multiworlds
 # are covered only by SessionReconcileTests. Every premise is asserted, not
 # assumed: the ports are free, and each log-reading step has a positive control
 # (the game came up) before it.
@@ -99,6 +101,25 @@ stop_server() {
   wait_port_free "$PORT" || echo "  WARNING: port $PORT still held"
   SRV_PID=""
 }
+# The server dies without a goodbye, and the game gets $1 before it can notice.
+kill_server_then() {
+  local pids pid; pids=$(pids_on_port "$PORT")
+  for pid in $pids; do taskkill //PID "$pid" //F >/dev/null 2>&1; done
+  printf "%s\n" "$1" > "$CMD"
+  [ -n "$SRV_PID" ] && kill "$SRV_PID" 2>/dev/null
+  SRV_PID=""
+  sleep 2
+}
+# `dump` is answered on the game's main thread, so an answer means not frozen.
+responsive() { mark; send "dump"; wait_since "DEBUG DUMP:" 20; }
+# The server runs with --disable_save, so a restarted one has forgotten every
+# item and check: whatever it then lists, the game sent again.
+restart_server() {
+  wait_port_free "$PORT"; mark
+  start_server && wait_since "AP CONNECTED slot='$SLOT'" 60 || return 1
+  srv "/send $SLOT Mission Unlock: Farsite"
+  wait_since "AP ITEM RECEIVED: Mission Unlock: Farsite" 25
+}
 LOGDIR="$REPO/.aptest/offline-logs"
 # BepInEx truncates LogOutput.log on EVERY launch and this harness relaunches,
 # so keep a copy per phase or a later failure cannot be diagnosed.
@@ -178,6 +199,17 @@ wait_since "AP CONNECTED slot='$SLOT'" 45; verdict $? "reconnected"
 sleep 6                     # plenty of TrapApplier ticks to misbehave in
 N=$(since | grep -c "TRAP:")
 verdict $([ "$N" = 0 ] && echo 0 || echo 1) "no trap re-fired on the reconnect (got $N)"
+# The first new item after a reconnect must bring in itself and nothing else.
+HELD=$(since | sed -n "s/.*AP CONNECTED .*received=\([0-9]*\).*/\1/p" | tail -1)
+srv "/send $SLOT Mission Unlock: Home"
+wait_since "AP ITEM RECEIVED: Mission Unlock: Home" 25; verdict $? "a new item arrives after the reconnect"
+sleep 4
+send "dump"
+GOT=$(since | sed -n "s/.*DEBUG DUMP:.* items=\([0-9]*\) .*/\1/p" | tail -1)
+[ -n "$HELD" ] && [ "$GOT" = "$((HELD+1))" ]
+verdict $? "and is the only one added (held ${HELD:-?}, now ${GOT:-?})"
+N=$(since | grep -c "TRAP:")
+verdict $([ "$N" = 0 ] && echo 0 || echo 1) "no trap re-fired on the new item (got $N)"
 
 # ---------------------------------------------------------------- 3b
 echo "step 3b/6: a deliberate disconnect must STAY disconnected"
@@ -210,6 +242,16 @@ wait_since "AP FLUSHED" 30; verdict $? "and the queued check was flushed on reco
 sleep 2
 grep -q "$QLOC" "$SRV_LOG"; verdict $? "the server recorded the flushed check"
 
+# ---------------------------------------------------------------- 3c
+echo "step 3c/6: a check made as the server dies must not freeze the game or be lost"
+DLOC="Shattered - Totem 1"
+mark; kill_server_then "check:$DLOC"
+wait_since "DEBUG check: $DLOC (sent)" 10; verdict $? "the check went out before the drop was noticed (control)"
+responsive; verdict $? "the game still responds"
+restart_server; verdict $? "reconnected by itself"
+sleep 2
+grep -q "$DLOC" "$SRV_LOG"; verdict $? "the new server recorded the check"
+
 # ---------------------------------------------------------------- 4
 echo "step 4/6: a goal reached offline reaches the server on reconnect"
 srv "/send $SLOT Mission Unlock: Founders"
@@ -232,6 +274,21 @@ mark
 send "connect"; sleep 12
 wait_since "AP CONNECTED slot='$SLOT'" 45; verdict $? "reconnected after the offline goal"
 wait_since "AP GOAL ACHIEVED sent" 30; verdict $? "and the queued goal was sent"
+
+echo "step 4b/6: a goal reached as the server dies must not freeze the game or be lost"
+stop_server; restart_server; verdict $? "reconnected to a server without the goal"
+srv "/send $SLOT Mission Unlock: Founders"
+wait_since "AP ITEM RECEIVED: Mission Unlock: Founders" 25
+send "finale:need 0"; sleep 2
+send "boot:story19"
+wait_since "New GameSpace" 45 || echo "  (story19 slow to load)"
+send "ada:close"; sleep 4
+mark; kill_server_then "win"
+wait_since "AP GOAL ACHIEVED sent" 15; verdict $? "the goal went out before the drop was noticed (control)"
+responsive; verdict $? "the game still responds"
+restart_server; verdict $? "reconnected by itself"
+wait_since "AP GOAL CONFIRMED" 30; verdict $? "the server confirmed the goal"
+grep -q "has completed their goal" "$SRV_LOG"; verdict $? "the new server recorded the goal"
 
 # ---------------------------------------------------------------- 5
 echo "step 5/6: launch with the server down, on the cached slot"

@@ -8,6 +8,7 @@ using Archipelago.MultiClient.Net;
 using Archipelago.MultiClient.Net.Enums;
 using Archipelago.MultiClient.Net.Helpers;
 using Archipelago.MultiClient.Net.Models;
+using Archipelago.MultiClient.Net.Packets;
 using Archipelago.MultiClient.Net.MessageLog.Messages;
 using BepInEx.Logging;
 using CW4Archipelago.Core;
@@ -55,13 +56,13 @@ public sealed class ApClient
             if (_state != null)
             {
                 _state.ItemsChanged -= RaiseChanged;
-                _state.LocationsChanged -= RaiseChanged;
+                _state.LocationsChanged -= OnLocationsChanged;
             }
             _state = value;
             if (_state != null)
             {
                 _state.ItemsChanged += RaiseChanged;
-                _state.LocationsChanged += RaiseChanged;
+                _state.LocationsChanged += OnLocationsChanged;
             }
             RaiseChanged();
         }
@@ -78,7 +79,7 @@ public sealed class ApClient
     private void WireInitialState()
     {
         _state.ItemsChanged += RaiseChanged;
-        _state.LocationsChanged += RaiseChanged;
+        _state.LocationsChanged += OnLocationsChanged;
     }
 
     public ApClient(ManualLogSource log, Action<Action> dispatch, string storeRoot)
@@ -307,6 +308,7 @@ public sealed class ApClient
     private void OnLoginSuccess(ArchipelagoSession session, string slot, LoginSuccessful success)
     {
         _session = session;
+        _beatenKey = MissionRules.BeatenReportKey(success.Team, success.Slot);
 
         var seed = session.RoomState.Seed ?? "";
 
@@ -324,7 +326,11 @@ public sealed class ApClient
             .Select(id => session.Locations.GetLocationNameFromId(id, Game))
             .Where(n => !string.IsNullOrEmpty(n))
             .ToList();
+        // Subscribed before the list is read, so an item landing in between is in
+        // the list, or announced, or both; ApplyNewItems applies it once.
+        session.Items.ItemReceived += OnItemReceived;
         var received = session.Items.AllItemsReceived.Select(i => i.ItemName).ToList();
+        _itemsApplied = received.Count;
 
         // What survives a connect is decided in Core (SessionReconcile.OnConnected),
         // where it is tested: the server's AllLocationsChecked is authoritative;
@@ -334,7 +340,6 @@ public sealed class ApClient
             seed, slot, hints, allLocations, received, checkedNames);
         State = state;
 
-        session.Items.ItemReceived += OnItemReceived;
         session.MessageLog.OnMessageReceived += OnServerMessage;
         session.Socket.SocketClosed += _ => _dispatch(() => OnSocketClosed());
 
@@ -362,12 +367,59 @@ public sealed class ApClient
             $"AP SEED SHAPE: starters=[{string.Join(",", hints.StarterMissions)}] " +
             $"missionsForFinale={hints.MissionsForFinale}");
 
+        _checksSent.Clear();
+        _goalSent = false;
         FlushPending();
+        ReportBeaten(force: true);
         Persist();
+    }
+
+    private string _beatenKey = "";
+
+    /// <summary>The last beaten list written on this connection, null when the
+    /// next report must go out whatever it holds.</summary>
+    private List<string>? _beatenSent;
+
+    /// <summary>Write the beaten missions to the server's data storage, for
+    /// Universal Tracker. Main thread only.
+    ///
+    /// Sent when the list changed, or always with `force`, which a login uses: it
+    /// covers a different slot, missions beaten offline and a write lost with the
+    /// previous socket. Assigning to DataStorage only queues a packet, so this
+    /// never waits; READING an element there would block. The key is raw rather
+    /// than Scope.Slot, which would add a prefix the tracker does not look
+    /// for.</summary>
+    private void ReportBeaten(bool force)
+    {
+        if (!Connected || _session == null)
+            return;
+        try
+        {
+            var beaten = MissionRules.BeatenSpecifiers(State);
+            if (!force && !MissionRules.BeatenReportDue(_beatenSent, beaten))
+                return;
+            _beatenSent = null;         // a throw below leaves the report due
+            _session.DataStorage[_beatenKey] = beaten;
+            _beatenSent = beaten;
+            _log.LogInfo($"AP BEATEN REPORTED: {beaten.Count} [{string.Join(",", beaten)}]");
+        }
+        catch (Exception e)
+        {
+            _log.LogWarning($"AP beaten report failed: {e.Message}");
+        }
+    }
+
+    private void OnLocationsChanged()
+    {
+        ReportBeaten(force: false);
+        RaiseChanged();
     }
 
     /// <summary>Locations the SERVER says are checked, which this client may
     /// never have touched.
+    ///
+    /// The server echoes our own checks here too, and that echo is what takes
+    /// them off the queue (see SendChecks).
     ///
     /// Fires on the socket thread, so the work is marshalled like every other
     /// callback here. ReconcileChecked does the rest: it folds them into the
@@ -390,31 +442,41 @@ public sealed class ApClient
             return;
         _dispatch(() =>
         {
-            if (!State.ReconcileChecked(names))
-                return;                 // already knew about all of them
-            _log.LogInfo($"AP SERVER CHECKED: {string.Join(", ", names)}");
-            Persist();
+            int owed = State.PendingChecks.Count;
+            bool news = State.ReconcileChecked(names);
+            if (news)
+                _log.LogInfo($"AP SERVER CHECKED: {string.Join(", ", names)}");
+            if (news || State.PendingChecks.Count != owed)
+                Persist();
         });
     }
 
+    /// <summary>How many of this connection's AllItemsReceived are in State.</summary>
+    private int _itemsApplied;
+
     private void OnItemReceived(ReceivedItemsHelper helper)
+        => _dispatch(() => ApplyNewItems(helper));
+
+    /// <summary>Apply the items the server has sent since the last call. Main
+    /// thread only.
+    ///
+    /// Counts along AllItemsReceived rather than draining the library's queue:
+    /// at login that queue still holds every item the login already applied, and
+    /// applying those again would fire old traps a second time.</summary>
+    private void ApplyNewItems(ReceivedItemsHelper helper)
     {
-        // Drain on the socket thread into a local list, apply on the main thread.
-        var names = new List<string>();
-        while (helper.Any())
-            names.Add(helper.DequeueItem().ItemName);
-        if (names.Count == 0)
+        if (!ReferenceEquals(_session?.Items, helper))
+            return;                     // a connection since replaced
+        var all = helper.AllItemsReceived;
+        if (_itemsApplied >= all.Count)
             return;
-        _dispatch(() =>
+        for (; _itemsApplied < all.Count; _itemsApplied++)
         {
-            foreach (var n in names)
-            {
-                State.ReceiveItem(n);
-                _log.LogInfo($"AP ITEM RECEIVED: {n}");
-            }
-            Persist();
-            RaiseChanged();
-        });
+            var name = all[_itemsApplied].ItemName;
+            State.ReceiveItem(name);
+            _log.LogInfo($"AP ITEM RECEIVED: {name}");
+        }
+        Persist();
     }
 
     private void OnServerMessage(Archipelago.MultiClient.Net.MessageLog.Messages.LogMessage message)
@@ -433,6 +495,8 @@ public sealed class ApClient
             }
         }
         catch { return; }
+        if (message is GoalLogMessage { IsActivePlayer: true })
+            _dispatch(OnGoalConfirmed);
         if (spans.Count == 0)
             return;
         bool relevant;
@@ -482,7 +546,7 @@ public sealed class ApClient
         if (string.IsNullOrWhiteSpace(text)) return;
         var s = _session;
         if (s == null || !Connected) { _log.LogInfo("SAY ignored (not connected)"); return; }
-        try { s.Say(text); _log.LogInfo($"SAY: {text}"); }
+        try { Post(s, new SayPacket { Text = text }); _log.LogInfo($"SAY: {text}"); }
         catch (Exception e) { _log.LogWarning($"Say failed: {e.Message}"); }
     }
 
@@ -565,90 +629,114 @@ public sealed class ApClient
         try { if (_session != null) _session.Locations.CheckedLocationsUpdated -= OnServerChecked; } catch { }
     }
 
-    /// <summary>Send checks for the named locations (and queue any that fail).</summary>
+    /// <summary>Hand a packet to the library without waiting for it to leave.
+    ///
+    /// Never use the library's synchronous sends (SendPacket, Say,
+    /// SetGoalAchieved, CompleteLocationChecks) on the main thread: they wait for
+    /// a completion that never comes, and never throws, once the server is gone,
+    /// which freezes the game. For the same reason a completed call here does not
+    /// mean the packet left, so anything that must arrive stays queued until the
+    /// server confirms it.</summary>
+    private static void Post(ArchipelagoSession session, ArchipelagoPacketBase packet)
+        => _ = session.Socket.SendPacketAsync(packet);
+
+    /// <summary>Checks sent on this connection and not to be sent on it again.</summary>
+    private readonly HashSet<string> _checksSent = new();
+
+    /// <summary>The goal was sent on this connection.</summary>
+    private bool _goalSent;
+
+    /// <summary>Queue checks for the named locations, and send them if connected.
+    /// They leave the queue when the server echoes them (OnServerChecked) or
+    /// lists them at the next login (SessionReconcile), so a check sent into a
+    /// dying connection goes out again on the next one.</summary>
     public void SendChecks(IEnumerable<string> locationNames)
     {
         var names = locationNames.Distinct().ToList();
         if (names.Count == 0)
             return;
-        if (!Connected || _session == null)
-        {
-            foreach (var n in names)
-                if (!State.PendingChecks.Contains(n))
-                    State.PendingChecks.Add(n);
-            _log.LogInfo($"AP CHECKS QUEUED (offline): {string.Join(", ", names)}");
-            Persist();
-            return;
-        }
-        var ids = new List<long>();
         foreach (var n in names)
+            if (!State.PendingChecks.Contains(n))
+                State.PendingChecks.Add(n);
+        Persist();
+        if (Connected && _session != null)
+            SendQueuedChecks(_session);
+        else
+            _log.LogInfo($"AP CHECKS QUEUED (offline): {string.Join(", ", names)}");
+    }
+
+    /// <summary>Send the queued checks this connection has not sent yet. Returns
+    /// how many went out.</summary>
+    private int SendQueuedChecks(ArchipelagoSession session)
+    {
+        var names = new List<string>();
+        var ids = new List<long>();
+        foreach (var n in State.PendingChecks)
         {
+            if (_checksSent.Contains(n))
+                continue;
             long id = 0;
-            try { id = _session.Locations.GetLocationIdFromName(Game, n); } catch { }
+            try { id = session.Locations.GetLocationIdFromName(Game, n); } catch { }
             if (id > 0)
             {
+                names.Add(n);
                 ids.Add(id);
             }
             else
             {
-                // Could not resolve (name mismatch, datapackage not ready) -
-                // keep it queued rather than dropping it.
-                if (!State.PendingChecks.Contains(n))
-                    State.PendingChecks.Add(n);
-                _log.LogWarning($"AP CHECK UNRESOLVED (re-queued): '{n}'");
+                // Name mismatch, or the datapackage is not ready: it stays
+                // queued rather than being dropped.
+                _log.LogWarning($"AP CHECK UNRESOLVED (still queued): '{n}'");
             }
         }
-        if (ids.Count > 0)
-        {
-            try
-            {
-                _session.Locations.CompleteLocationChecks(ids.ToArray());
-                _log.LogInfo($"AP CHECKS SENT: {string.Join(", ", names)}");
-            }
-            catch (Exception e)
-            {
-                // Send failed on a dead socket - re-queue everything and treat
-                // as a drop so the auto-reconnect kicks in.
-                foreach (var n in names)
-                    if (!State.PendingChecks.Contains(n))
-                        State.PendingChecks.Add(n);
-                _log.LogWarning($"AP CHECKS SEND FAILED (re-queued, handling as drop): {e.Message}");
-                Persist();
-                OnSocketClosed();
-                return;
-            }
-        }
-        Persist();
+        if (ids.Count == 0)
+            return 0;
+        // The packet itself, not the library's CompleteLocationChecks: that
+        // raises CheckedLocationsUpdated before sending anything, which would
+        // look like the server's echo and empty the queue.
+        Post(session, new LocationChecksPacket { Locations = ids.ToArray() });
+        _checksSent.UnionWith(names);
+        _log.LogInfo($"AP CHECKS SENT: {string.Join(", ", names)}");
+        return names.Count;
     }
 
+    /// <summary>Queue the goal, and send it if connected. Like a check, it stays
+    /// queued until the server confirms it (OnGoalConfirmed). Sending a goal the
+    /// server already has does nothing there.</summary>
     public void SendGoal()
     {
-        if (Connected && _session != null)
+        State.GoalPending = true;
+        Persist();
+        if (!Connected || _session == null)
         {
-            _session.SetGoalAchieved();
-            State.GoalPending = false;
-            _log.LogInfo("AP GOAL ACHIEVED sent");
-        }
-        else
-        {
-            // Queued like an offline check: SessionReconcile carries it across
-            // the next connect and FlushPending sends it. Logged so an offline
-            // goal is visible.
-            State.GoalPending = true;
             _log.LogInfo("AP GOAL QUEUED (offline) - will be sent on reconnect");
-            Persist();
+            return;
         }
+        if (_goalSent)
+            return;
+        _goalSent = true;
+        Post(_session, new StatusUpdatePacket { Status = ArchipelagoClientState.ClientGoal });
+        _log.LogInfo("AP GOAL ACHIEVED sent");
+    }
+
+    /// <summary>The server announced this slot's goal.</summary>
+    private void OnGoalConfirmed()
+    {
+        if (!State.GoalPending)
+            return;
+        State.GoalPending = false;
+        _log.LogInfo("AP GOAL CONFIRMED");
+        Persist();
     }
 
     private void FlushPending()
     {
-        var pending = State.TakePendingChecks();
-        if (pending.Count > 0)
-        {
-            SendChecks(pending);
-            _log.LogInfo($"AP FLUSHED {pending.Count} queued check(s)");
-        }
-        if (State.GoalPending)
+        if (_session == null)
+            return;
+        int sent = SendQueuedChecks(_session);
+        if (sent > 0)
+            _log.LogInfo($"AP FLUSHED {sent} queued check(s)");
+        if (State.GoalPending && !_goalSent)
             SendGoal();
     }
 
@@ -672,8 +760,7 @@ public sealed class ApClient
             return;
         }
 
-        if (State.PendingChecks.Count > 0)
-            FlushPending();
+        FlushPending();
     }
 
     private bool _manualDisconnect;

@@ -23,9 +23,11 @@ public sealed class SlotState
 
     public HashSet<string> CheckedLocations { get; set; } = new();
 
-    /// <summary>Checks made while offline, awaiting a connection.</summary>
+    /// <summary>Checks the server has not confirmed: made while offline, or sent
+    /// and not yet echoed.</summary>
     public List<string> PendingChecks { get; set; } = new();
 
+    /// <summary>The goal is reached and the server has not confirmed it.</summary>
     public bool GoalPending { get; set; }
 
     /// <summary>Index into ReceivedItems up to which TrapApplier has fired trap
@@ -72,14 +74,6 @@ public sealed class SlotState
             PendingChecks.Add(location);
         LocationsChanged?.Invoke();
         return true;
-    }
-
-    /// <summary>Remove and return everything queued for sending.</summary>
-    public IReadOnlyList<string> TakePendingChecks()
-    {
-        var taken = PendingChecks.ToList();
-        PendingChecks.Clear();
-        return taken;
     }
 
     /// <summary>Merge the server's authoritative checked set into ours.</summary>
