@@ -14,10 +14,10 @@ WHAT IT CHECKS:
 
 2. Every test name cited in a comment or doc resolves. Only names in citing
    form are matched - a snake_case word carrying the test prefix, or a
-   CamelCase one - against every test def/class in a file under a `/test` path
-   or named `*Tests.cs`. Test files themselves are not scanned. (Spelling those
-   two forms out as examples here would cite two tests that do not exist, and
-   this rule would rightly fail its own file.)
+   CamelCase one - against every file under a `/test` path or named `*Tests.cs`,
+   and every test def/class in it. Test files themselves are not scanned.
+   (Spelling those two forms out as examples here would cite two tests that do
+   not exist, and this rule would rightly fail its own file.)
 
 3. No `file.ext:NNN` line citation in a .py or .cs comment or docstring.
    BANNED rather than re-resolved: a checker that merely verifies the numbers
@@ -39,9 +39,9 @@ WHAT IT CHECKS:
 7. Every repo path named in backticks in a .md resolves (fenced code blocks and
    CHANGELOG.md excepted).
 
-8. Every tools/, docs/, src/ or apworld/ path ending in .py, .sh, .ps1, .cs,
-   .md, .yml, .json or .csproj, named on a whole-line comment (or, in a .py, a
-   docstring) of a .py, .cs, .sh or .ps1 file, resolves.
+8. Every tools/, docs/, src/, apworld/ or visual-tracker/ path ending in .py,
+   .sh, .ps1, .cs, .md, .yml, .json or .csproj, named on a whole-line comment
+   (or, in a .py, a docstring) of a .py, .cs, .sh or .ps1 file, resolves.
 
 Exit 0 when everything agrees. Every failure names the file and what is wrong;
 the line-level rules also name the line.
@@ -131,6 +131,7 @@ def known_test_names():
         r = rel(path)
         if "/test" not in r.lower() and not r.endswith("Tests.cs"):
             continue
+        names.add(os.path.splitext(os.path.basename(path))[0])
         for m in re.finditer(r"(?:def|class)\s+(test_[a-z0-9_]+|Test[A-Za-z0-9]*)",
                              read(path)):
             names.add(m.group(1))
@@ -263,6 +264,7 @@ GENERATORS = {
     "apworld/cw4/span_data.py": "tools/gen_spandata.py",
     "tools/span_notes.py": "tools/gen_spandata.py",
     ".github/ISSUE_TEMPLATE/span-map-report.yml": "tools/gen_spanworksheet.py",
+    "visual-tracker/cells.json": "tools/gen_visual_pack_cells.py",
 }
 
 
@@ -341,7 +343,7 @@ def check_option_defaults():
 # (BepInEx/..., saves/...), upstream Archipelago paths (worlds/, Players/,
 # custom_worlds/), and the third-party GitHub repos named in the feature
 # comparison.
-REPO_PREFIXES = ("tools/", "docs/", "src/", "apworld/", ".github/")
+REPO_PREFIXES = ("tools/", "docs/", "src/", "apworld/", "visual-tracker/", ".github/")
 
 # Paths that LOOK like ours and belong to the vendored Archipelago clone, which
 # is gitignored and may be absent. Listed rather than discovered, for the same
@@ -368,7 +370,7 @@ PLACEHOLDER = re.compile(r"[{}<>$%\s]")
 BACKTICKED = re.compile(r"`([^`\n]+)`")
 # Bare paths in source comments, which do not use backticks consistently.
 BARE_PATH = re.compile(
-    r"\b((?:tools|docs|src|apworld)/[\w./-]+\.(?:py|sh|ps1|cs|md|yml|json|csproj))")
+    r"\b((?:tools|docs|src|apworld|visual-tracker)/[\w./-]+\.(?:py|sh|ps1|cs|md|yml|json|csproj))")
 
 
 def path_claim_is_good(cand):

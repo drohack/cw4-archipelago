@@ -457,6 +457,14 @@
       "relied_on_by": ["MeasureProbe (class summary)"]
     },
     {
+      "id": "paused-ground-needs-managepanels",
+      "claim": "In a paused mission, cleared fog and digitalis show on the ground only after PanelsViewer.ManagePanels(true, true, true).",
+      "method": "tools/map-shot.sh \"story19\", then look at the picture: no dark patch",
+      "evidence": "Paused on Founders, SetFogTerrain took the fogged cells from 1373 to 0 and the picture kept its dark patch; after ManagePanels(true, true, true) the patch was gone.",
+      "relied_on_by": ["DevCommands.MapShot"],
+      "doc": "docs/visual-tracker.md#Taking the pictures"
+    },
+    {
       "id": "planet-refresh-appends-markers",
       "claim": "SpanNetworkPlanet.Refresh appends its authored objective markers without clearing the container.",
       "method": "debug `diag:refresh <planet title>`, repeated",
@@ -660,6 +668,14 @@
       "evidence": "Bar measured at 74 units off the pixels of an in-engine screenshot.",
       "relied_on_by": ["DevOverlay.Build", "src/CW4DevTools/Plugin.cs (OverlayY)", "docs/developing.md"],
       "doc": "docs/developing.md#Checking the overlay against a HUD mode"
+    },
+    {
+      "id": "topdown-camera-half-cell",
+      "claim": "A top-down picture of a map lines up with its cells only when the camera looks down from world (W/2 - 0.5, H/2 - 0.5), because cell x is centred on world x.",
+      "method": "tools/map-shot.sh \"story2 story19 knucracker1\", then tools/check_map_shots.py",
+      "evidence": "With the shift, the centre of every totem and cache icon in the pictures of all 46 missions is on its cell (0.0 pixels off). Without it, icons sit 4 pixels off on both axes at 8 pixels per cell.",
+      "relied_on_by": ["DevCommands.MapShot", "tools/build_visual_pack.py (pin positions)", "tools/check_map_shots.py"],
+      "doc": "docs/visual-tracker.md#Taking the pictures"
     },
     {
       "id": "tower-of-darkness-beatable-without-miner",

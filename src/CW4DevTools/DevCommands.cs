@@ -30,6 +30,7 @@ public sealed class DevCommands
         CapacityProbeTick();
         NullifyWatchTick();
         WatchTick();   // every frame: a readback must not wait on the poll
+        MapShotTick();
 
         if (--_pollCountdown > 0) return;
         _pollCountdown = 30;   // ~twice a second; this is a test hook, not a hot path
@@ -68,6 +69,7 @@ public sealed class DevCommands
         if (lower == "obj:dump") { ObjectiveDump(); return; }
         if (lower == "buildings:dump") { DevTools.DumpAvailability(); return; }
         if (lower.StartsWith("map:dump")) { MapDump(line.Substring(8).Trim()); return; }
+        if (lower.StartsWith("map:shot")) { MapShot(line.Substring(8).Trim()); return; }
         if (lower == "totems:dump") { TotemWares(); return; }
         if (lower == "totems:state") { TotemState(); return; }
         if (lower == "creep:clear") { CreepClear(); return; }
@@ -89,7 +91,7 @@ public sealed class DevCommands
                         "(boot:storyN | ada:close | sim:run [speed] | sim:pause | " +
                         "spawn:<UnitName> [n] | build:[unit] <x> <y> | build:scan <unit> [x y] | build:chain [x y [hop]] | " +
                         "shot:<path> | dump | story:open | " +
-                        "planets:dump | obj:dump | buildings:dump | map:dump <path> | " +
+                        "planets:dump | obj:dump | buildings:dump | map:dump <path> | map:shot <path.png> | " +
                         "totems:dump | totems:state | creep:clear | wares:names | save:auto | " +
                         "overlay:dump | " +
                         "null:* | energy:* | " +
@@ -1387,6 +1389,137 @@ public sealed class DevCommands
             _log.LogWarning($"DEVMAP wrote '{path}' mission={spec} cells={W}x{H} units={units}");
         }
         catch (Exception e) { _log.LogWarning($"DEVCMD map:dump: {e.Message}"); }
+    }
+
+    private string? _mapShotPath;
+    private string _mapShotMission = "";
+    private float _mapShotAt;
+
+    /// <summary>Straight-down picture of the whole loaded mission as a PNG for
+    /// the Visual Tracker pack, without fog, creeper, live digitalis, interface
+    /// or floating text (docs/visual-tracker.md "Taking the pictures").
+    ///
+    /// Clears the map here and leaves it cleared; MapShotTick takes the picture
+    /// once the ground is redrawn. Pause first (sim:pause), so that nothing
+    /// moves or spawns before the picture.</summary>
+    private void MapShot(string path)
+    {
+        if (path.Length == 0) { _log.LogWarning("DEVCMD map:shot: need a path"); return; }
+        if (_mapShotPath != null) { _log.LogWarning("DEVCMD map:shot: the previous picture is not taken yet"); return; }
+        var gs = GameSpace.instance;
+        var w = gs?.world;
+        if (w == null) { _log.LogWarning("DEVCMD map:shot: no world - boot a mission first"); return; }
+        // A guid the game does not know still loads a mission, with an empty map.
+        if (World.WORLD_CELL_WIDTH == 0) { _log.LogWarning($"DEVCMD map:shot: {gs!.specifier} has no map"); return; }
+
+        w.DeleteAllCreeper(true, true);
+        var digitalis = w.digitalis;
+        if (digitalis != null) digitalis.ClearAllLiveDigitalis();
+        for (int x = 0; x < World.WORLD_CELL_WIDTH; x++)
+        {
+            for (int y = 0; y < World.WORLD_CELL_HEIGHT; y++)
+            {
+                w.SetFogTerrain(x, y, 0);
+                w.SetDeFogTerrain(x, y, 1);
+                if (digitalis == null) continue;
+                digitalis.SetDigitalisRaw(x, y, 0);
+                digitalis.MarkForRefresh(x, y);
+            }
+        }
+        // proven: paused-ground-needs-managepanels (docs/proven-requirements.json)
+        foreach (var pv in UnityEngine.Object.FindObjectsOfType<PanelsViewer>())
+            pv.ManagePanels(true, true, true);
+
+        _mapShotPath = path;
+        _mapShotMission = gs!.specifier ?? "";
+        // realtimeSinceStartup, not unscaledTime: that one stands still during
+        // this frame, so the clearing above would use up part of the wait.
+        _mapShotAt = Time.realtimeSinceStartup + 1.5f;
+    }
+
+    private void MapShotTick()
+    {
+        if (_mapShotPath == null || Time.realtimeSinceStartup < _mapShotAt) return;
+        var path = _mapShotPath;
+        _mapShotPath = null;
+        try
+        {
+            var gs = GameSpace.instance;
+            if (gs == null || gs.world == null || gs.specifier != _mapShotMission)
+            { _log.LogWarning($"DEVCMD map:shot: {_mapShotMission} was left before the picture"); return; }
+            TakeMapShot(path);
+            _log.LogInfo($"DEVMAP shot {World.WORLD_CELL_WIDTH}x{World.WORLD_CELL_HEIGHT} cells " +
+                         $"mission={_mapShotMission} -> {path}");
+        }
+        catch (Exception e) { _log.LogWarning($"DEVCMD map:shot: {e.Message}"); }
+    }
+
+    /// <summary>Renders the map at 8 pixels per cell through a copy of the main
+    /// camera. What it hides and creates is put back even if it throws.</summary>
+    private static void TakeMapShot(string path)
+    {
+        const int PixelsPerCell = 8;   // PIXELS_PER_CELL in tools/build_visual_pack.py
+        int W = World.WORLD_CELL_WIDTH, H = World.WORLD_CELL_HEIGHT;
+        int width = W * PixelsPerCell, height = H * PixelsPerCell;
+
+        var canvases = new System.Collections.Generic.List<Canvas>();
+        var texts = new System.Collections.Generic.List<Renderer>();
+        var active = RenderTexture.active;
+        GameObject? go = null;
+        RenderTexture? rt = null;
+        Texture2D? tex = null;
+        try
+        {
+            foreach (var c in UnityEngine.Object.FindObjectsOfType<Canvas>())
+            {
+                if (!c.enabled) continue;
+                canvases.Add(c);
+                c.enabled = false;
+            }
+            // Unit labels and signs. Not FindObjectsOfType<TextMesh>: it throws
+            // in this game.
+            foreach (var t in UnityEngine.Object.FindObjectsOfType<TMPro.TextMeshPro>())
+            {
+                var r = t.GetComponent<Renderer>();
+                if (r == null || !r.enabled) continue;
+                texts.Add(r);
+                r.enabled = false;
+            }
+
+            rt = new RenderTexture(width, height, 24);
+            rt.antiAliasing = 4;
+
+            go = new GameObject("cw4dev-mapshot");
+            var cam = go.AddComponent<Camera>();
+            cam.CopyFrom(Camera.main);
+            cam.enabled = false;   // renders only when told to
+            cam.orthographic = true;
+            cam.orthographicSize = H / 2f;
+            cam.aspect = (float)W / H;
+            cam.nearClipPlane = 1f;
+            cam.farClipPlane = 1000f;
+            // The half cell puts each cell's centre in the middle of its pixels.
+            // proven: topdown-camera-half-cell (docs/proven-requirements.json)
+            go.transform.position = new Vector3(W / 2f - 0.5f, 300f, H / 2f - 0.5f);
+            go.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+            cam.targetTexture = rt;
+            cam.Render();
+
+            RenderTexture.active = rt;
+            tex = new Texture2D(width, height, TextureFormat.RGB24, false);
+            tex.ReadPixels(new Rect(0, 0, width, height), 0, 0);
+            byte[] png = ImageConversion.EncodeToPNG(tex);
+            File.WriteAllBytes(path, png);
+        }
+        finally
+        {
+            RenderTexture.active = active;
+            foreach (var c in canvases) if (c != null) c.enabled = true;
+            foreach (var r in texts) if (r != null) r.enabled = true;
+            if (go != null) UnityEngine.Object.Destroy(go);
+            if (rt != null) UnityEngine.Object.Destroy(rt);
+            if (tex != null) UnityEngine.Object.Destroy(tex);
+        }
     }
 
     /// <summary>Ware index -> name via DeliveryPadControls.GetWareName, the

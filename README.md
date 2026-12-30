@@ -45,9 +45,39 @@ Launch the game and use the Archipelago panel on the main menu: server
 address and port, slot name, password. Mission availability follows your
 received items.
 
-[Universal Tracker](https://github.com/FarisTheAncient/Archipelago/releases)
-works too, for seeds made with v0.2.4 or later:
-[how to set it up](docs/installation.md#universal-tracker).
+## Trackers (optional)
+
+The mission map in the game already shows which checks you can reach. Two trackers show
+more, each in a window of its own beside the game. Both need Archipelago installed on
+that PC, and a seed, mod and `cw4.apworld` from the same release, v0.2.4 or later.
+
+**Universal Tracker** lists every check you can reach.
+
+1. Put `tracker.apworld`, from
+   [Universal Tracker's releases](https://github.com/FarisTheAncient/Archipelago/releases)
+   (tested with v0.3.10), and `cw4.apworld`, from this project's
+   [releases page](../../releases), into Archipelago's `custom_worlds/` folder. Replace
+   older copies.
+2. Restart the Archipelago Launcher and start **Universal Tracker**.
+3. Connect with the same server address, slot name and password as in the game.
+
+**Visual Tracker** shows a map of each mission with a coloured square on every check, and
+opens the map of the mission you are playing.
+
+1. Do step 1 above; Visual Tracker needs Universal Tracker.
+2. Put `visualtracker.apworld`, from
+   [Visual Tracker's releases](https://github.com/Wakamu/Archipelago/releases) (tested with
+   0.4.1), into `custom_worlds/` too, and restart the Launcher.
+3. Start **Archipelago Visual Tracker** and press **Open Folder**. Put
+   `cw4-visual-tracker.zip`, from this project's [releases page](../../releases), there
+   without unzipping it, and press **Refresh**.
+4. Connect with the same server address, slot name and password as in the game.
+5. Under **Visual Packs** choose **Creeper World 4**, then open the **Mapping** tab. Do this
+   each time you start the tracker.
+
+What the colours mean, and what to do when a map is missing:
+[Universal Tracker](docs/installation.md#universal-tracker),
+[Visual Tracker](docs/installation.md#visual-tracker).
 
 ## What gets randomized
 
@@ -221,9 +251,11 @@ loading saves, and dumping tracker, objective, unit and UI state. See
 - `src/CW4Archipelago.Debug/` - the file-command test channel and measurement
   probes, as their own plugin so no release contains them
 - `apworld/cw4/` - the Archipelago world (Python)
+- `visual-tracker/` - the map pictures and check positions of the Visual Tracker pack
 - `docs/` - design and research documentation
 - `tools/` - one directory, grouped by name prefix: `check_*` are the release
-  and documentation gates (`check_slotdata.py` excepted, a harness helper),
+  and documentation gates (except `check_slotdata.py`, a harness helper, and
+  `check_map_shots.py`, which measures new map pictures),
   `gen_*` generate a checked-in file, `*-test.sh` and the batteries drive the
   live game, and `tools/audit/` holds the offline measurement scripts that run
   inside an Archipelago clone
@@ -236,4 +268,5 @@ Randomizer design: [docs/randomizer-design.md](docs/randomizer-design.md).
 
 ## License
 
-MIT - see [LICENSE](LICENSE).
+MIT - see [LICENSE](LICENSE). It does not cover the pictures in `visual-tracker/`, which
+show Creeper World 4 by Knuckle Cracker.

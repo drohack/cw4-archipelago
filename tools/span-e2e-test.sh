@@ -127,6 +127,26 @@ guard_command_file() {
 }
 
 
+# The lines between the planets, read with CW4DevTools' planets:dump. Each slot
+# must link to the mission the next slot holds, because the game finds the far
+# end by that id when it redraws a planet, and one line must exist per link: 18
+# along the spiral plus the branch to the moved slot 20 (FinalePlacement).
+check_lines() {
+  if [ ! -d "$PLUGINS/CW4DevTools" ]; then
+    echo "  SKIP  planet lines $1: CW4DevTools is not installed"; return; fi
+  mark; printf '%s\n' "planets:dump" > "$DEVCMD"; sleep 4
+  since | tr -d '\r' > "$GENDIR/planets.txt"
+  local here next bad=""
+  while read -r here next; do
+    grep -qF "guid=$here unlocked" "$GENDIR/planets.txt" \
+      && grep -F "guid=$here unlocked" "$GENDIR/planets.txt" | grep -qF -- "->[$next]" \
+      || bad="$bad $here"
+  done < <(cut -f1 "$GENDIR/roster.txt" | awk 'NR > 1 {print prev, $1} {prev = $1}')
+  [ -z "$bad" ]; verdict $? "each planet links to the next slot's mission $1${bad:+ (wrong:$bad)}"
+  local n; n="$(grep -c "DEVLINE " "$GENDIR/planets.txt")"
+  [ "$n" = 19 ]; verdict $? "the map draws all its lines $1 (want 19, got $n)"
+}
+
 # ------------------------------------------------------------------- 1
 echo "step 1/8: generate a SPAN seed from the CURRENT apworld"
 rm -rf "$GENDIR"; mkdir -p "$GENDIR/players" "$GENDIR/out" "$SHOTS" "$LOGDIR"
@@ -147,7 +167,7 @@ MULTIDATA="$(ls -t "$GENDIR/out/"*.archipelago 2>/dev/null | head -1)"
 # tr -d '\r', because python's print() on Windows writes CRLF, and a trailing
 # CR on every title would break every title grep.
 ( cd "$AP" && SKIP_REQUIREMENTS_UPDATE=1 python "$REPO/tools/span_roster.py" \
-    "$MULTIDATA" ) 2>&1 | tr -d '\r' > "$GENDIR/roster.txt"
+    "$MULTIDATA" ) 2>/dev/null | tr -d '\r' > "$GENDIR/roster.txt"
 grep -q "knucracker\|demobonus" "$GENDIR/roster.txt"; verdict $? "the roster drew at least one SPAN map"
 echo "        roster:"; sed 's/^/          /' "$GENDIR/roster.txt"
 
@@ -187,6 +207,8 @@ done > "$GENDIR/missing.txt"
 MISSING="$(tr '\n' ' ' < "$GENDIR/missing.txt")"
 [ -z "${MISSING// /}" ]; verdict $? "every roster mission is on the map${MISSING:+ (missing: $MISSING)}"
 
+check_lines "on opening the map"
+
 # ------------------------------------------------------------------- 3
 echo "step 3/8: locked means locked, out-of-seed means hands off"
 mark; send "gatecheck:$SPAN_SPEC" 3
@@ -211,6 +233,7 @@ fi
 echo "step 4/8: an unlocked SPAN map launches from the spiral"
 mark; srv "/send $SLOT Mission Unlock: $SPAN_TITLE"
 wait_since "Mission Unlock: $SPAN_TITLE" 25; verdict $? "the unlock arrived"
+sleep 2; check_lines "after an unlock"
 mark; send "gatecheck:$SPAN_SPEC" 3
 since | grep -q "GATECHECK: '$SPAN_SPEC' allowed=True"
 verdict $? "the gate opens once the unlock is held"

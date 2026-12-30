@@ -50,15 +50,30 @@ public sealed class FinalePlacement
 
     private bool _placed;
 
+    /// <summary>The line LinkAnchorTo made, null when there is none, and the two
+    /// planets it joins.</summary>
+    private SpanNetworkPlanetLine? _branch;
+    private SpanNetworkPlanet? _anchor, _moved;
+
     /// <summary>Re-run per visit to the map: the planets are rebuilt with the
     /// scene, so a flag that survived it would skip the move on the second
     /// visit.</summary>
-    public void OnSceneChanged() => _placed = false;
+    public void OnSceneChanged()
+    {
+        _placed = false;
+        _branch = null;
+        _anchor = _moved = null;
+    }
 
     public void Apply()
     {
-        if (_placed || ModCore.CurrentScene != "Galaxy")
+        if (ModCore.CurrentScene != "Galaxy")
             return;
+        if (_placed)
+        {
+            RestoreBranch();
+            return;
+        }
 
         var planets = UnityEngine.Object.FindObjectsOfType<SpanNetworkPlanet>();
         if (planets == null || planets.Length == 0)
@@ -99,7 +114,9 @@ public sealed class FinalePlacement
         try { finale.transform.localPosition = new Vector3(target.x, finalePos.y, target.z); }
         catch { return; }
 
-        LinkAnchorTo(anchor, finale);
+        _anchor = anchor;
+        _moved = finale;
+        _branch = LinkAnchorTo(anchor, finale);
         HideTutorial(others);
 
         _placed = true;
@@ -107,6 +124,20 @@ public sealed class FinalePlacement
             $"AP: moved slot {Stranded} ('{TrackerView.TitleOf(finale)}') " +
             $"from ({finalePos.x:0.0},{finalePos.z:0.0}) to ({target.x:0.0},{target.z:0.0}), " +
             $"beside slot {Anchor} ('{TrackerView.TitleOf(anchor)}')");
+    }
+
+    /// <summary>Draw the branch line again when the game has removed it: redrawing
+    /// a planet, as an unlock does, deletes every line under it and rebuilds only
+    /// the ones the game knows. Runs every frame on the map, so it is one liveness
+    /// test until that happens; a failed attempt leaves _branch null and is not
+    /// repeated.</summary>
+    private void RestoreBranch()
+    {
+        if (_branch is null || GameUtil.IsAlive(_branch))
+            return;
+        _branch = null;
+        if (GameUtil.IsAlive(_anchor) && GameUtil.IsAlive(_moved))
+            _branch = LinkAnchorTo(_anchor!, _moved!);
     }
 
     /// <summary>Hide the tutorial planet.
@@ -143,34 +174,35 @@ public sealed class FinalePlacement
     /// are lineContainer children). See docs/research-findings.md, "Ever After
     /// (story20) is parked off the galaxy map".
     /// </summary>
-    private static void LinkAnchorTo(SpanNetworkPlanet anchor, SpanNetworkPlanet finale)
+    private static SpanNetworkPlanetLine? LinkAnchorTo(SpanNetworkPlanet anchor, SpanNetworkPlanet finale)
     {
         try
         {
             Transform container;
-            try { container = anchor.lineContainer; } catch { return; }
+            try { container = anchor.lineContainer; } catch { return null; }
             if (container == null)
-                return;
+                return null;
 
             // Local offset, matching how every other line is built.
             var offset = Flat(finale.transform.localPosition - anchor.transform.localPosition);
 
             // ALWAYS add a line; never re-point one that is already there:
-            // the anchor must keep its line to slot 19 and point at BOTH. _placed
-            // keeps this from running twice per visit, so lines do not stack.
+            // the anchor must keep its line to slot 19 and point at BOTH. Called
+            // only when the branch line is missing, so lines do not stack.
             GameObject prefab;
-            try { prefab = anchor.linePrefab; } catch { return; }
+            try { prefab = anchor.linePrefab; } catch { return null; }
             if (prefab == null)
-                return;
+                return null;
 
             var go = UnityEngine.Object.Instantiate(prefab, container, false);
             var made = go.GetComponent<SpanNetworkPlanetLine>();
             if (made == null)
-                return;
+                return null;
             made.SetEnd(offset);
             MatchLineAppearance(made, container);
+            return made;
         }
-        catch { }
+        catch { return null; }
     }
 
     /// <summary>Make the new line look like the map's other lines.

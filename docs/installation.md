@@ -2,13 +2,14 @@
 
 ## What to download
 
-Four files, and every step below says which one it needs.
+Every step below says which file it needs. The last one is optional.
 
 | file | where |
 |---|---|
 | `BepInEx-Unity.IL2CPP-win-x64-6.0.0-pre.2.zip` | [BepInEx 6.0.0-pre.2 release](https://github.com/BepInEx/BepInEx/releases/tag/v6.0.0-pre.2) |
 | `CW4Archipelago-vX.Y.Z.zip` (the mod) | [this project's releases](https://github.com/drohack/cw4-archipelago/releases/latest) |
 | `cw4.apworld` and `Creeper World 4.yaml` | same release as the mod |
+| `cw4-visual-tracker.zip`, only for [Visual Tracker](#visual-tracker) | same release as the mod |
 
 Plus [Archipelago](https://github.com/ArchipelagoMW/Archipelago/releases/latest)
 itself, **0.6.7 or newer**, if you are the one generating the multiworld. A
@@ -159,9 +160,10 @@ the same thing as a list, in a window of its own.
 
 1. Install Archipelago on the PC that will run the tracker, if it is not there.
 2. Put two files into Archipelago's `custom_worlds/` folder: `tracker.apworld`, from
-   Universal Tracker's releases page, and `cw4.apworld`, from
+   Universal Tracker's releases page (tested with v0.3.10), and `cw4.apworld`, from
    [this project's releases](https://github.com/drohack/cw4-archipelago/releases/latest).
-   You do not need the yaml.
+   Replace older copies, and restart the Launcher if it is open. You do not need the
+   yaml.
 3. Open the Archipelago Launcher and start **Universal Tracker**.
 4. Connect with the same server address, slot name and password as in the game. The
    game and the tracker can be connected at the same time.
@@ -184,6 +186,46 @@ yellow check can sit behind a green marker.
 the top does not turn on, until you have beaten enough missions
 (`missions_for_finale`). The game reports your
 beaten missions when it connects, so if the tracker seems behind, connect the game.
+
+## Visual Tracker
+
+Optional. [Visual Tracker](https://github.com/Wakamu/Archipelago/releases) shows a map of each
+mission with a coloured square on every check. While you play, it opens the map of the
+mission you are in by itself.
+
+1. Set up [Universal Tracker](#universal-tracker) first. Visual Tracker needs it, so
+   the seed must have been made with v0.2.4 or later here too.
+2. Put `visualtracker.apworld`, from
+   [Visual Tracker's releases](https://github.com/Wakamu/Archipelago/releases) (tested
+   with 0.4.1), into Archipelago's `custom_worlds/` folder and restart the Launcher.
+3. Start **Archipelago Visual Tracker** from the Launcher and press **Open Folder**. Put
+   `cw4-visual-tracker.zip`, from
+   [this project's releases](https://github.com/drohack/cw4-archipelago/releases/latest),
+   into the folder that opens. Do not unzip it. Then press **Refresh**.
+4. Connect with the same server address, slot name and password as in the game.
+5. Under **Visual Packs** choose **Creeper World 4**, then open the **Mapping** tab. Do
+   this each time you start the tracker or disconnect by hand.
+
+When you update the mod, replace `cw4-visual-tracker.zip` too. Keep only one in the
+folder.
+
+| Square | Meaning |
+|---|---|
+| green | in logic |
+| yellow | possible, but logic does not promise it |
+| red | you cannot reach it yet, or the mission is still locked |
+| dark grey | done |
+| cyan, orange, purple | hinted: in logic, possible, out of reach |
+
+The squares in a row in one corner are the checks without a place on the map: Reclaim,
+Custom and Mission Complete, in that order. A mission shows only the ones it has.
+
+**A mission is missing from the list?** Only maps with a check you can reach are listed.
+Tick **Show out-of-logic tabs** to see all of them. That also lists missions your seed
+does not use; their maps have no squares, and there is nothing to do on them.
+
+**The map does not follow the game?** The game must be connected to the same slot. If you
+opened another map by hand, the tracker stays there until you start a different mission.
 
 ## Configuration
 
@@ -281,6 +323,7 @@ clean BepInEx reinstall reproduced it exactly.
 - **Universal Tracker says the world has informed it that your options are
   incompatible**: type `/faris_asked` in the tracker for the reason. If it says the
   seed was made by an older Creeper World 4 apworld, that seed cannot be tracked.
+- **Visual Tracker logs "No individual player files found" when it starts**: harmless.
 - **Universal Tracker opens a "Select TrackerPlayersPath" window**: your Archipelago
   folder has no `Players` folder. Create an empty one there and pick it.
 - **Antivirus complains about winhttp.dll**: this is BepInEx's standard

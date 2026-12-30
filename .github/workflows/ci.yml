@@ -167,11 +167,18 @@ jobs:
           SKIP_REQUIREMENTS_UPDATE: '1'
         run: python Launcher.py "Build APWorlds" -- "Creeper World 4"
 
-      # Assert on the built file.
-      - name: The release is consistent, and the artifact is what it claims
+      # Needs the checkout above: the location tables import its BaseClasses.
+      - name: The Visual Tracker pack matches the world
+        run: |
+          python -m unittest discover -s tools -p "test_visual_pack.py"
+          python tools/build_visual_pack.py --out Archipelago/build/cw4-visual-tracker.zip
+
+      # Assert on the built files.
+      - name: The release is consistent, and the artifacts are what they claim
         run: |
           python tools/check_release.py \
-            --apworld Archipelago/build/apworlds/cw4.apworld
+            --apworld Archipelago/build/apworlds/cw4.apworld \
+            --visual-pack Archipelago/build/cw4-visual-tracker.zip
 
       - uses: actions/upload-artifact@v4
         with:
@@ -279,9 +286,10 @@ jobs:
       - uses: actions/checkout@v4
       # tools/check_docs.py: links resolve, cited test names exist, no file:line
       # citations, one <summary> per C# member, generated files name their
-      # generator, option defaults match, every tools/, docs/, src/ or apworld/
-      # path named in a comment, and every backticked repo path in a doc other
-      # than CHANGELOG.md, resolves. Working tree only - no clone, no game.
+      # generator, option defaults match, every tools/, docs/, src/, apworld/ or
+      # visual-tracker/ path named in a comment, and every backticked repo path
+      # in a doc other than CHANGELOG.md, resolves. Working tree only - no
+      # clone, no game.
       - name: Check the documentation and comments
         run: python3 tools/check_docs.py
 

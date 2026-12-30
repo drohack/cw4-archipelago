@@ -1,7 +1,8 @@
 """The release must not be able to lie about itself.
 
     py -3.13 tools/check_release.py
-    py -3.13 tools/check_release.py --apworld dist/cw4.apworld --zip dist/CW4Archipelago-v0.2.0.zip
+    py -3.13 tools/check_release.py --apworld dist/cw4.apworld --zip dist/CW4Archipelago-v0.2.0.zip \
+        --visual-pack dist/cw4-visual-tracker.zip
 
 WHAT IT CHECKS:
 
@@ -22,16 +23,23 @@ WHAT IT CHECKS:
                         without comparing its value to the csproj. Neither
                         plugin ships, so this runs last of the source rules.
 
-  artifact rules        Only with --apworld / --zip: the .apworld declares this
-                        repo's version, and the zip contains the mod
+  artifact rules        Only with --apworld / --zip / --visual-pack: the .apworld
+                        and the Visual Tracker pack declare this repo's version,
+                        and the zip contains the mod
                         (proven: copy-item-empty-wildcard-is-silent
                         (docs/proven-requirements.json) - an empty zip would
                         otherwise package with a success message).
 
-  exact file lists      Both artifacts match an ALLOWLIST. The apworld builder
-                        walks the filesystem, so any untracked file in
-                        apworld/cw4 would otherwise ship. Adding a file to a
-                        release means editing APWORLD_FILES or ZIP_FILES.
+  exact file lists      The .apworld and the mod zip match an ALLOWLIST. The
+                        apworld builder walks the filesystem, so any untracked
+                        file in apworld/cw4 would otherwise ship. Adding a file
+                        to a release means editing APWORLD_FILES or ZIP_FILES.
+                        The Visual Tracker pack holds mapping.json and one
+                        picture for each mission in visual-tracker/cells.json.
+
+  visual pack pictures  Each is a whole JPG of the size its map's pins are laid
+                        out for, and mapping.json shows each on one tab. What it
+                        says about the pins is tools/test_visual_pack.py's job.
 
   no debug-only names   Names that once lived in the shipped DLLs only for the
                         debug plugin or the tests (DEBUG_ONLY_NAMES) are read
@@ -51,6 +59,8 @@ import re
 import struct
 import sys
 import zipfile
+
+import build_visual_pack
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -292,6 +302,75 @@ def check_zip(path):
                 check_assembly_names(dll, zf.read(entry))
 
 
+def check_visual_pack(path, version):
+    """The Visual Tracker pack: exact file set, game, version and picture sizes."""
+    if not os.path.exists(path):
+        fail("visual pack contents", "no such file: %s" % path)
+        return
+    try:
+        with zipfile.ZipFile(path) as zf:
+            files = {n: zf.read(n) for n in zf.namelist()}
+            repeated = len(zf.namelist()) - len(files)
+    except zipfile.BadZipFile as e:
+        fail("visual pack contents", "not a readable zip: %s" % e)
+        return
+
+    cells = build_visual_pack.load_cells()
+    pictures = {"images/%s.jpg" % spec: mission["cells"] for spec, mission in cells.items()}
+    expected = {"mapping.json", *pictures}
+    extra = sorted(set(files) - expected)
+    missing = sorted(expected - set(files))
+    if extra:
+        fail("visual pack contents", "not a pack file: %s" % ", ".join(extra))
+    if missing:
+        fail("visual pack contents", "missing from the pack: %s" % ", ".join(missing))
+    if repeated:
+        fail("visual pack contents", "%d file(s) are in the zip more than once" % repeated)
+    if not (extra or missing or repeated):
+        ok("visual pack contents", "mapping.json and %d pictures" % len(pictures))
+
+    if "mapping.json" in files:
+        check_visual_manifest(files["mapping.json"], version, pictures)
+
+    wrong = []
+    for name, (w, h) in pictures.items():
+        if name not in files:
+            continue
+        want = (w * build_visual_pack.PIXELS_PER_CELL, h * build_visual_pack.PIXELS_PER_CELL)
+        try:
+            size = build_visual_pack.jpeg_size(files[name])
+        except ValueError as e:
+            wrong.append("%s: %s" % (name, e))
+            continue
+        if size != want:
+            wrong.append("%s is %dx%d, its map needs %dx%d" % ((name,) + size + want))
+    if wrong:
+        fail("visual pack pictures", "; ".join(wrong))
+    elif not missing:
+        ok("visual pack pictures", "all %d fit their maps" % len(pictures))
+
+
+def check_visual_manifest(data, version, pictures):
+    try:
+        mapping = json.loads(data)
+        game, shipped = mapping["game"], mapping["pack_version"]
+        shown = sorted(tab["image"] for folder in mapping["tabs"] for tab in folder["tabs"])
+    except (ValueError, KeyError, TypeError) as e:
+        fail("visual pack manifest", "mapping.json is not a pack manifest: %r" % e)
+        return
+    if game != build_visual_pack.GAME:
+        fail("visual pack manifest",
+             "game is %r, expected %r" % (game, build_visual_pack.GAME))
+    elif version and shipped != version:
+        fail("visual pack manifest",
+             "the pack declares pack_version %s, repo declares %s - the pack is "
+             "stale" % (shipped, version))
+    elif shown != sorted(pictures):
+        fail("visual pack manifest", "the tabs do not show each mission's picture once")
+    else:
+        ok("visual pack manifest", "%s, pack_version %s" % (game, shipped))
+
+
 def metadata_strings(data):
     """Every identifier in a .NET assembly's #Strings heap: type, member,
     namespace and assembly-reference names.
@@ -371,6 +450,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--apworld", help="built cw4.apworld to inspect")
     ap.add_argument("--zip", dest="zip_path", help="built mod zip to inspect")
+    ap.add_argument("--visual-pack", help="built cw4-visual-tracker.zip to inspect")
     args = ap.parse_args()
 
     print("check-release: source rules", flush=True)
@@ -379,14 +459,16 @@ def main():
     check_changelog(version, releasing=bool(args.zip_path))
     check_dev_plugins()
 
-    if args.apworld or args.zip_path:
+    if args.apworld or args.zip_path or args.visual_pack:
         print("check-release: artifact rules", flush=True)
         if args.apworld:
             check_apworld(args.apworld, version)
         if args.zip_path:
             check_zip(args.zip_path)
+        if args.visual_pack:
+            check_visual_pack(args.visual_pack, version)
     else:
-        print("  NOTE  artifact rules skipped - pass --apworld and/or --zip", flush=True)
+        print("  NOTE  artifact rules skipped - pass --apworld, --zip or --visual-pack", flush=True)
 
     print("Done: %d failure(s)" % len(FAILURES), flush=True)
     return 1 if FAILURES else 0

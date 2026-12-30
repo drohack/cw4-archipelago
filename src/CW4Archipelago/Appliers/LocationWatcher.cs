@@ -63,8 +63,12 @@ public sealed class LocationWatcher
     public void Tick()
     {
         var gs = GameSpace.instance;
-        if (gs == null) { _lastGameSpace = IntPtr.Zero; return; }
-        if (GameSpace.editMode) return;
+        if (gs == null || GameSpace.editMode)
+        {
+            _lastGameSpace = IntPtr.Zero;
+            ModCore.Client.SetCurrentMission(0);
+            return;
+        }
         var world = gs.world;
         if (world == null) return;
 
@@ -78,6 +82,7 @@ public sealed class LocationWatcher
             _missionComplete = false;
             _cacheTableWarned = false;
             ModCore.Log.LogInfo($"LocationWatcher: mission {_mission} ('{SpecifierOf(_mission)}')");
+            ModCore.Client.SetCurrentMission(_mission);
         }
         if (_mission == 0)
             return;

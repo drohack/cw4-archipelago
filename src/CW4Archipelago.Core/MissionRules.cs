@@ -202,6 +202,17 @@ public static class MissionRules
     public static bool BeatenReportDue(IReadOnlyList<string>? sent, IReadOnlyList<string> beaten)
         => sent == null || !sent.SequenceEqual(beaten);
 
+    /// <summary>The server data storage key the running mission is reported
+    /// under. Visual Tracker picks this name itself and opens the tab whose key
+    /// equals the value: docs/visual-tracker.md "Auto-tab".</summary>
+    public static string CurrentMapKey(int slot) => $"Slot:{slot}:Current Map";
+
+    /// <summary>What is reported while `mission` runs: its specifier, or empty
+    /// for no mission (0) and for one this seed does not contain, whose map has
+    /// nothing to track.</summary>
+    public static string CurrentMapValue(SlotState state, int mission)
+        => InSeed(state, mission) ? Specifier(mission) : "";
+
     /// <summary>Whether finishing the finale should send the goal yet.
     ///
     /// Logic gates the Victory event on a count of beaten missions, so the

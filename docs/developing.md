@@ -34,20 +34,24 @@
   The dependency direction is `items -> locations -> rules -> roster ->
   opening`. `items.py` carried ten function-local imports to break cycles and
   now carries one, which is documented where it sits.
+- `visual-tracker/` - the pictures and check cells the Visual Tracker pack is built
+  from ([visual-tracker.md](visual-tracker.md)).
 - `tools/` - flat on purpose, and grouped by name prefix instead of by
   directory, because its scripts find the repo root from their own depth -
-  `tools/lib.sh` on behalf of every harness, ten Python tools and three of the
-  PowerShell scripts directly, and instance-dump.sh, retry-interval.sh and
+  `tools/lib.sh` on behalf of every harness, Python tools and PowerShell
+  scripts directly, and instance-dump.sh, retry-interval.sh and
   span-swap-test.sh for paths of their own as well - and a subdirectory would
   break every one of them:
-  - `check_*.py` - the release and documentation gates, also run by CI.
-    (`check_slotdata.py` is the exception: a harness helper that prints one
-    slot_data key from a multidata, and CI does not run it.)
+  - `check_*.py` - the release and documentation gates, also run by CI. Two are not
+    gates and CI does not run them: `check_slotdata.py`, a harness helper that prints
+    one slot_data key from a multidata, and `check_map_shots.py`, which measures new
+    Visual Tracker pictures.
   - `gen_*.py` - generate a checked-in file. Each one's output declares which
     generator produced it, and `check_docs.py` enforces that.
   - `*.sh` - the in-game harnesses. All of them source `tools/lib.sh`, which
     holds the one copy of the game path (`GAME_DIR`, from `CW4_DIR`), the log
     and command-file paths, and the log helpers.
+  - `build_visual_pack.py` - builds `cw4-visual-tracker.zip`.
   - `*.ps1` - release packaging and version bumping, plus `ap-sync.ps1`
     (copies the world into the Archipelago clone) and `game-key.ps1` (sends a
     keystroke to the game window).
@@ -60,14 +64,16 @@
   logic rules, campaign survey data).
 - `docs/universal-tracker.md` - how Universal Tracker works, how the apworld and
   the mod support it, and what a logic change must add to keep it working.
+- `docs/visual-tracker.md` - how the Visual Tracker map pack is made, and how the mod
+  opens the map of the mission being played.
 - `docs/research-findings.md` - proven recipes and crash rules for modding
   CW4 under IL2CPP. Read this before touching plugin code.
 
 ### Which code ships
 
-A player installs three things: the mod zip (`CW4Archipelago.dll`,
-`CW4Archipelago.Core.dll` and the two NuGet assemblies), the `.apworld`, and the
-player yaml. Everything else is for us.
+A release holds the mod zip (`CW4Archipelago.dll`, `CW4Archipelago.Core.dll` and the
+two NuGet assemblies), the `.apworld`, the player yaml and the Visual Tracker pack.
+Everything else is for us.
 
 | Ships to players | Never ships |
 |---|---|
@@ -75,6 +81,7 @@ player yaml. Everything else is for us.
 | `src/CW4Archipelago.Core` - the pure rules the mod uses | `src/CW4DevTools` - cheats and surveys |
 | `apworld/cw4/*.py` and `apworld/cw4/docs/` - the world and its web pages | `src/CW4Archipelago.Core.Tests`, `apworld/cw4/test/` |
 | `apworld/cw4/player.yaml`, as its own asset | `tools/` - harnesses, audits, generators |
+| `visual-tracker/images/`, inside the pack | `visual-tracker/cells.json` - only the pin positions made from it ship |
 
 **The rule: nothing in a shipped assembly or module exists for the debug
 plugin, the tests or the tools.** Not a counter, not a readback property, not a
@@ -102,7 +109,7 @@ This used to be only half true. Splitting the debug channel out (2026-09-03)
 moved the commands but left the counters, readbacks and tuning code they drive
 in the mod, reached through `InternalsVisibleTo`, and later debug features
 followed that pattern. They were moved out on 2026-10-20. `tools/check_release.py`
-now holds both artifacts to exact file lists and reads the shipped DLLs'
+now holds the built zips to exact file lists and reads the shipped DLLs'
 metadata for the names that were removed, so those cannot quietly return.
 
 ### Comments
@@ -321,6 +328,11 @@ Four tiers, in ascending cost:
      generate one with Archipelago's `Generate.py` and copy its `.archipelago`
      into `.aptest/server` first. See
      [design/2026-09-04-offline-and-disconnects.md](design/2026-09-04-offline-and-disconnects.md).
+   - `tools/current-map-test.sh` - whether the server holds the right current map while
+     missions start, resume and end, for a campaign mission, a SPAN mission and a mission
+     outside the seed, across a reconnect and with the server gone. Also needs
+     CW4DevTools installed, and cannot return to the menu from a mission: do that once
+     by hand.
 
 ## CW4 Dev Tools (separate plugin)
 
@@ -413,6 +425,8 @@ CW4DevTools has its OWN file-command channel at
 `build:[unit] <x> <y>` (places through the game's own build ghost, so the
 unit is real; also `build:scan` and `build:chain`), `dump`, `story:open`,
 `planets:dump`, `obj:dump`, `buildings:dump`, `map:dump <path>`,
+`map:shot <path.png>` (the straight-down picture of the whole map for the Visual
+Tracker pack, [visual-tracker.md](visual-tracker.md#taking-the-pictures)),
 `totems:dump`, `wares:names`, `save:auto`, `overlay:dump`,
 `span:goto <guid>`, `set:<cheat>=on|off`, the SPAN family
 (`span:open`, `span:list`, `span:boot <guid>`, `span:play <guid>`,
@@ -993,18 +1007,18 @@ CMD="$AP_CMD"        # or "$DEV_CMD" - say which channel you mean
 Three things are deliberately NOT in the library, and the reasons are worth
 knowing before adding a fourth:
 
-- **`CMD` and `CFG`.** Seventeen harnesses post to `cw4ap-commands.txt` and
-  twelve to `cw4dev-commands.txt`, and five use BOTH channels in one run. A
+- **`CMD` and `CFG`.** Some harnesses post to `cw4ap-commands.txt`, some to
+  `cw4dev-commands.txt`, and some use BOTH channels in one run. A
   shared `CMD` would post commands to the file the wrong plugin reads and the
   harness would wait for a reply that never comes. Each harness says which it
   means. `CFG` has the same split.
-- **`send`.** Twenty-three definitions with four behaviours: a fixed 2s sleep,
+- **`send`.** Each harness has its own, with four behaviours: a fixed 2s sleep,
   an optional argument defaulting to 2 or to 3, and `cmod-traptest.sh`, which
   waits for a log acknowledgement when given one to look for (and otherwise
   sleeps 3s) because an earlier version slept 2s per command and lost five of
   six - the debug channel polls every 30 FRAMES. Unifying it would silently
   retime every harness.
-- **`verdict`.** Fourteen definitions, six label prefixes, all of it output a
+- **`verdict`.** Several definitions with different label prefixes, all of it output a
   human reads to judge a game run.
 
 `CW4_DIR` itself is unchanged - it is the override you set. `GAME_DIR` is what
@@ -1029,7 +1043,7 @@ Where Archipelago defines nothing - what a RELEASE PAGE should contain, for
 instance - the next best thing is what shipped mods actually do, surveyed below
 rather than invented.
 
-### What a release contains, and why three files
+### What a release contains, and why
 
 Surveyed from BepInEx-based Archipelago mods that ship both halves, since there
 is no written standard:
@@ -1041,8 +1055,8 @@ is no written standard:
 | Here Comes Niko `0.8.7` | one mod zip; its apworld lives in a separate repo |
 | Cuphead `alpha03g.3` | one mod zip, platform-suffixed |
 
-We own the mod AND the world, so we follow the R.E.P.O. shape - one release, three
-assets:
+We own the mod AND the world, so we follow the R.E.P.O. shape - one release with the
+mod, the world and the yaml - and add the map pack:
 
 - `CW4Archipelago-vX.Y.Z.zip` - the mod. Unzips into the game folder, adding
   `BepInEx/plugins/CW4Archipelago/`. This is the only file most players touch.
@@ -1077,6 +1091,9 @@ assets:
   GitHub's doing and is not a reason to rename the file. Presets follow the same
   rule as `<Game> - <Preset>.yaml`.
 
+- `cw4-visual-tracker.zip` - the map pack for Visual Tracker, for players who want it.
+  No version in the name: [visual-tracker.md](visual-tracker.md#what-ships).
+
 Versions are semantic and the plugin and world share one number: a release is a
 matched pair. Tag as `vX.Y.Z`. Public numbering starts at v0.1.0.
 
@@ -1084,7 +1101,7 @@ Every release needs notes saying what changed. `CHANGELOG.md` is the source; the
 release notes are its section for that version, plus three things the surveyed
 mods all include and which only make sense on the release page:
 
-- **A download table** saying which of the three files each person needs and
+- **A download table** saying which of the files each person needs and
   where it goes. Most players will never read the docs; the release page is the
   documentation they actually see.
 - **A compatibility statement.** The mod and the apworld ship as separate files
@@ -1112,7 +1129,7 @@ sourcing `tools/lib.sh`, and `MOD_ERROR_RE` matching real-format error lines
 and being the only copy).
 
 So: run `tools/package-release.ps1` on a machine with the game, then attach the
-three files from `dist/` with `gh release create`. The only route to a fully
+files from `dist/` with `gh release create`. The only route to a fully
 automated plugin build is a self-hosted runner on a machine that owns the game.
 
 ## Release checklist
@@ -1126,7 +1143,8 @@ automated plugin build is a self-hosted runner on a machine that owns the game.
    it reads as a broken suite. Both runners fail loudly on their own.
 3. `tools/apbattery.sh` and `tools/apbattery2.sh` - the mod's own end-to-end
    batteries against a real server.
-4. `tools/eventdriven-test.sh` and `tools/devtools-test.sh` both report no
+4. `tools/current-map-test.sh` reports no failures, and
+   `tools/eventdriven-test.sh` and `tools/devtools-test.sh` both report no
    failures - between them they cover the event hooks, which fail silently.
    (This said "22/22"; the script has 23 verdicts - 17 fixed plus a
    six-iteration loop - and prints no denominator, so a run that silently
@@ -1149,14 +1167,16 @@ automated plugin build is a self-hosted runner on a machine that owns the game.
    it as `## vX.Y.Z - Unreleased`; give it the release's title and its notes.
    The release notes ARE that section, so it has to be written before step 9 -
    `package-release.ps1` refuses the placeholder title and an empty section.
-9. `tools/package-release.ps1` - writes all three assets into `dist/`:
-   `CW4Archipelago-vX.Y.Z.zip`, `cw4.apworld` and `Creeper World 4.yaml`.
+9. `tools/package-release.ps1` - writes the assets into `dist/`:
+   `CW4Archipelago-vX.Y.Z.zip`, `cw4.apworld`, `Creeper World 4.yaml` and
+   `cw4-visual-tracker.zip`.
 10. Sanity-check the yaml asset by generating from it, solo and multiworld. It is
    the file players start from, so "the defaults generate" is worth proving
    rather than assuming.
 11. Test-install the zip into a clean game folder; check
    `BepInEx/LogOutput.log` for the mod + MultiClient.Net load lines.
-12. Create the GitHub release with **all three** assets from `dist/`.
+12. Create the GitHub release with **all** the assets step 9 names. `dist/` also keeps
+   the mod zips of earlier versions; leave those out.
 13. **Check the version bumped.** `.github/workflows/post-release-bump.yml`
    rewrites all three files and opens the next CHANGELOG section on
    `release: published`, and pushes to main - for a

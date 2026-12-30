@@ -72,7 +72,8 @@ since() {
 # 38301-38350, instance-identity 38351-38400, offline-test 38401-38500 (serves
 # on 38401-38450, and takes an unused 38451-38500 port as its dead one),
 # objective-backfill-test 38401-38450, retry-interval 38451-38500 (a dead port),
-# span-e2e-test 38501-38550, msgfilter 38551-38600, trapboon-test 38601-38650.
+# span-e2e-test 38501-38550, msgfilter 38551-38600, trapboon-test 38601-38650,
+# current-map-test 38651-38700.
 # (msgbox, instance-identity, objective-backfill-test, offline-test,
 # retry-interval and span-e2e-test still define their own copy of
 # find_free_port after sourcing this file, which overrides this one.)

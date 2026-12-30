@@ -25,6 +25,9 @@ namespace CW4Archipelago.Appliers;
 ///   planetGUID   what the launch path loads, and what FinalePlacement (before
 ///                SlotOfPlanet records it) and FakeCompletePatch identify a
 ///                planet by
+///   connectedPlanetGUIDS  the next slot's planetGUID. The game finds the planet
+///                a line runs to by this id whenever it redraws a planet, which
+///                an unlock makes it do
 ///   map_guid     the same id on the mission record the panel builds
 ///   map_title    the game's own title field (blank on the shipped map, but the
 ///                tracker reads it as a fallback, so it must not disagree)
@@ -166,7 +169,8 @@ public sealed class SpiralRoster
             int mission = roster[slot - 1];
             string want = MissionRules.Specifier(mission);
             bool differs = GuidOf(planet) != want;
-            if (Retarget(planet, mission))
+            string next = slot < 20 ? MissionRules.Specifier(roster[slot]) : "";
+            if (Retarget(planet, mission, next))
             {
                 if (differs) changed++;
             }
@@ -212,11 +216,14 @@ public sealed class SpiralRoster
         catch { return ""; }
     }
 
-    private static bool Retarget(SpanNetworkPlanet planet, int mission)
+    /// <summary>Point one planet at a mission. `next` is the specifier the next
+    /// slot holds, empty for the last slot, which links to nothing.</summary>
+    private static bool Retarget(SpanNetworkPlanet planet, int mission, string next)
     {
         string specifier = MissionRules.Specifier(mission);
         string title = MissionRules.Titles[mission];
         try { planet.planetGUID = specifier; } catch { return false; }
+        try { if (next.Length > 0) planet.connectedPlanetGUIDS = new[] { next }; } catch { }
         try { planet.map_guid = specifier; } catch { }
         try { planet.map_title = title; } catch { }
         try { if (planet.title != null) planet.title.text = title; } catch { }

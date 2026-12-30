@@ -309,6 +309,7 @@ public sealed class ApClient
     {
         _session = session;
         _beatenKey = MissionRules.BeatenReportKey(success.Team, success.Slot);
+        _currentMapKey = MissionRules.CurrentMapKey(success.Slot);
 
         var seed = session.RoomState.Seed ?? "";
 
@@ -371,6 +372,7 @@ public sealed class ApClient
         _goalSent = false;
         FlushPending();
         ReportBeaten(force: true);
+        ReportCurrentMap(force: true);
         Persist();
     }
 
@@ -406,6 +408,51 @@ public sealed class ApClient
         catch (Exception e)
         {
             _log.LogWarning($"AP beaten report failed: {e.Message}");
+        }
+    }
+
+    private string _currentMapKey = "";
+
+    /// <summary>The mission being played, 0 for none. Kept while offline, so a
+    /// login reports the present one.</summary>
+    private int _currentMission;
+
+    /// <summary>The last current-map value written on this connection, null when
+    /// the next report must go out whatever it holds.</summary>
+    private string? _currentMapSent;
+
+    /// <summary>Tell the client which mission is being played, 0 for none. Main
+    /// thread only. Cheap enough to call every frame: an unchanged number
+    /// returns at once.</summary>
+    public void SetCurrentMission(int mission)
+    {
+        if (mission == _currentMission)
+            return;
+        _currentMission = mission;
+        ReportCurrentMap(force: false);
+    }
+
+    /// <summary>Write the current mission to the server's data storage, where
+    /// Visual Tracker reads which map to open. Same rules as ReportBeaten: main
+    /// thread only, assign and never read, always sent at login. A write that
+    /// failed goes out at the next mission change or login.</summary>
+    private void ReportCurrentMap(bool force)
+    {
+        if (!Connected || _session == null)
+            return;
+        try
+        {
+            var value = MissionRules.CurrentMapValue(State, _currentMission);
+            if (!force && value == _currentMapSent)
+                return;
+            _currentMapSent = null;     // a throw below leaves the report due
+            _session.DataStorage[_currentMapKey] = value;
+            _currentMapSent = value;
+            _log.LogInfo($"AP CURRENT MAP: '{value}'");
+        }
+        catch (Exception e)
+        {
+            _log.LogWarning($"AP current map report failed: {e.Message}");
         }
     }
 

@@ -1,10 +1,10 @@
-# Build the three release assets into dist/:
+# Build the release assets into dist/:
 #   CW4Archipelago-v<version>.zip  the mod - unzip into the game folder
 #   cw4.apworld                    for whoever GENERATES the multiworld
 #   Creeper World 4.yaml           a ready-to-use options file for a player
+#   cw4-visual-tracker.zip         the map pack for Visual Tracker
 #
-# Three assets on one release is the convention other BepInEx Archipelago mods
-# use when they own both halves - see docs/developing.md, "Releases".
+# Why these files: docs/developing.md, "What a release contains, and why".
 # Requirements: src\GameDir.props set up, game closed, Archipelago clone at
 # repo root (for the spec-correct apworld packager).
 $ErrorActionPreference = "Stop"
@@ -146,7 +146,7 @@ Copy-Item $built $apworldOut -Force
 Write-Output "wrote $apworldOut"
 
 # --- sample yaml ---
-# Shipped as a third asset so a player has something that works without first
+# An asset of its own so a player has something that works without first
 # installing Archipelago and generating a template themselves. R.E.P.O.'s
 # Archipelago mod ships its yaml the same way.
 #
@@ -170,14 +170,22 @@ if ($text -notmatch "(?m)^\s*version:\s*$([regex]::Escape($minAp))\b") {
 }
 Write-Output "wrote $yaml (requires Archipelago $minAp)"
 
-# --- the three assets are from THIS run, and say what they should ---
+# --- Visual Tracker pack ---
+# Built from visual-tracker/ and the apworld's location tables. The previous one
+# goes first, so a failed build cannot leave it behind as this release's.
+$pack = Join-Path $dist "cw4-visual-tracker.zip"
+if (Test-Path $pack) { Remove-Item -Force $pack }
+& python (Join-Path $PSScriptRoot "build_visual_pack.py") --ap $ap --out $pack
+if ($LASTEXITCODE -ne 0) { throw "tools/build_visual_pack.py failed" }
+
+# --- the assets are from THIS run, and say what they should ---
 #
-# dist/ is never cleaned, and only the zip carries the version in its name - the
-# apworld and the yaml do not, so a stale one is indistinguishable by inspection.
-# Assert on the artifacts, not on the steps that produced them: the .apworld must
-# carry this version and exactly its allowed files, and the zip must actually
-# contain the mod.
-& python (Join-Path $PSScriptRoot "check_release.py") --apworld $apworldOut --zip $zip
+# dist/ is never cleaned, and only the mod zip carries the version in its name,
+# so a stale apworld, yaml or pack is indistinguishable by inspection.
+# Assert on the artifacts, not on the steps that produced them: the .apworld and
+# the pack must carry this version and exactly their allowed files, and the zip
+# must actually contain the mod.
+& python (Join-Path $PSScriptRoot "check_release.py") --apworld $apworldOut --zip $zip --visual-pack $pack
 if ($LASTEXITCODE -ne 0) { throw "the built assets did not pass tools/check_release.py" }
 
 Write-Output "release artifacts ready in $dist"

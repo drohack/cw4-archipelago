@@ -21,6 +21,14 @@ so a release is a matched pair - if you update one, update the other.
   No yaml is needed on the PC that runs the tracker. Tracker support does not
   change what a seed generates. Setup: [docs/installation.md](docs/installation.md#universal-tracker).
 
+- **A map for every mission in Visual Tracker.** The new download
+  `cw4-visual-tracker.zip` has a picture of all 20 campaign missions and all 26 SPAN
+  maps, with a coloured square on every check. While you play, the tracker opens the
+  map of the mission you start by itself, because the mod now tells the server which
+  mission you are in. Missions your seed does not use have nothing to track. It is
+  optional and needs Universal Tracker. Setup:
+  [docs/installation.md](docs/installation.md#visual-tracker).
+
 - **The game no longer freezes if the server goes down as you finish a check.**
   The mod waited for a reply that could no longer come, and the game had to be
   killed. Checks and the goal now stay queued until the server confirms them, so
@@ -29,6 +37,11 @@ so a release is a matched pair - if you update one, update the other.
 - **Items are no longer counted twice after a reconnect.** The first new item
   after connecting to a slot that already had items added all the old ones again,
   so old traps fired a second time.
+
+- **The lines between missions on the level select stay right.** With
+  `span_missions` on, unlocking a mission removed its line to the next mission or
+  drew it to the wrong one. On any seed, the line to the mission beside slot 18
+  (Wallis in a campaign seed) also vanished if you unlocked slot 18 with the map open.
 
 - **Sequence's Mission Complete now needs what its caches need.** Finishing a
   mission means finishing its required objectives, so its Mission Complete

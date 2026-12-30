@@ -49,6 +49,24 @@ connect the game.
 
 If it says your options are incompatible, type `/faris_asked` to see why.
 
+## Using Visual Tracker (optional)
+
+It shows a map of each mission with its checks marked, and opens the map of the mission
+you are playing. It needs Universal Tracker, set up as above.
+
+1. Put `visualtracker.apworld`, from
+   [Visual Tracker's releases](https://github.com/Wakamu/Archipelago/releases), into
+   Archipelago's `custom_worlds` folder and restart the Launcher.
+2. Start Archipelago Visual Tracker from the Launcher and press Open Folder. Put
+   `cw4-visual-tracker.zip`, from the same release as the mod, there without unzipping
+   it, and press Refresh.
+3. Connect with the same address, slot name and password as in the game.
+4. Under Visual Packs choose Creeper World 4, then open the Mapping tab. Do this each time
+   you start the tracker.
+
+Only maps with a check you can reach are listed. Tick "Show out-of-logic tabs" to see the
+others; missions your seed does not use then appear too, without any checks.
+
 ## Uninstalling
 
 Delete winhttp.dll, doorstop_config.ini, .doorstop_version, changelog.txt,

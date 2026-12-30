@@ -196,9 +196,10 @@ mod was working perfectly; the test rig had repointed it.
 `last-session.json`) before touching either and restore both from an EXIT
 trap, so an interrupted run restores too. `tools/span-e2e-test.sh` does the
 same for the config and `slots/`, and `tools/span-data-check.sh` for the config
-alone. Copy the block from `tools/offline-test.sh` into any new harness that
-writes either. Several harnesses that write the config still do not restore
-it, among them `apbattery.sh`, `apbattery2.sh`, `eventdriven-test.sh`,
+alone. `tools/current-map-test.sh` does it for the config, `saves/` and the
+whole `archipelago/` folder, because its logins move saves too. Copy the block
+from `tools/offline-test.sh` into any new harness that writes either. Several
+harnesses that write the config still do not restore it, among them `apbattery.sh`, `apbattery2.sh`, `eventdriven-test.sh`,
 `msgfilter.sh`, `objective-complete-test.sh` and `trapboon-test.sh`.
 
 The same rule covers a subtler one: a harness that deletes `slots/` is deleting

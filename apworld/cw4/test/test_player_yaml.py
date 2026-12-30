@@ -1,12 +1,11 @@
 """The shipped player yaml must stay in step with the options.
 
-player.yaml is a release asset - one of the three files a player is handed - and
-it is written by hand, so it is the file that rots. A yaml that quietly omits an
-option is not obviously broken: generation succeeds on the default, and the
-player never learns the setting exists. A yaml naming an option that has been
-REMOVED is worse: Archipelago logs a warning, ignores the line and generates
-anyway, so the player's setting silently does nothing. So it is pinned to
-CW4Options here, in both directions.
+player.yaml is a release asset and it is written by hand, so it is the file that
+rots. A yaml that quietly omits an option is not obviously broken: generation
+succeeds on the default, and the player never learns the setting exists. A yaml
+naming an option that has been REMOVED is worse: Archipelago logs a warning,
+ignores the line and generates anyway, so the player's setting silently does
+nothing. So it is pinned to CW4Options here, in both directions.
 
 It replaces the template Archipelago generates from the option docstrings,
 following alttl-archipelago's player.yaml. It lives in the package so this test
